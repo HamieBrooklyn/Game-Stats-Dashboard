@@ -31,6 +31,7 @@
   --game-4: #eda100;
   --game-5: #e87ba4;
   --game-6: #008300;
+  --game-7: #7b5fd9;
   --series-prev: #a1a1aa;
   --grid: #e4e4e7;
 }
@@ -58,6 +59,7 @@
     --game-4: #c98500;
     --game-5: #d55181;
     --game-6: #008300;
+    --game-7: #8c70e8;
     --series-prev: #737373;
     --grid: rgb(255 255 255 / 7%);
   }
@@ -84,6 +86,7 @@
   --game-4: #c98500;
   --game-5: #d55181;
   --game-6: #008300;
+  --game-7: #8c70e8;
   --series-prev: #737373;
   --grid: rgb(255 255 255 / 7%);
 }

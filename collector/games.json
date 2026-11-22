@@ -59,5 +59,11 @@
     "name": "Pop The Pixels",
     "universeId": null,
     "slot": 6
+  },
+  {
+    "id": "cut-walls-for-animals",
+    "name": "Cut Walls For Animals",
+    "universeId": 10775582235,
+    "slot": 7
   }
 ]
