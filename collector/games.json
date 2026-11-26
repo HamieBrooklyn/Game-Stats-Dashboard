@@ -65,5 +65,11 @@
     "name": "Cut Walls For Animals",
     "universeId": 10775582235,
     "slot": 7
+  },
+  {
+    "id": "ice-harvest-fishin",
+    "name": "Ice Harvest Fishin'",
+    "universeId": 10778328097,
+    "slot": 8
   }
 ]
