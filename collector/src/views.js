@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto';
 import * as S from './stats.js';
-import { overviewTab, liveTab, funnelsTab, moneyTab, funnelDefsOf, ratio, rangeLabel, sinceNote } from './query.js';
+import { overviewTab, liveTab, funnelsTab, moneyTab, funnelDefsOf, ratio, rangeLabel, sinceNote, loadRange, datesRange, lastRange, lastOverview, lastNote, datesNote, parseCustom } from './query.js';
 import { presentFunnels } from './present.js';
 import { itemHistory, adviseItems, salesNow, presentMoney, moneyTotals, moneyAll } from './money.js';
 import { benchmarksWidget, WINDOWS as BENCH_WINDOWS } from './benchmarks.js';
@@ -94,112 +94,254 @@ function withEtag(body) {
   return { json, etag: `"${crypto.createHash('sha1').update(JSON.stringify(content)).digest('base64url').slice(0, 20)}"` };
 }
 
-export function buildViews(games, db, at = S.now()) {
-  const views = new Map();
+// Everything about a game that's the same in every range: its status, live servers, item history and
+// suggestions, sales right now, the benchmark cards, highly engaged players and milestones
+function gameContext(game, games, db, sources, feed, at) {
+  // Each entry decoded once per build: the same buckets are read by every range and tab
+  const decoded = new Map();
+  const read = (key) => {
+    if (!decoded.has(key)) decoded.set(key, db.entry(game.id, key)?.value ?? undefined);
+    return decoded.get(key);
+  };
+  const status = gameStatus(game, sources, read, at);
+  // Live servers only while fresh: an old count is never shown as "playing now"
+  const liveEntry = db.entry(game.id, '$live');
+  const servers = liveEntry && liveEntry.fetchedAt >= at - LIVE_STALE / 2 ? liveEntry.value : null;
+  const base = { game: { id: game.id, name: game.name, slot: game.slot }, status, at, utc: true };
+  const ctx = { game, read, status, base, servers };
+  if (!game.universeId) return ctx;
+  // Item history and suggestions use the 60 days of day buckets (the 30d range and the one before it), whatever
+  // the range shown
+  ctx.thirty = loadRange(game, read, '30d', '', at);
+  ctx.history = itemHistory(game, read, at, ctx.thirty);
+  ctx.advice = adviseItems(ctx.history);
+  ctx.now = salesNow(game, read, at);
+  ctx.feed = feed.filter((sale) => sale.game === game.id);
+  // Roblox's benchmark cards, counted live (the same in every range: they have their own 7/30-day windows)
+  ctx.benchmarks = benchmarksWidget(game, read, at, db.benchmarks ? db.benchmarks(game.id) : null, { ...benchmarkContext(game, games, db, at), roblox: db.robloxMetrics ? db.robloxMetrics(game.id) : null, hub: db.hubBenchmarks ? db.hubBenchmarks(game.id) : null });
+  // Roblox's highly engaged players (the big counter) first, the game's milestones last (milestones.js)
+  ctx.engaged = db.engagedHistory ? engagedWidget(game, db) : null;
+  ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
+  ctx.live = liveTab(game, read, servers, at);
+  return ctx;
+}
+
+// Tiles that need each player once a day: not countable over a stretch of minutes
+const DAILY_TILES = new Set(['Paying player-days', 'Conversion', 'Robux / player-day', 'Robux / payer-day']);
+
+// One game's Overview, Funnels and Monetization for one range (a panel range, "since update", or picked days or
+// seconds: `custom`), set into `views` under `key`. Returns what the all-games pages add up.
+function gameRange(ctx, views, key, rangeId, custom, at, extra) {
+  const { game, read, base, status } = ctx;
+  let range, overview, funnelsAt = at, top = [];
+  if (custom?.id === S.LAST) {
+    range = lastRange(game, read, extra.rowsOf(game.id), custom, at);
+    overview = lastOverview(read, range, extra.samples(game.id, range.from, range.to), extra.samples(game.id, range.from - range.seconds, range.from));
+    range.cohortDays = S.dayOf(at) - S.dayOf(range.from) + 1;
+    range.cohortLabel = range.cohortDays === 1 ? 'today' : `${range.cohortDays} days this touches`;
+    top = [lastNote(range, extra.minutesFrom(game.id))];
+  } else if (custom?.id === S.DATES) {
+    range = datesRange(game, read, custom);
+    // Retention and new-player funnels as of the last day picked
+    funnelsAt = Math.min(at, (custom.to + 1) * 86400 - 1);
+    overview = overviewTab(game, read, rangeId, funnelsAt, range);
+    range.cohortDays = range.count;
+    range.cohortLabel = 'days picked';
+    top = [datesNote(custom, extra.firstDay(game.id))];
+  } else {
+    overview = overviewTab(game, read, rangeId, at, ctx.thirty && rangeId === '30d' ? ctx.thirty : undefined);
+    range = overview.range;
+    if (rangeId === S.SINCE_UPDATE) top = [sinceNote(range)];
+  }
+  // A past day picked isn't still in progress: its charts end solid
+  const finished = custom?.id === S.DATES && custom.to < S.dayOf(at);
+  const settle = (widgets) => (finished ? widgets.map((widget) => (widget?.Type === 'Line' ? { ...widget, Partial: false } : widget)) : widgets);
+  const label = rangeLabel(rangeId, custom);
+  const [overviewTiles, ...overviewRest] = overview.widgets;
+  views.set(`/v1/games/${game.id}/overview?range=${key}`, withEtag({ ...base, range: key, widgets: settle([ctx.engaged, ...top, overviewTiles, ctx.benchmarks, ...overviewRest, ctx.milestones].filter(Boolean)) }));
+  const funnels = presentFunnels(funnelsTab(game, read, rangeId, funnelsAt, range).widgets, {
+    funnels: funnelDefsOf(read(S.DEFS_KEY)),
+    notes: game.funnelNotes || {},
+    rangeLabel: rangeId === '24h' ? 'last day' : label,
+  });
+  views.set(`/v1/games/${game.id}/funnels?range=${key}`, withEtag({ ...base, range: key, widgets: [...top, ...funnels] }));
+  const money = moneyTab(game, read, rangeId, at, range);
+  if (custom?.id === S.LAST) money.widgets[0] = { ...money.widgets[0], Items: money.widgets[0].Items.filter((item) => !DAILY_TILES.has(item.Label)) };
+  const moneyWidgets = presentMoney(money, { game, history: ctx.history, advice: ctx.advice, now: ctx.now, feed: ctx.feed, rangeLabel: label });
+  views.set(`/v1/games/${game.id}/money?range=${key}`, withEtag({ ...base, range: key, widgets: settle([...top, ...moneyWidgets]) }));
+  return {
+    totals: { game, totals: overview.totals, status, since: range.update },
+    money: status.state === 'ok' || status.state === 'stale' ? { game, history: ctx.history, advice: ctx.advice, now: ctx.now, ...moneyTotals(money, ctx.history, game) } : null,
+  };
+}
+
+// The all-games Overview and Monetization for one range
+function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, money, shared }) {
+  const sum = (field) => totals.reduce((total, entry) => total + (entry.totals[field] || 0), 0);
+  const reporting = gameRows.filter((row) => row.status.state === 'ok' || row.status.state === 'stale');
+  const d1Size = sum('d1Size'), d1Back = sum('d1Back');
+  const minutes = custom?.id === S.LAST; // no players counted once, conversion or D1 over a stretch of minutes
+  views.set(`/v1/overview?range=${key}`, withEtag({
+    at,
+    range: key,
+    coverage: { reporting: reporting.length, total: games.length },
+    kpis: {
+      // Unknown while any game that should report has no fresh count: never a partial total
+      online: playingNow(gameRows),
+      playersSummed: minutes ? null : sum('players'),
+      newPlayers: sum('newUsers'),
+      avgSession: ratio(sum('sessionSum'), sum('sessionsEnded')),
+      robux: sum('robux'),
+      conversion: minutes ? null : ratio(sum('payers'), sum('playerDays')),
+      d1: !minutes && d1Size > 0 ? d1Back / d1Size : null,
+    },
+    online: shared.online,
+    engaged: shared.engaged,
+    milestones: shared.reached.slice(0, 8),
+    games: gameRows.map((row) => {
+      const entry = totals.find((item) => item.game.id === row.game.id);
+      const t = entry?.totals;
+      return {
+        id: row.game.id, name: row.game.name, slot: row.game.slot, status: row.status,
+        online: row.online, servers: row.servers,
+        players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
+        avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
+        d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
+        spark: t ? t.activeSeries : [], labels: t ? t.labels : [],
+        since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
+      };
+    }),
+  }));
+  views.set(`/v1/money?range=${key}`, withEtag({
+    at, range: key,
+    coverage: { reporting: money.length, total: games.filter((game) => game.universeId).length },
+    widgets: moneyAll(money, { feed: shared.feed, games, rangeLabel: rangeLabel(rangeId, custom), perGame: rangeId === S.SINCE_UPDATE }),
+  }));
+}
+
+// What every range's pages share, and each game's context
+function prepare(games, db, at) {
   const sources = db.sources();
-  const gameRows = [];
-  const allTotals = Object.fromEntries(RANGE_IDS.map((id) => [id, []]));
-  const allMoney = Object.fromEntries(RANGE_IDS.map((id) => [id, []]));
   const ids = new Set(games.map((game) => game.id));
   const feed = db.salesSince(at - 86400).filter((sale) => ids.has(sale.game)); // the sales feed: the last 24 hours
-  for (const game of games) {
-    const read = (key) => db.entry(game.id, key)?.value ?? undefined;
-    const status = gameStatus(game, sources, read, at);
-    // Live servers only while fresh: an old count is never shown as "playing now"
-    const liveEntry = db.entry(game.id, '$live');
-    const servers = liveEntry && liveEntry.fetchedAt >= at - LIVE_STALE / 2 ? liveEntry.value : null;
-    const base = { game: { id: game.id, name: game.name, slot: game.slot }, status, at, utc: true };
-    let live = null;
-    if (game.universeId) {
-      // Each range is loaded once (Overview and Monetization share it). Item history and suggestions use the 60
-      // days of day buckets (the 30d range and the one before it), whatever the range shown.
-      const overviews = Object.fromEntries(RANGE_IDS.map((rangeId) => [rangeId, overviewTab(game, read, rangeId, at)]));
-      const history = itemHistory(game, read, at, overviews['30d'].range);
-      const advice = adviseItems(history);
-      const now = salesNow(game, read, at);
-      const gameFeed = feed.filter((sale) => sale.game === game.id);
-      // Roblox's benchmark cards, counted live (the same in every range: they have their own 7/30-day windows)
-      const benchmarks = benchmarksWidget(game, read, at, db.benchmarks ? db.benchmarks(game.id) : null, { ...benchmarkContext(game, games, db, at), roblox: db.robloxMetrics ? db.robloxMetrics(game.id) : null, hub: db.hubBenchmarks ? db.hubBenchmarks(game.id) : null });
-      // Roblox's highly engaged players (the big counter) first, the game's milestones last (milestones.js)
-      const engaged = db.engagedHistory ? engagedWidget(game, db) : null;
-      const milestones = db.milestones ? milestonesWidget(game, db) : null;
-      for (const rangeId of RANGE_IDS) {
-        const overview = overviews[rangeId];
-        // Since update: which update and from when, above everything that follows the range
-        const since = rangeId === S.SINCE_UPDATE ? sinceNote(overview.range) : null;
-        allTotals[rangeId].push({ game, totals: overview.totals, status, since: overview.range.update });
-        const [overviewTiles, ...overviewRest] = overview.widgets;
-        views.set(`/v1/games/${game.id}/overview?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [engaged, since, overviewTiles, benchmarks, ...overviewRest, milestones].filter(Boolean) }));
-        const funnels = presentFunnels(funnelsTab(game, read, rangeId, at, overview.range).widgets, {
-          funnels: funnelDefsOf(read(S.DEFS_KEY)),
-          notes: game.funnelNotes || {},
-          rangeLabel: rangeId === '24h' ? 'last day' : rangeLabel(rangeId),
-        });
-        views.set(`/v1/games/${game.id}/funnels?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [since, ...funnels].filter(Boolean) }));
-        const money = moneyTab(game, read, rangeId, at, overview.range);
-        const moneyWidgets = presentMoney(money, { game, history, advice, now, feed: gameFeed, rangeLabel: rangeLabel(rangeId) });
-        views.set(`/v1/games/${game.id}/money?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [since, ...moneyWidgets].filter(Boolean) }));
-        if (status.state === 'ok' || status.state === 'stale') allMoney[rangeId].push({ game, history, advice, now, ...moneyTotals(money, history, game) });
-      }
-      live = liveTab(game, read, servers, at);
-      views.set(`/v1/games/${game.id}/live`, withEtag({ ...base, widgets: live.widgets }));
-    }
-    gameRows.push({ game, status, online: live ? live.online : null, servers: live ? live.servers : null });
-  }
-
-  const online = onlineSeries(games, db.ccuSince(at - 86400 - SAMPLE_BIN), at);
+  const contexts = games.map((game) => gameContext(game, games, db, sources, feed, at));
+  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null }));
   const configured = games.filter((game) => game.universeId);
-  const engaged = db.engagedHistory ? configured.map((game) => engagedEntry(game, db)) : [];
-  const reached = db.milestones ? reachedOf(games, db) : [];
+  const shared = {
+    feed,
+    online: onlineSeries(games, db.ccuSince(at - 86400 - SAMPLE_BIN), at),
+    engaged: db.engagedHistory ? configured.map((game) => engagedEntry(game, db)) : [],
+    reached: db.milestones ? reachedOf(games, db) : [],
+  };
+  return { contexts, gameRows, shared };
+}
+
+// Every view of the panel's ranges and "since update" (built after each poll), plus Live, feedback, milestones
+// and each game's calendar
+export function buildViews(games, db, at = S.now()) {
+  const views = new Map();
+  const { contexts, gameRows, shared } = prepare(games, db, at);
   for (const rangeId of RANGE_IDS) {
-    const list = allTotals[rangeId];
-    const sum = (field) => list.reduce((total, entry) => total + (entry.totals[field] || 0), 0);
-    const reporting = gameRows.filter((row) => row.status.state === 'ok' || row.status.state === 'stale');
-    const d1Size = sum('d1Size'), d1Back = sum('d1Back');
-    views.set(`/v1/overview?range=${rangeId}`, withEtag({
-      at,
-      range: rangeId,
-      coverage: { reporting: reporting.length, total: games.length },
-      kpis: {
-        // Unknown while any game that should report has no fresh count: never a partial total
-        online: playingNow(gameRows),
-        playersSummed: sum('players'),
-        newPlayers: sum('newUsers'),
-        avgSession: ratio(sum('sessionSum'), sum('sessionsEnded')),
-        robux: sum('robux'),
-        conversion: ratio(sum('payers'), sum('playerDays')),
-        d1: d1Size > 0 ? d1Back / d1Size : null,
-      },
-      online,
-      engaged,
-      milestones: reached.slice(0, 8),
-      games: gameRows.map((row) => {
-        const entry = list.find((item) => item.game.id === row.game.id);
-        const t = entry?.totals;
-        return {
-          id: row.game.id, name: row.game.name, slot: row.game.slot, status: row.status,
-          online: row.online, servers: row.servers,
-          players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
-          avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
-          d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
-          spark: t ? t.activeSeries : [], labels: t ? t.labels : [],
-          since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
-        };
-      }),
-    }));
+    const totals = [], money = [];
+    for (const ctx of contexts) {
+      if (!ctx.game.universeId) continue;
+      const result = gameRange(ctx, views, rangeId, rangeId, null, at, {});
+      totals.push(result.totals);
+      if (result.money) money.push(result.money);
+    }
+    allRange(views, rangeId, rangeId, null, at, { games, gameRows, totals, money, shared });
   }
-  for (const rangeId of RANGE_IDS) {
-    const reporting = allMoney[rangeId];
-    views.set(`/v1/money?range=${rangeId}`, withEtag({
-      at, range: rangeId,
-      coverage: { reporting: reporting.length, total: games.filter((game) => game.universeId).length },
-      widgets: moneyAll(reporting, { feed, games, rangeLabel: rangeLabel(rangeId), perGame: rangeId === S.SINCE_UPDATE }),
-    }));
+  for (const ctx of contexts) {
+    if (!ctx.game.universeId) continue;
+    views.set(`/v1/games/${ctx.game.id}/live`, withEtag({ ...ctx.base, widgets: ctx.live.widgets }));
+    views.set(`/v1/games/${ctx.game.id}/calendar`, withEtag(calendarView([ctx], db, at)));
   }
+  views.set('/v1/calendar', withEtag(calendarView(contexts.filter((ctx) => ctx.game.universeId), db, at)));
   views.set('/v1/feedback', withEtag(feedbackView(games, db)));
   // What the site celebrates: every reached milestone of these games, newest first
-  views.set('/v1/milestones', withEtag({ at, items: reached.slice(0, 200) }));
+  views.set('/v1/milestones', withEtag({ at, items: shared.reached.slice(0, 200) }));
   return views;
+}
+
+// The views of one picked range (parseCustom), built when someone asks for it. `minutes`: the minute changes
+// (minutes.js), for "Last ...".
+export function buildCustomViews(games, db, custom, at = S.now(), minutes = null) {
+  const views = new Map();
+  const { contexts, gameRows, shared } = prepare(games, db, at);
+  const extra = {
+    rowsOf: (gameId) => (key) => (minutes ? minutes.rows(gameId, key) : []),
+    minutesFrom: (gameId) => (minutes ? minutes.first(gameId) : null),
+    samples: (gameId, from, to) => (db.ccuBetween ? db.ccuBetween(gameId, from, to) : []),
+    firstDay: (gameId) => firstDayOf(db, gameId),
+  };
+  const totals = [], money = [];
+  for (const ctx of contexts) {
+    if (!ctx.game.universeId) continue;
+    const result = gameRange(ctx, views, custom.key, custom.id, custom, at, extra);
+    totals.push(result.totals);
+    if (result.money) money.push(result.money);
+  }
+  allRange(views, custom.key, custom.id, custom, at, { games, gameRows, totals, money, shared });
+  return views;
+}
+
+// The first UTC day the collector has a day bucket of this game for (null: none)
+function firstDayOf(db, gameId) {
+  if (!db.dayKeys) return null;
+  let first = null;
+  for (const key of db.dayKeys(gameId)) {
+    const day = Number(/^D(\d+)_/.exec(key)?.[1]);
+    if (Number.isFinite(day) && (first === null || day < first)) first = day;
+  }
+  return first;
+}
+
+const RELEASE_NEW_PLAYERS = 10; // the first day with this many new players counts as the release
+
+// What the date picker shows: each day's players and Robux (all the games' together), the updates, each game's
+// release (its first day with RELEASE_NEW_PLAYERS new players, of the days the collector has) and the day it was
+// created on Roblox, and today. Days are UTC.
+export function calendarView(contexts, db, at) {
+  const today = S.dayOf(at);
+  const days = new Map();
+  const updates = [], releases = [];
+  let first = null;
+  for (const { game, read } of contexts) {
+    const firstDay = firstDayOf(db, game.id);
+    if (firstDay === null) continue;
+    first = first === null ? firstDay : Math.min(first, firstDay);
+    let released = null;
+    for (let day = firstDay; day <= today; day++) {
+      const bucket = S.emptyBucket();
+      for (let shard = 0; shard < game.shards; shard++) S.addInto(bucket, read(S.dayKey(day, shard)));
+      const players = bucket.c.dau || 0, robux = bucket.c.robux || 0;
+      if (players || robux) {
+        const entry = days.get(day) || { players: 0, robux: 0 };
+        entry.players += players;
+        entry.robux += robux;
+        days.set(day, entry);
+      }
+      if (released === null && (bucket.c.new_users || 0) >= RELEASE_NEW_PLAYERS) released = day;
+    }
+    const peer = db.peer && game.universeId ? db.peer(Number(game.universeId)) : null;
+    const created = peer?.created ? S.dayOf(peer.created) : null;
+    // A first busy day on the collector's first day may be later than the real release: then only "created" is known
+    releases.push({
+      Game: game.id, GameName: game.name, Slot: game.slot,
+      Released: released !== null && released > firstDay ? released : null,
+      Created: created,
+    });
+    const saved = read('Markers');
+    for (const marker of saved && Array.isArray(saved.List) ? saved.List : []) {
+      if (marker?.Kind === 'Update' && Number.isFinite(marker.T)) updates.push({ Game: game.id, GameName: game.name, Slot: game.slot, At: marker.T, Day: S.dayOf(marker.T), Text: String(marker.Text || 'Update') });
+    }
+  }
+  updates.sort((a, b) => a.At - b.At);
+  return {
+    at, today, first: first ?? today, maxDays: S.MAX_DATES_DAYS,
+    days: [...days].sort((a, b) => a[0] - b[0]).map(([day, entry]) => ({ Day: day, Players: entry.players, Robux: entry.robux })),
+    updates, releases,
+  };
 }
 
 // What a game's benchmark cards compare against besides its own Roblox numbers: its Roblox genre, the other
@@ -233,12 +375,19 @@ export function feedbackView(games, db) {
 // What one person may see: a game's own pages only when it's one of theirs, and the all-games pages (totals,
 // feedback) built from their games alone (scopedViews), so a total never includes a game they can't see.
 // who.games null = every game.
-export function viewGate(allViews, scopedViews) {
+// Picked ranges (dates, "Last ...") are built on asking by `customViews(range, gameIds)`: for one game's page
+// just that game, for the all-games pages that person's games (null = every game).
+export function viewGate(allViews, scopedViews, customViews = null) {
   return (pathname, params, who) => {
     const range = params.get('range');
-    const key = range ? `${pathname}?range=${range}` : pathname;
     const game = /^\/v1\/games\/([^/]+)\//.exec(pathname);
     if (game && who.games && !who.games.includes(game[1])) return null;
+    if (range === S.DATES || range === S.LAST) {
+      const custom = customViews && parseCustom(params);
+      if (!custom || !/^\/v1\/(overview|money|games\/[^/]+\/(overview|funnels|money))$/.test(pathname)) return null;
+      return customViews(custom, game ? [decodeURIComponent(game[1])] : who.games).get(`${pathname}?range=${custom.key}`) || null;
+    }
+    const key = range ? `${pathname}?range=${range}` : pathname;
     const views = game || !who.games ? allViews() : scopedViews(who.games);
     return views.get(key) || null;
   };

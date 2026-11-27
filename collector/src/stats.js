@@ -21,7 +21,13 @@ export const RANGES = {
 
 // The dashboard's own range (not the panel's): from the game's latest update to now (query.js rangeSpec)
 export const SINCE_UPDATE = 'update';
-export const MAX_UPDATE_DAYS = 30; // an older update shows its last 30 days (the cache keeps 60 days of buckets)
+export const MAX_UPDATE_DAYS = 30;
+// Picked ranges (query.js parseCustom): UTC days from-to, and the last N seconds
+export const DATES = 'dates';
+export const MAX_DATES_DAYS = 31; // day gaps count each player once over at most 31 days
+export const LAST = 'last';
+export const MIN_LAST_SECONDS = 10;
+export const MAX_LAST_SECONDS = 48 * 3600; // an older update shows its last 30 days (the cache keeps 60 days of buckets)
 
 // The package's own Once funnels, added after a game's (Stats.BUILT_IN_FUNNELS)
 export const BUILT_IN_FUNNELS = [

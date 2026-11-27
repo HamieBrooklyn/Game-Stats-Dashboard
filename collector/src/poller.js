@@ -8,15 +8,18 @@
 // - Feedback (when the game has an adapter): the count and newest page every 2 minutes, every page hourly
 //   (statuses change on old pages).
 // - Shards: once a day, from the keys of today's day bucket (a wrong count would under-count everything).
+// - Minute changes (minutes.js, when given `minutes`): the same, for every counter of an hour bucket, for the
+//   "Last ..." range.
 // - Sales feed: whenever an hour bucket is read, what its items' purchases and Robux went up by since the read
 //   before is saved as a sale (db.addSale), with the time window it happened in. Servers merge every 60 s and the
 //   current hour is read every minute, so a sale shows up about 1-2 minutes after it happened.
 
 import * as S from './stats.js';
+import { plainCounters, counterDeltas } from './minutes.js';
 
 const FINAL_DELAY = 15 * 60;
 const BACKFILL_PER_MINUTE = 20;
-const HOURS_NEEDED = 50; // the 24h range and the 24 hours before it; "since update" can be 25 hours and 25 before
+const HOURS_NEEDED = 98; // "Last 48 hours" and the 48 before it (24h and "since update" need 50)
 const DAYS_NEEDED = 60; // the 30d range and the 30 days before it
 const COHORT_DAYS = 31;
 
@@ -79,10 +82,38 @@ export function neededKeys(game, at) {
   return keys;
 }
 
-export function createPoller({ games, client, db, log, onChange }) {
+export function createPoller({ games, client, db, log, onChange, minutes = null }) {
   const timers = [];
   const state = new Map(); // per game: last runs
   const saleBaselines = new Map(); // "<game>\0<hour key>" -> { c: item counters already counted as sales, at }
+  const minuteBaselines = new Map(); // the same, for every counter (minute changes)
+
+  // Saves what this read of an hour bucket added, for every counter, with when it happened (as noteSales)
+  function noteMinutes(game, key, value, at) {
+    const match = minutes && /^H(\d+)_/.exec(key);
+    if (!match) return;
+    const id = `${game.id}\u0000${key}`;
+    const start = Number(match[1]) * 3600, end = start + 3600;
+    let baseline = minuteBaselines.get(id);
+    if (!baseline) {
+      const cached = db.entry(game.id, key);
+      baseline = cached ? { c: { ...plainCounters(cached.value) }, at: cached.fetchedAt } : { c: {}, at: start };
+      minuteBaselines.set(id, baseline);
+    }
+    const now = plainCounters(value);
+    const changes = counterDeltas(baseline.c, now);
+    const to = Math.min(at, end);
+    if (changes) {
+      const from = Math.min(Math.max(start, baseline.at - FLUSH_INTERVAL), Math.max(start, to - FLUSH_INTERVAL));
+      try {
+        minutes.add(game.id, key, from, to, changes);
+      } catch (error) {
+        log(`${game.id}: saving minute changes failed: ${error.message}`);
+      }
+    }
+    for (const [name, count] of Object.entries(now)) if (!(baseline.c[name] >= count)) baseline.c[name] = count;
+    baseline.at = Math.max(baseline.at, at);
+  }
 
   // Saves what this read of an hour bucket added as sales. The baseline is the highest count seen so far (two
   // reads can overlap, and the older one may answer last), first taken from the cached copy. A bucket never
@@ -106,13 +137,16 @@ export function createPoller({ games, client, db, log, onChange }) {
   }
 
   function pruneSaleBaselines(at) {
-    for (const [id] of saleBaselines) if (slotEnd(id.split('\u0000')[1]) < at - 3 * 86400) saleBaselines.delete(id);
+    for (const baselines of [saleBaselines, minuteBaselines]) {
+      for (const [id] of baselines) if (slotEnd(id.split('\u0000')[1]) < at - 3 * 86400) baselines.delete(id);
+    }
   }
 
   async function read(game, key, at = S.now()) {
     try {
       const value = await client.getEntry(game.universeId, game.store, key);
       noteSales(game, key, value, at);
+      noteMinutes(game, key, value, at);
       db.putEntry(game.id, key, value, at, isFinal(key, at));
       db.sourceOk(game.id, 'datastore', at);
       return true;

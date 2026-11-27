@@ -71,7 +71,10 @@ export function createPeers({ games, db, log, onChange, fetchJson = defaultFetch
   // Our games' genres
   async function refreshOwn() {
     const at = S.now();
-    for (const game of await details(own())) db.putPeer({ universe: game.id, name: game.name, ...genreOf(game), own: true, playing: game.playing }, at);
+    for (const game of await details(own())) {
+      const created = Math.floor(Date.parse(game.created) / 1000); // when the game was made on Roblox (the calendar shows it)
+      db.putPeer({ universe: game.id, name: game.name, ...genreOf(game), own: true, playing: game.playing, created }, at);
+    }
   }
 
   async function discover() {

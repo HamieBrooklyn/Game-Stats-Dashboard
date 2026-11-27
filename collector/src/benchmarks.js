@@ -139,11 +139,17 @@ export function rankOf(values, value) {
 }
 
 // --- Counting ---
-// A day's counters, added up over shards
+// The counters the cards use of a day, added up over shards (only these: a busy game's day bucket has
+// thousands of dimension keys, and adding them all up made every build take seconds)
+const DAY_NAMES = ['session_sum', 'sessions_ended', 'payers', 'dau', 'robux'];
 function dayCounters(game, read, day) {
-  const bucket = S.emptyBucket();
-  for (let shard = 0; shard < (game.shards || 1); shard++) S.addInto(bucket, read(S.dayKey(day, shard)));
-  return bucket.c;
+  const counters = {};
+  for (let shard = 0; shard < (game.shards || 1); shard++) {
+    const c = read(S.dayKey(day, shard))?.c;
+    if (!c || typeof c !== 'object') continue;
+    for (const name of DAY_NAMES) if (typeof c[name] === 'number') counters[name] = (counters[name] || 0) + c[name];
+  }
+  return counters;
 }
 
 const DAY_PARTS = {

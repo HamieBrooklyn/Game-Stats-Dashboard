@@ -8,7 +8,8 @@ import { openDatabase } from './db.js';
 import { createClient } from './opencloud.js';
 import { createPoller } from './poller.js';
 import { createPeers } from './peers.js';
-import { buildViews, gameStatus, viewGate } from './views.js';
+import { buildViews, buildCustomViews, gameStatus, viewGate } from './views.js';
+import { openMinutes, KEEP as MINUTES_KEEP } from './minutes.js';
 import { createServer } from './server.js';
 import { createAuth } from './auth.js';
 import { trackMilestones } from './milestones.js';
@@ -63,6 +64,13 @@ export function main() {
   const games = loadGames(process.env.GAMES_FILE || (fs.existsSync(localGames) ? localGames : path.join(ROOT, 'games.json')));
   const dataDir = process.env.DATA_DIR || path.join(ROOT, 'data');
   const db = openDatabase(path.join(dataDir, 'stats.db'));
+  // What changed each minute, for "Last ..." (its own file: short-lived, never backed up)
+  let minutes = null;
+  try {
+    minutes = openMinutes(path.join(dataDir, 'minutes.db'));
+  } catch (error) {
+    console.error(`minute changes unavailable: ${error.message}`);
+  }
   // For deploy/update-mac.sh: it stops this process after an update, and launchd starts the new code
   const pidFile = path.join(dataDir, 'collector.pid');
   fs.writeFileSync(pidFile, String(process.pid));
@@ -101,7 +109,7 @@ export function main() {
     }, Math.max(0, 5000 - (Date.now() - lastBuild * 1000)));
   };
 
-  const poller = createPoller({ games, client, db, log, onChange: rebuild });
+  const poller = createPoller({ games, client, db, log, onChange: rebuild, minutes });
   // Other games in our games' Roblox genres, from Roblox's public data (the genre benchmark for playtime)
   const peers = createPeers({ games, db, log, onChange: rebuild });
   // Roblox's own analytics numbers (the benchmark cards' values, "High" engagement players), hourly
@@ -132,6 +140,18 @@ export function main() {
       base: process.env.ROBLOX_APIS_BASE,
     },
   });
+  // Picked ranges (dates, "Last ..."): built when asked, for just the games asked about, kept a minute
+  let custom = new Map(); // "<range key>|<game ids>" -> { at, views }
+  const customViews = (range, allowed) => {
+    const key = `${range.key}|${allowed ? [...allowed].sort().join(',') : '*'}`;
+    const at = S.now();
+    const saved = custom.get(key);
+    if (saved && at - saved.at < 60) return saved.views;
+    if (custom.size > 40) custom = new Map();
+    const built = buildCustomViews(allowed ? games.filter((game) => allowed.includes(game.id)) : games, db, range, at, minutes);
+    custom.set(key, { at, views: built });
+    return built;
+  };
   const getView = viewGate(() => views, (allowed) => {
     const key = [...allowed].sort().join(',');
     if (!scoped.has(key)) {
@@ -139,7 +159,7 @@ export function main() {
       scoped.set(key, buildViews(games.filter((game) => allowed.includes(game.id)), db));
     }
     return scoped.get(key);
-  });
+  }, customViews);
   // The owner's copy of Roblox's benchmarks: saved, then every view rebuilt at once so the page shows it
   const saveBenchmarks = (gameId, value) => {
     db.putBenchmarks(gameId, value, S.now());
@@ -187,6 +207,11 @@ export function main() {
     db.pruneCcu(S.now() - 35 * 86400);
     db.pruneSales(S.now() - 35 * 86400);
     try {
+      minutes?.prune(S.now() - MINUTES_KEEP);
+    } catch (error) {
+      log(`pruning minute changes failed: ${error.message}`);
+    }
+    try {
       db.backup(path.join(dataDir, 'backups'));
     } catch (error) {
       log(`backup failed: ${error.message}`);
@@ -202,6 +227,7 @@ export function main() {
     for (const timer of timers) clearInterval(timer);
     server.close(() => {
       db.close();
+      minutes?.close();
       try {
         if (fs.readFileSync(pidFile, 'utf8') === String(process.pid)) fs.rmSync(pidFile);
       } catch {}
