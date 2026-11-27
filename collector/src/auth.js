@@ -1,8 +1,10 @@
 // Who may see what. Two ways in:
 // - Sign in with Roblox (OAuth 2.0 + PKCE). Only people with an invite (a single-use link the owner makes) or who
 //   are already members get in. At each sign-in Roblox's consent screen asks which of their experiences to share,
-//   and lists only ones their account can access; the member then sees the dashboard's games among those. The
-//   Roblox token is used once (who they are, which experiences) and then revoked: nothing of it is kept.
+//   and lists only ones their account can access; the member then sees the dashboard's games among those, plus
+//   the ones the owner gives them on the People page (group games often don't come through Roblox's consent, and
+//   Roblox's group role flags don't say who works on which game). The Roblox token is used once (who they are,
+//   which experiences) and then revoked: nothing of it is kept.
 // - The dashboard secret (DASHBOARD_SECRET): the owner's own key, for this Mac and as a fallback.
 // Sessions are signed tokens (expiry + who, HMAC'd with the secret), sent as an HttpOnly cookie (Roblox sign-in)
 // or a Bearer header (secret). Members are looked up on every request, so removing someone works at once.
@@ -19,6 +21,17 @@ const OWNER = 'owner'; // the session id of the secret
 const b64url = (bytes) => Buffer.from(bytes).toString('base64url');
 const random = (size) => b64url(crypto.randomBytes(size));
 const sha256 = (text) => crypto.createHash('sha256').update(text).digest('base64url');
+
+// What Roblox's consent shared, for the log (ids only, nothing secret): "Group 123: 2 experiences; User 456: none"
+export function describeResources(resources) {
+  const infos = resources?.resource_infos || [];
+  if (!infos.length) return 'nothing';
+  return infos.map((info) => {
+    const owner = `${info.owner?.type || '?'} ${info.owner?.id || '?'}`;
+    const kinds = Object.entries(info.resources || {}).map(([kind, value]) => `${kind} [${(value?.ids || []).join(', ')}]`);
+    return `${owner}: ${kinds.length ? kinds.join(', ') : 'none'}`;
+  }).join('; ');
+}
 
 export function parseCookies(header) {
   const cookies = {};
@@ -61,6 +74,9 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     return match[2];
   }
 
+  // A member's games: what Roblox shared at their last sign-in and what the owner gave them, in games.json order
+  const seenBy = (member) => games.filter((game) => member.games.includes(game.id) || (member.granted || []).includes(game.id)).map((game) => game.id);
+
   // { id, role, name, games: null (every game) or [ids] }, or null when not signed in
   function principal(request) {
     const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization || '');
@@ -71,7 +87,7 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     if (!member) return null; // removed since
     return {
       id: member.id, role: member.role, name: member.displayName || member.username || member.id, username: member.username,
-      games: member.role === 'owner' ? null : member.games.filter((id) => games.some((game) => game.id === id)),
+      games: member.role === 'owner' ? null : seenBy(member),
     };
   }
 
@@ -106,9 +122,11 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     return {
       members: members.map((member) => ({
         id: member.id, username: member.username, displayName: member.displayName, role: member.role,
-        games: member.role === 'owner' ? ['Every game'] : member.games.map((id) => names[id]).filter(Boolean),
+        games: member.role === 'owner' ? ['Every game'] : seenBy(member).map((id) => names[id]),
+        shared: member.games.filter((id) => names[id]), granted: (member.granted || []).filter((id) => names[id]),
         createdAt: member.createdAt, lastLogin: member.lastLogin,
       })),
+      allGames: games.map((game) => ({ id: game.id, name: game.name })),
       invites: db.invites().map((row) => ({
         id: row.id, role: row.role, note: row.note, createdAt: row.created_at, expiresAt: row.expires_at,
         state: inviteState(row, at), usedBy: row.used_by ? nameOf[row.used_by] || row.used_by : null,
@@ -121,6 +139,16 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     if (!member) return false;
     if (member.role === 'owner' && db.ownerCount() <= 1 && by !== OWNER) throw new Error("You can't remove the last owner.");
     return db.removeMember(id);
+  }
+
+  // The owner gives a member games (all of them replace the earlier choice); returns the ids kept
+  function grantGames(id, gameIds) {
+    const member = db.member(id);
+    if (!member) throw new Error('No such member.');
+    if (!Array.isArray(gameIds)) throw new Error('games must be a list.');
+    const kept = games.filter((game) => gameIds.includes(game.id)).map((game) => game.id);
+    db.grantGames(member.id, kept);
+    return kept;
   }
 
   // --- Sign in with Roblox ---
@@ -182,7 +210,7 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
       const result = admit({ id: userId, username: userinfo.preferred_username, displayName: userinfo.name || userinfo.nickname }, shared, entry.invite);
       if (result.error) return fail(result.error);
       const session = issue(userId, ROBLOX_SESSION_DAYS * 24);
-      log(`signed in with Roblox: ${userinfo.preferred_username || userId} (${result.member.role}, ${shared.length} game${shared.length === 1 ? '' : 's'} shared)`);
+      log(`signed in with Roblox: ${userinfo.preferred_username || userId} (${result.member.role}, ${shared.length} game${shared.length === 1 ? '' : 's'} shared; Roblox shared ${describeResources(resources)})`);
       return {
         location: '/',
         cookies: [clear, cookie('gs_session', session.token, { maxAge: ROBLOX_SESSION_DAYS * 86400, secure })],
@@ -225,6 +253,6 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     sessionCookie: (request, token, hours) => cookie('gs_session', token, { maxAge: hours * 3600, secure: isHttps(request) }),
     signOutCookie: (request) => cookie('gs_session', '', { maxAge: 0, secure: isHttps(request) }),
     startLogin, finishLogin, admit,
-    createInvite, people, removeMember, revokeInvite: (id) => db.revokeInvite(Number(id)),
+    createInvite, people, removeMember, grantGames, revokeInvite: (id) => db.revokeInvite(Number(id)),
   };
 }

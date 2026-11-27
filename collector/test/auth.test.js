@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from '../src/db.js';
-import { createAuth } from '../src/auth.js';
+import { createAuth, describeResources } from '../src/auth.js';
 import { createServer } from '../src/server.js';
 import { viewGate } from '../src/views.js';
 
@@ -191,6 +191,46 @@ test('a member signing in again gets their games refreshed; removing them ends t
   assert.equal((await owner.post('/v1/admin/members/remove', { id: '1' })).status, 400, "can't remove yourself");
   assert.equal((await owner.post('/v1/admin/members/remove', { id: '9' })).status, 200);
   assert.equal((await sam.get('/v1/me')).status, 401, 'removed: out at once');
+});
+
+test("the owner gives a member games Roblox didn't share; they stay across sign-ins", async (t) => {
+  const { roblox, auth, browser } = await setup(t);
+  const owner = browser();
+  roblox.as({ id: '1', username: 'hamie', name: 'Hamie' }, []);
+  await owner.signIn(auth.createInvite({ role: 'owner' }).code);
+  const friend = browser();
+  roblox.as({ id: '2', username: 'fbx', name: 'Fbx' }, []); // group games: Roblox's consent shared nothing
+  await friend.signIn(auth.createInvite({}).code);
+  assert.deepEqual((await (await friend.get('/v1/me')).json()).games, []);
+
+  assert.equal((await friend.post('/v1/admin/members/games', { id: '2', games: ['cars'] })).status, 403, 'only the owner');
+  const given = await owner.post('/v1/admin/members/games', { id: '2', games: ['farm', 'cars', 'not-a-game'] });
+  assert.deepEqual((await given.json()).games, ['cars', 'farm'], 'unknown ids are dropped');
+  assert.deepEqual((await (await friend.get('/v1/me')).json()).games, ['cars', 'farm'], 'at once, no new sign-in');
+  assert.equal((await friend.get('/v1/games/cars/overview?range=7d')).status, 200);
+
+  roblox.as({ id: '2', username: 'fbx', name: 'Fbx' }, [222, 111]);
+  await friend.signIn();
+  await owner.post('/v1/admin/members/games', { id: '2', games: [] });
+  assert.deepEqual((await (await friend.get('/v1/me')).json()).games, ['cars', 'farm'], "what Roblox shares stays");
+  roblox.as({ id: '2', username: 'fbx', name: 'Fbx' }, []);
+  await owner.post('/v1/admin/members/games', { id: '2', games: ['farm'] });
+  await friend.signIn();
+  assert.deepEqual((await (await friend.get('/v1/me')).json()).games, ['farm'], 'given games survive a sign-in');
+
+  const people = await (await owner.get('/v1/admin/people')).json();
+  const row = people.members.find((member) => member.id === '2');
+  assert.deepEqual([row.games, row.shared, row.granted], [['Farm'], [], ['farm']]);
+  assert.deepEqual(people.allGames.map((game) => game.id), ['cars', 'farm', 'soon']);
+  assert.equal((await owner.post('/v1/admin/members/games', { id: '99', games: [] })).status, 400, 'no such member');
+});
+
+test("the sign-in log says what Roblox's consent shared", () => {
+  assert.equal(describeResources({}), 'nothing');
+  assert.equal(describeResources({ resource_infos: [
+    { owner: { id: '5', type: 'Group' }, resources: { universe: { ids: ['111', '222'] } } },
+    { owner: { id: '1', type: 'User' }, resources: {} },
+  ] }), 'Group 5: universe [111, 222]; User 1: none');
 });
 
 test('sign-in is bound to the browser that started it, and revoked or expired invites fail', async (t) => {

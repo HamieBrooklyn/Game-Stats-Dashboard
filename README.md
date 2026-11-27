@@ -127,8 +127,9 @@ https://stats.pokepon.org (or http://127.0.0.1:8090 on the Mac).
 ## Sign in with Roblox, invites and permissions
 
 - **Who gets in:** only people with an invite. The owner makes a link on the **People** page (or `node scripts/invite.js` on the Mac); it works once and expires in 7 days. After that they're a member and sign in with Roblox any time. Removing someone on People signs them out at once.
-- **What they see:** at every sign-in, Roblox's consent screen asks which experiences to share and only lists ones their Roblox account can access. They see the dashboard's games among those, and nothing else: the all-games totals and feedback are built from their games alone. The owner sees every game. Signing in again updates their games.
-- **What's kept:** their Roblox user id, username, display name and which of the games they shared. Roblox's tokens are used once at sign-in and revoked.
+- **What they see:** at every sign-in, Roblox's consent screen asks which experiences to share and only lists ones their Roblox account can access. They see the dashboard's games among those, **plus the games the owner ticks for them on People** (open "Games they see", tick, Save; it works at once and stays across sign-ins). Nothing else: the all-games totals and feedback are built from their games alone. The owner sees every game. Signing in again updates what Roblox shared; what the owner gave stays.
+- **Why the owner picks games:** our games are group-owned, and Roblox's consent has shared none of them so far (the collector log's "signed in with Roblox" line says what Roblox sent). Group roles can't decide it either: Roblox's group-wide flags (`viewUniverseAnalytics`, `manageGroupUniverses`) don't match who works on which game, since experience access is now set per game, and plain group members include players (Roll a Car Show rewards joining its group).
+- **What's kept:** their Roblox user id, username, display name, which of the games they shared and which the owner gave them. Roblox's tokens are used once at sign-in and revoked.
 - **The owner's secret** (`DASHBOARD_SECRET`) still signs in as the owner, from the Mac or anywhere: it's the fallback if Roblox sign-in breaks.
 
 **Setting it up (once):**

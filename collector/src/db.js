@@ -32,10 +32,11 @@ export function openDatabase(file) {
       PRIMARY KEY (game, source)
     );
     -- People who can sign in with Roblox (auth.js). games: the game ids their Roblox account shared at their last
-    -- sign-in (JSON). Invites are stored as hashes; a link works once.
+    -- sign-in (JSON); granted: the ones the owner gave them on the People page (JSON, kept across sign-ins).
+    -- Invites are stored as hashes; a link works once.
     CREATE TABLE IF NOT EXISTS members (
       user_id TEXT PRIMARY KEY, username TEXT, display_name TEXT, role TEXT NOT NULL, games TEXT NOT NULL DEFAULT '[]',
-      created_at INTEGER NOT NULL, last_login INTEGER
+      created_at INTEGER NOT NULL, last_login INTEGER, granted TEXT NOT NULL DEFAULT '[]'
     );
     CREATE TABLE IF NOT EXISTS invites (
       id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL, note TEXT,
@@ -69,6 +70,10 @@ export function openDatabase(file) {
     -- Roblox's benchmark percentiles and its own percentile per game, live from Creator Hub (audience.js; JSON)
     CREATE TABLE IF NOT EXISTS hub_benchmarks (game TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
   `);
+  // Older files: members without granted
+  if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'granted')) {
+    db.exec("ALTER TABLE members ADD COLUMN granted TEXT NOT NULL DEFAULT '[]'");
+  }
 
   const statements = {
     getEntry: db.prepare('SELECT value, fetched_at, final FROM entries WHERE game = ? AND key = ?'),
@@ -95,6 +100,7 @@ export function openDatabase(file) {
     putMember: db.prepare(`INSERT INTO members (user_id, username, display_name, role, games, created_at, last_login) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (user_id) DO UPDATE SET username = excluded.username, display_name = excluded.display_name, games = excluded.games, last_login = excluded.last_login`),
     removeMember: db.prepare('DELETE FROM members WHERE user_id = ?'),
+    grantGames: db.prepare('UPDATE members SET granted = ? WHERE user_id = ?'),
     owners: db.prepare("SELECT COUNT(*) AS n FROM members WHERE role = 'owner'"),
     addInvite: db.prepare('INSERT INTO invites (code_hash, role, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'),
     inviteByHash: db.prepare('SELECT * FROM invites WHERE code_hash = ?'),
@@ -135,7 +141,7 @@ export function openDatabase(file) {
       ON CONFLICT (game) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`),
     lastDiscovery: db.prepare('SELECT max(found_at) AS at FROM peers WHERE own = 0'),
   };
-  const memberOf = (row) => row && { id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, games: JSON.parse(row.games), createdAt: row.created_at, lastLogin: row.last_login };
+  const memberOf = (row) => row && { id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, games: JSON.parse(row.games), granted: JSON.parse(row.granted || '[]'), createdAt: row.created_at, lastLogin: row.last_login };
 
   // In-memory copy of parsed entries, so views don't parse JSON on every build
   const parsed = new Map();
@@ -207,6 +213,10 @@ export function openDatabase(file) {
     },
     removeMember(userId) {
       return statements.removeMember.run(String(userId)).changes > 0;
+    },
+    // The games the owner gives this member, besides what Roblox shares
+    grantGames(userId, gameIds) {
+      return statements.grantGames.run(JSON.stringify(gameIds), String(userId)).changes > 0;
     },
     ownerCount() {
       return statements.owners.get().n;

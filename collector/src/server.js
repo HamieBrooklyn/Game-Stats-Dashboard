@@ -5,7 +5,7 @@
 //   are rate-limited per address and overall. Nothing secret ever goes in a URL except a single-use invite.
 // - Every /v1 view needs a session and only shows that person's games (getView gets who is asking).
 //   Responses are never cached by browsers or Cloudflare (no-store); an unchanged view answers 304.
-// - /v1/admin/*: the owner's People page (invites, members), and Roblox's numbers copied in: benchmarks
+// - /v1/admin/*: the owner's People page (invites, members and the games they're given), and Roblox's numbers copied in: benchmarks
 //   (saveBenchmarks) and highly engaged players (saveEngaged).
 // - CORS allows only the dashboard's own origin(s) (ALLOWED_ORIGINS).
 // - GET /health says whether collection works (no numbers), for watchdogs on the Mac itself: requests that
@@ -199,6 +199,11 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
             saveEngaged(game, count);
             log(`highly engaged players for ${game} (${count}) saved by ${who.name}`);
             return send(response, 200, { ok: true }, cors);
+          }
+          if (url.pathname === '/v1/admin/members/games') {
+            const kept = auth.grantGames(body.id, body.games);
+            log(`member ${body.id} given ${kept.length ? kept.join(', ') : 'no games'} by ${who.name}`);
+            return send(response, 200, { ok: true, games: kept }, cors);
           }
           if (url.pathname === '/v1/admin/members/remove') {
             if (String(body.id) === String(who.id)) return send(response, 400, { error: "You can't remove yourself." }, cors);

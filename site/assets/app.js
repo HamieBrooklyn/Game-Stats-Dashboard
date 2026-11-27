@@ -470,13 +470,29 @@ async function peoplePage(quiet, token) {
   } }, note, make);
 
   const roleLabel = (role) => (role === 'owner' ? 'Owner' : 'Member');
+  // Which games a member sees: tick them here (kept across sign-ins); the ones Roblox shared at sign-in stay on
+  const gamePicker = (member) => {
+    const boxes = data.allGames.map((game) => {
+      const viaRoblox = member.shared.includes(game.id);
+      const box = h('input', { type: 'checkbox', value: game.id, checked: viaRoblox || member.granted.includes(game.id), disabled: viaRoblox });
+      return h('label', { class: 'game-pick', title: viaRoblox ? 'Shared by their Roblox account at sign-in' : null }, box, ` ${game.name}`, viaRoblox ? h('span', { class: 'muted' }, ' (Roblox)') : null);
+    });
+    const save = h('button', { class: 'button small primary', type: 'button' }, 'Save');
+    save.addEventListener('click', () => act(save, '/v1/admin/members/games', {
+      id: member.id,
+      games: boxes.map((label) => label.querySelector('input')).filter((box) => box.checked && !box.disabled).map((box) => box.value),
+    }));
+    return h('details', { class: 'game-picker' },
+      h('summary', {}, member.games.length ? member.games.join(', ') : h('span', { class: 'muted' }, 'None yet: choose')),
+      h('div', { class: 'game-picks' }, boxes, save));
+  };
   const members = data.members.length
     ? h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Name', 'Role', 'Games they see', 'Last sign-in', ''].map((name) => h('th', {}, name)))),
       h('tbody', {}, data.members.map((member) => h('tr', {},
         h('td', {}, member.displayName || member.username || member.id, member.username ? h('span', { class: 'muted' }, ` @${member.username}`) : null),
         h('td', {}, roleLabel(member.role)),
-        h('td', {}, member.games.length ? member.games.join(', ') : h('span', { class: 'muted' }, 'None shared yet')),
+        h('td', {}, member.role === 'owner' ? 'Every game' : gamePicker(member)),
         h('td', {}, when(member.lastLogin)),
         h('td', { class: 'n' }, String(member.id) === String(me.id) ? '' : (() => {
           const button = h('button', { class: 'button small danger', type: 'button' }, 'Remove');
@@ -501,7 +517,7 @@ async function peoplePage(quiet, token) {
 
   show(
     card('Invite someone',
-      h('p', { class: 'card-sub' }, "They open the link and sign in with Roblox. Roblox asks which experiences to share, and only lists games their account can access; they'll see those of yours. Signing in again updates them."),
+      h('p', { class: 'card-sub' }, "They open the link and sign in with Roblox. Roblox asks which experiences to share; they see those of yours, plus the games you tick for them under People (group games often don't come through Roblox's screen)."),
       me.roblox ? null : h('p', { class: 'note error' }, "Roblox sign-in isn't set up yet, so invites can't be used (see the README)."),
       form, result),
     card('People', members),

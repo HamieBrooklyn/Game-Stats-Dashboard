@@ -558,3 +558,9 @@ dialog .button { height: 40px; justify-content: center; }
 }
 
 .bench-scorecard { font-weight: 600; color: var(--foreground); white-space: nowrap; }
+
+/* People: which games a member sees */
+details.game-picker summary { cursor: pointer; max-width: 42ch; }
+.game-picks { display: grid; gap: 4px; padding: 8px 0 2px; }
+.game-pick { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.game-picks .button { justify-self: start; margin-top: 4px; }
