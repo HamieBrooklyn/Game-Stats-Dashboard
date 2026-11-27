@@ -6,17 +6,30 @@ import { lineChart, sparkline } from './charts.js';
 import { renderWidgets, card } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
+import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
 const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', live: 'Live', feedback: 'Feedback', people: 'People' };
 const REFRESH = { overview: 60, funnels: 60, money: 30, live: 15, feedback: 120, people: 120 }; // seconds
-const RANGES = ['24h', '7d', '30d', 'update']; // 'update': since each game's latest update
+const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const MAX_GAME_LINES = 3; // game lines on one chart (more stop being tellable apart)
+
+// A remembered pick from localStorage, or null when it's missing or doesn't look right
+function stored(name, valid) {
+  try {
+    const value = JSON.parse(localStorage.getItem(name));
+    return valid(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 const state = {
   page: 'overview',
   game: 'all',
   range: RANGES.includes(localStorage.getItem('range')) ? localStorage.getItem('range') : '7d',
+  dates: stored('rangeDates', (value) => /^\d{4}-\d{2}-\d{2}$/.test(value?.from) && /^\d{4}-\d{2}-\d{2}$/.test(value?.to)), // { from, to } UTC days
+  last: stored('rangeLast', (value) => Number.isInteger(value) && value >= 10), // seconds
   games: [], // from the all-games overview
   shownGames: new Set(), // game lines added to the online chart
   feedbackFilter: { sentiment: '', status: '', search: '' },
@@ -171,6 +184,23 @@ function go(page, game = state.game) {
   location.hash = `#/${page}${query}`;
 }
 
+// The range in an API query: "range=7d", "range=dates&from=...&to=...", "range=last&seconds=..."
+function rangeQuery() {
+  if (state.range === 'dates' && state.dates) return `range=dates&from=${state.dates.from}&to=${state.dates.to}`;
+  if (state.range === 'last' && state.last) return `range=last&seconds=${state.last}`;
+  return `range=${state.range === 'dates' || state.range === 'last' ? '7d' : state.range}`;
+}
+
+// The range in words, under the all-games tiles
+function rangeWords() {
+  if (state.range === 'dates' && state.dates) return rangeText(dayOfText(state.dates.from), dayOfText(state.dates.to));
+  if (state.range === 'last' && state.last) return `last ${lastText(state.last)}`;
+  return { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', update: 'since each update' }[state.range] || 'last 7 days';
+}
+
+// The dialog the date and "Last ..." pickers open in
+const picker = document.body.appendChild(h('dialog', { id: 'picker' }));
+
 function syncShell() {
   document.getElementById('page-title').textContent = PAGES[state.page];
   for (const link of document.querySelectorAll('.nav-item[data-page]')) {
@@ -185,6 +215,9 @@ function syncShell() {
   rangeGroup.hidden = state.page === 'live' || state.page === 'feedback' || state.page === 'people';
   gameSelect.hidden = state.page === 'people';
   for (const button of rangeGroup.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
+  // The picked ranges' buttons say what's picked
+  rangeGroup.querySelector('[data-range="dates"]').textContent = state.range === 'dates' && state.dates ? rangeText(dayOfText(state.dates.from), dayOfText(state.dates.to)) : 'Dates';
+  rangeGroup.querySelector('[data-range="last"]').textContent = state.range === 'last' && state.last ? `Last ${lastText(state.last)}` : 'Last…';
   const options = [h('option', { value: 'all' }, 'All games'), ...state.games.map((game) => h('option', { value: game.id }, game.name))];
   gameSelect.replaceChildren(...options);
   gameSelect.value = state.games.some((game) => game.id === state.game) ? state.game : 'all';
@@ -219,13 +252,13 @@ function skeleton() {
 
 // --- Pages ---
 async function overviewAll(quiet, token) {
-  const { data, changed } = await api(`/v1/overview?range=${state.range}`);
+  const { data, changed } = await api(`/v1/overview?${rangeQuery()}`);
   if (token !== renderToken || (quiet && !changed)) return;
   state.games = data.games;
   syncShell();
   setAsOf(data.at);
   const k = data.kpis;
-  const rangeLabel = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', update: 'since each update' }[state.range];
+  const rangeLabel = rangeWords();
   const tiles = h('div', { class: 'tiles' }, [
     ['Playing now', k.online, 'int', 'Every server of every game, right now'],
     ['Players', k.playersSummed, 'int', 'Each game counts its players once; a person in two games counts twice'],
@@ -323,7 +356,7 @@ function gamesTable(games) {
 
 async function gamePage(tab, withRange, quiet, token) {
   const game = gameById(state.game);
-  const path = `/v1/games/${encodeURIComponent(state.game)}/${tab}${withRange ? `?range=${state.range}` : ''}`;
+  const path = `/v1/games/${encodeURIComponent(state.game)}/${tab}${withRange ? `?${rangeQuery()}` : ''}`;
   const { data, changed } = await api(path);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
@@ -356,7 +389,7 @@ function pickGame(page) {
 
 // Monetization across every game (each game's own page says why for its suggestions)
 async function moneyAll(quiet, token) {
-  const { data, changed } = await api(`/v1/money?range=${state.range}`);
+  const { data, changed } = await api(`/v1/money?${rangeQuery()}`);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
   const body = h('div', { style: 'display:grid;gap:16px' });
@@ -548,7 +581,7 @@ async function render({ quiet = false } = {}) {
       return await peoplePage(quiet, token);
     }
     if (!state.games.length) {
-      const { data } = await api(`/v1/overview?range=${state.range}`);
+      const { data } = await api(`/v1/overview?${rangeQuery()}`);
       state.games = data.games;
       syncShell();
     }
@@ -594,12 +627,46 @@ setInterval(checkMilestones, MILESTONE_CHECK * 1000);
 window.addEventListener('hashchange', () => { readHash(); if (state.page !== 'people') lastInvite = null; render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render({ quiet: true }); checkMilestones(); } else clearTimeout(timer); });
 gameSelect.addEventListener('change', () => go(state.page, gameSelect.value));
-rangeGroup.addEventListener('click', (event) => {
-  const range = event.target.closest('button')?.dataset.range;
-  if (!range || range === state.range) return;
+function setRange(range) {
   state.range = range;
   localStorage.setItem('range', range);
   render();
+}
+rangeGroup.addEventListener('click', async (event) => {
+  const range = event.target.closest('button')?.dataset.range;
+  if (!range) return;
+  // Dates and Last open their pickers (again, to change the pick); the range changes only when one is made
+  if (range === 'dates') {
+    const game = state.game !== 'all' ? state.game : null;
+    try {
+      const { data } = await api(game ? `/v1/games/${encodeURIComponent(game)}/calendar` : '/v1/calendar');
+      openCalendar(picker, {
+        data, multi: !game,
+        from: state.dates ? dayOfText(state.dates.from) : null,
+        to: state.dates ? dayOfText(state.dates.to) : null,
+        onApply: (from, to) => {
+          state.dates = { from: dayText(from), to: dayText(to) };
+          localStorage.setItem('rangeDates', JSON.stringify(state.dates));
+          setRange('dates');
+        },
+      });
+    } catch (error) {
+      show(message(error.message, 'error'));
+    }
+    return;
+  }
+  if (range === 'last') {
+    openLast(picker, {
+      seconds: state.last,
+      onApply: (seconds) => {
+        state.last = seconds;
+        localStorage.setItem('rangeLast', JSON.stringify(seconds));
+        setRange('last');
+      },
+    });
+    return;
+  }
+  if (range !== state.range) setRange(range);
 });
 document.getElementById('refresh').addEventListener('click', () => { cache.clear(); render(); });
 for (const id of ['sign-out', 'sign-out-top']) {
