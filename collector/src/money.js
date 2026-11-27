@@ -429,8 +429,10 @@ export function presentMoney(tab, { game, history, advice, now, feed, rangeLabel
   return widgets;
 }
 
-// All games: totals added up the right way (sums, never averages of rates), every game's suggestions and items
-export function moneyAll(entries, { feed, games, rangeLabel }) {
+// All games: totals added up the right way (sums, never averages of rates), every game's suggestions and items.
+// `perGame`: each game has its own period (since its latest update), so the totals add up each game's own and
+// there's no shared timeline to draw.
+export function moneyAll(entries, { feed, games, rangeLabel, perGame = false }) {
   const sum = (field) => entries.reduce((total, entry) => total + entry.totals[field], 0);
   const sumPrev = (field) => entries.reduce((total, entry) => total + entry.prevTotals[field], 0);
   const add = (values) => values.reduce((total, list) => total.map((value, index) => value + (list[index] || 0)));
@@ -444,7 +446,7 @@ export function moneyAll(entries, { feed, games, rangeLabel }) {
   const labels = entries[0]?.labels || [];
   return [
     tiles([
-      tile('Robux spent', robux, prevRobux, 'robux', robuxSeries),
+      tile('Robux spent', robux, prevRobux, 'robux', perGame ? undefined : robuxSeries),
       tile('You earn (~70%)', robux * S.DEVELOPER_SHARE, prevRobux * S.DEVELOPER_SHARE, 'robux'),
       tile('Purchases', sum('purchases'), sumPrev('purchases'), 'int'),
       tile('Conversion', ratio(sum('payers'), sum('playerDays')), ratio(sumPrev('payers'), sumPrev('playerDays')), 'pct'),
@@ -462,7 +464,9 @@ export function moneyAll(entries, { feed, games, rangeLabel }) {
       Quiet: entries.reduce((total, entry) => total + entry.advice.quiet, 0), More: Math.max(0, advice.length - 12),
     },
     section('Sales over time'),
-    { Type: 'Line', Title: 'Robux spent, all games', Format: 'robux', Labels: labels, Partial: true, Series: [{ Name: 'This period', Values: robuxSeries }, { Name: 'Period before', Values: prevSeries }] },
+    perGame
+      ? note("Each game counts from its own latest update, so there's no shared timeline here: open a game to see its Robux over time.", 'muted')
+      : { Type: 'Line', Title: 'Robux spent, all games', Format: 'robux', Labels: labels, Partial: true, Series: [{ Name: 'This period', Values: robuxSeries }, { Name: 'Period before', Values: prevSeries }] },
     bars('Robux by game', 'robux', Object.fromEntries(entries.map((entry) => [entry.game.name, entry.totals.robux])), Object.fromEntries(entries.map((entry) => [entry.game.name, entry.prevTotals.robux]))),
     section('Items'),
     { Type: 'Items', Title: `Every game's items in the ${rangeLabel}`, Rows: rows, Range: rangeLabel, Multi: true },

@@ -6,14 +6,14 @@
 
 import crypto from 'node:crypto';
 import * as S from './stats.js';
-import { overviewTab, liveTab, funnelsTab, moneyTab, funnelDefsOf, ratio } from './query.js';
+import { overviewTab, liveTab, funnelsTab, moneyTab, funnelDefsOf, ratio, rangeLabel, sinceNote } from './query.js';
 import { presentFunnels } from './present.js';
 import { itemHistory, adviseItems, salesNow, presentMoney, moneyTotals, moneyAll } from './money.js';
 import { benchmarksWidget, WINDOWS as BENCH_WINDOWS } from './benchmarks.js';
 import { peerSessions } from './peers.js';
 import { milestonesWidget, engagedWidget, engagedEntry, reachedOf } from './milestones.js';
 
-const RANGE_IDS = Object.keys(S.RANGES);
+const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
 
 // How long a source may go without a good read before the game counts as stale (live is read every 15 s,
@@ -125,18 +125,20 @@ export function buildViews(games, db, at = S.now()) {
       const milestones = db.milestones ? milestonesWidget(game, db) : null;
       for (const rangeId of RANGE_IDS) {
         const overview = overviews[rangeId];
-        allTotals[rangeId].push({ game, totals: overview.totals, status });
+        // Since update: which update and from when, above everything that follows the range
+        const since = rangeId === S.SINCE_UPDATE ? sinceNote(overview.range) : null;
+        allTotals[rangeId].push({ game, totals: overview.totals, status, since: overview.range.update });
         const [overviewTiles, ...overviewRest] = overview.widgets;
-        views.set(`/v1/games/${game.id}/overview?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [engaged, overviewTiles, benchmarks, ...overviewRest, milestones].filter(Boolean) }));
-        const funnels = presentFunnels(funnelsTab(game, read, rangeId, at).widgets, {
+        views.set(`/v1/games/${game.id}/overview?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [engaged, since, overviewTiles, benchmarks, ...overviewRest, milestones].filter(Boolean) }));
+        const funnels = presentFunnels(funnelsTab(game, read, rangeId, at, overview.range).widgets, {
           funnels: funnelDefsOf(read(S.DEFS_KEY)),
           notes: game.funnelNotes || {},
-          rangeLabel: rangeId === '24h' ? 'last day' : `last ${S.RANGES[rangeId].count} days`,
+          rangeLabel: rangeId === '24h' ? 'last day' : rangeLabel(rangeId),
         });
-        views.set(`/v1/games/${game.id}/funnels?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: funnels }));
+        views.set(`/v1/games/${game.id}/funnels?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [since, ...funnels].filter(Boolean) }));
         const money = moneyTab(game, read, rangeId, at, overview.range);
-        const rangeLabel = rangeId === '24h' ? 'last 24 hours' : `last ${S.RANGES[rangeId].count} days`;
-        views.set(`/v1/games/${game.id}/money?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: presentMoney(money, { game, history, advice, now, feed: gameFeed, rangeLabel }) }));
+        const moneyWidgets = presentMoney(money, { game, history, advice, now, feed: gameFeed, rangeLabel: rangeLabel(rangeId) });
+        views.set(`/v1/games/${game.id}/money?range=${rangeId}`, withEtag({ ...base, range: rangeId, widgets: [since, ...moneyWidgets].filter(Boolean) }));
         if (status.state === 'ok' || status.state === 'stale') allMoney[rangeId].push({ game, history, advice, now, ...moneyTotals(money, history, game) });
       }
       live = liveTab(game, read, servers, at);
@@ -181,17 +183,17 @@ export function buildViews(games, db, at = S.now()) {
           avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
           d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
           spark: t ? t.activeSeries : [], labels: t ? t.labels : [],
+          since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
         };
       }),
     }));
   }
   for (const rangeId of RANGE_IDS) {
-    const rangeLabel = rangeId === '24h' ? 'last 24 hours' : `last ${S.RANGES[rangeId].count} days`;
     const reporting = allMoney[rangeId];
     views.set(`/v1/money?range=${rangeId}`, withEtag({
       at, range: rangeId,
       coverage: { reporting: reporting.length, total: games.filter((game) => game.universeId).length },
-      widgets: moneyAll(reporting, { feed, games, rangeLabel }),
+      widgets: moneyAll(reporting, { feed, games, rangeLabel: rangeLabel(rangeId), perGame: rangeId === S.SINCE_UPDATE }),
     }));
   }
   views.set('/v1/feedback', withEtag(feedbackView(games, db)));

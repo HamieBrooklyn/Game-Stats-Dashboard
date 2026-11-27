@@ -56,9 +56,50 @@ export function slotLabel(unit, slot) {
   return `${MONTHS[date.getUTCMonth()]} ${date.getUTCDate()}`;
 }
 
+// The game's newest update: the marker a server saves when it runs a version no server ran before, or null
+export function lastUpdate(read, at = S.now()) {
+  const saved = read('Markers');
+  let newest = null;
+  for (const marker of (saved && typeof saved === 'object' && Array.isArray(saved.List) ? saved.List : [])) {
+    if (marker?.Kind === 'Update' && Number.isFinite(marker.T) && (!newest || marker.T > newest.T)) newest = marker;
+  }
+  return newest ? { at: Math.min(newest.T, at), text: String(newest.Text || 'Update') } : null;
+}
+
+// What a range covers. The panel's ranges end now. "Since update" starts at the latest update: in hours when it
+// was under a day ago (from the update's hour, so at most 25 slots: the hour gaps count players once over 24
+// hours), else in days from the update's day, at most MAX_UPDATE_DAYS. The period before is as long, just before.
+export function rangeSpec(rangeId, read, at = S.now()) {
+  if (rangeId !== S.SINCE_UPDATE) return { ...S.RANGES[rangeId], update: null };
+  const update = lastUpdate(read, at);
+  if (!update) return { ...S.RANGES['30d'], update: null, noUpdate: true };
+  if (at - update.at < 86400) return { unit: 'Hour', count: S.hourOf(at) - S.hourOf(update.at) + 1, update };
+  const days = S.dayOf(at) - S.dayOf(update.at) + 1;
+  return { unit: 'Day', count: Math.min(days, S.MAX_UPDATE_DAYS), update, capped: days > S.MAX_UPDATE_DAYS };
+}
+
+// The range's words for "in the ...": "last 7 days", "time since the update"
+export function rangeLabel(rangeId) {
+  if (rangeId === S.SINCE_UPDATE) return 'time since the update';
+  return rangeId === '24h' ? 'last 24 hours' : `last ${S.RANGES[rangeId].count} days`;
+}
+
+// What the "since update" pages say first: which update, from when, and what the first slot holds
+export function sinceNote(range) {
+  if (range.noUpdate) return note("This game hasn't recorded an update yet (its servers mark each new place version), so this shows the last 30 days.", 'muted');
+  const when = new Date(range.update.at * 1000);
+  const time = `${slotLabel('Day', S.dayOf(range.update.at))}, ${String(when.getUTCHours()).padStart(2, '0')}:${String(when.getUTCMinutes()).padStart(2, '0')} UTC`;
+  const start = range.unit === 'Hour'
+    ? `Counted by the hour from ${slotLabel('Hour', range.first)} UTC, so the first hour also has some play from just before it.`
+    : range.capped
+      ? `That's over ${S.MAX_UPDATE_DAYS} days ago, so this shows the last ${S.MAX_UPDATE_DAYS} days.`
+      : `Counted by UTC day from ${slotLabel('Day', range.first)}, so the first day also has play from before the update.`;
+  return note(`Since ${range.update.text} went live on ${time}. ${start} "Before" is the same length of time just before it.`, 'muted');
+}
+
 // The range's buckets (this period and the one before), added up over shards (loadRange)
 export function loadRange(game, read, rangeId, suffix = '', at = S.now()) {
-  const spec = S.RANGES[rangeId];
+  const spec = rangeSpec(rangeId, read, at);
   const size = spec.unit === 'Hour' ? 3600 : 86400;
   const current = Math.floor(at / size);
   const first = current - spec.count + 1;
@@ -81,6 +122,7 @@ export function loadRange(game, read, rangeId, suffix = '', at = S.now()) {
   }
   return {
     id: rangeId, unit: spec.unit, count: spec.count, size, first, suffix, slots, prevSlots, labels,
+    update: spec.update, capped: Boolean(spec.capped), noUpdate: Boolean(spec.noUpdate),
     index: indexBucket(total, suffix), prevIndex: indexBucket(prevTotal, suffix), peaks: total.m,
   };
 }
@@ -291,9 +333,9 @@ export function liveTab(game, read, servers, at = S.now()) {
 }
 
 // The Funnels tab (Tabs.Funnels): the package's Funnels.buildView, then the per-event onboarding funnel
-export function funnelsTab(game, read, rangeId, at = S.now()) {
-  const range = loadRange(game, read, rangeId, '', at);
-  const days = range.unit === 'Hour' ? 1 : range.count;
+export function funnelsTab(game, read, rangeId, at = S.now(), range = loadRange(game, read, rangeId, '', at)) {
+  // New players are cohorts of UTC days: since an update, every day from the update's day on
+  const days = range.update && range.unit === 'Hour' ? S.dayOf(at) - S.dayOf(range.first * range.size) + 1 : range.unit === 'Hour' ? 1 : range.count;
   const journeys = read(S.JOURNEYS_KEY);
   const widgets = buildFunnelView({
     funnels: funnelDefsOf(read(S.DEFS_KEY)),
@@ -302,7 +344,7 @@ export function funnelsTab(game, read, rangeId, at = S.now()) {
     suffix: '',
     journeys: Array.isArray(journeys) ? journeys : [],
     defs: read(S.DEFS_KEY),
-    rangeLabel: days === 1 ? 'today' : `last ${days} days`,
+    rangeLabel: range.update ? 'days since the update' : days === 1 ? 'today' : `last ${days} days`,
     journeyFunnel: game.journeyFunnel,
   });
   const events = labelsOf(range.index, 'onb');

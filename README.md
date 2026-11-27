@@ -21,6 +21,7 @@ Browser: https://stats.pokepon.org ── sign in with Roblox (invite only), see
 
 ## Pages
 
+- **Range: 24h, 7d, 30d or Since update.** **Since update** counts from the game's latest update to now, and compares it with the same length of time just before the update. The update time is the marker the game's servers save when they first run a new place version (the lines on the charts). Under a day ago it counts by the hour from the update's hour; older, by UTC day from the update's day (at most the last 30 days). So the first hour or day also has some play from just before the update, and each page says so at the top. On the all-games pages each game counts from its own latest update (the Games table says which), and Monetization has no all-games chart over time.
 - **Overview**: all games (playing now, players, new, sessions, Robux, conversion, D1, players online over 24 h, every game's status) or one game (the panel's Overview tab).
   On one game, **Benchmarks** are Roblox's six cards (Creator Hub → Analytics → Overview), counted live instead of once a day: see below.
 - **Funnels**: one game's funnels (each player once per step), where players stop and quit, recent sessions.

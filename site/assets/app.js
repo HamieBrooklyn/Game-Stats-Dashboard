@@ -10,12 +10,13 @@ import { celebrateNew } from './celebrate.js';
 const API = String(window.STATS_API || '').replace(/\/$/, '');
 const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', live: 'Live', feedback: 'Feedback', people: 'People' };
 const REFRESH = { overview: 60, funnels: 60, money: 30, live: 15, feedback: 120, people: 120 }; // seconds
+const RANGES = ['24h', '7d', '30d', 'update']; // 'update': since each game's latest update
 const MAX_GAME_LINES = 3; // game lines on one chart (more stop being tellable apart)
 
 const state = {
   page: 'overview',
   game: 'all',
-  range: localStorage.getItem('range') || '7d',
+  range: RANGES.includes(localStorage.getItem('range')) ? localStorage.getItem('range') : '7d',
   games: [], // from the all-games overview
   shownGames: new Set(), // game lines added to the online chart
   feedbackFilter: { sentiment: '', status: '', search: '' },
@@ -224,7 +225,7 @@ async function overviewAll(quiet, token) {
   syncShell();
   setAsOf(data.at);
   const k = data.kpis;
-  const rangeLabel = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days' }[state.range];
+  const rangeLabel = { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', update: 'since each update' }[state.range];
   const tiles = h('div', { class: 'tiles' }, [
     ['Playing now', k.online, 'int', 'Every server of every game, right now'],
     ['Players', k.playersSummed, 'int', 'Each game counts its players once; a person in two games counts twice'],
@@ -239,7 +240,10 @@ async function overviewAll(quiet, token) {
   const coverage = data.coverage.reporting < data.coverage.total
     ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting; totals only include those.`)
     : null;
-  show(engagedCard(data.engaged, engagedContext()), tiles, coverage, onlineCard(data.online), gamesTable(data.games), recentMilestones(data.milestones));
+  const since = state.range === 'update'
+    ? h('p', { class: 'note' }, "Each game counts from its own latest update (the Games table says which), compared with the same time just before it.")
+    : null;
+  show(engagedCard(data.engaged, engagedContext()), tiles, since, coverage, onlineCard(data.online), gamesTable(data.games), recentMilestones(data.milestones));
 }
 
 // The latest milestones of every game (each game's Overview has them all, and what's next)
@@ -295,6 +299,7 @@ function onlineCard(online) {
 }
 
 function gamesTable(games) {
+  const withSince = state.range === 'update';
   const rows = games.map((game) => h('tr', {
     class: game.status.state === 'unconfigured' ? '' : 'row-link',
     tabindex: game.status.state === 'unconfigured' ? null : '0',
@@ -309,9 +314,10 @@ function gamesTable(games) {
   h('td', { class: 'n' }, format(game.avgSession, 'dur')),
   h('td', { class: 'n' }, format(game.robux, 'robux')),
   h('td', { class: 'n' }, format(game.d1, 'pct')),
-  h('td', {}, game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : '')));
+  h('td', {}, game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : ''),
+  withSince ? h('td', { title: game.since ? `${game.since.text} went live ${new Date(game.since.at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'No update recorded yet: the last 30 days' }, game.since ? `${game.since.text}, ${timeAgo(game.since.at)}` : '—') : null));
   return card('Games', h('div', { class: 'table-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Players', 'New', 'Avg session', 'Robux', 'D1', 'Trend'].map((name, index) => h('th', { class: index >= 2 && index <= 7 ? 'n' : '' }, name)))),
+    h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Players', 'New', 'Avg session', 'Robux', 'D1', 'Trend', ...(withSince ? ['Since'] : [])].map((name, index) => h('th', { class: index >= 2 && index <= 7 ? 'n' : '' }, name)))),
     h('tbody', {}, rows))));
 }
 

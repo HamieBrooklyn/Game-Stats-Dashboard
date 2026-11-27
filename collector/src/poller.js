@@ -16,7 +16,7 @@ import * as S from './stats.js';
 
 const FINAL_DELAY = 15 * 60;
 const BACKFILL_PER_MINUTE = 20;
-const HOURS_NEEDED = 48; // the 24h range and the 24 hours before it
+const HOURS_NEEDED = 50; // the 24h range and the 24 hours before it; "since update" can be 25 hours and 25 before
 const DAYS_NEEDED = 60; // the 30d range and the 30 days before it
 const COHORT_DAYS = 31;
 
