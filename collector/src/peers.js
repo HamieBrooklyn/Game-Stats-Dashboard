@@ -161,8 +161,12 @@ export function createPeers({ games, db, log, onChange, fetchJson = defaultFetch
   return {
     start() {
       if (!own().length) return;
+      let createdChecked = false;
       const tick = async () => {
         if (S.now() - lastDiscovery >= DISCOVER_EVERY || !db.activePeers().length) await run(discover, 'discover');
+        // Our games' Roblox creation days (the date picker shows them): once after a start, when any is missing
+        else if (!createdChecked && own().some((universe) => !db.peer(universe)?.created)) await run(refreshOwn, 'own games');
+        createdChecked = true;
         await run(sample, 'sample');
       };
       setTimeout(tick, 20 * 1000);
