@@ -66,6 +66,7 @@ test('audience: saved into the counter, which then uses Roblox\'s goal and celeb
 });
 
 import { parseBenchmarks, parseScorecard } from '../src/audience.js';
+import { createAnalytics, createAnalyticsClient } from '../src/analytics.js';
 import { benchmarksWidget } from '../src/benchmarks.js';
 
 const point = (time, value, type = 'BENCHMARK_TYPE_GENRE') => ({ time, value, metadata: { benchmarkType: type, genre: 'simulation' } });
@@ -85,16 +86,20 @@ test('audience: Roblox benchmarks and scorecards are read per day', () => {
   assert.equal(parseScorecard({ currentPercentile: 0, percentileMap: {} }), null, 'no metric: nothing');
 });
 
-test('audience: POSTs get Roblox\'s CSRF token first', async () => {
+test('analytics: benchmarks come from Open Cloud with the key, "similar experiences" when Roblox has them', async () => {
   const seen = [];
-  const client = createAudienceClient('c', { base: 'https://apis.roblox.test', fetchImpl: async (url, options) => {
-    seen.push(options.headers['X-CSRF-TOKEN'] || null);
-    if (!options.headers['X-CSRF-TOKEN']) return new Response('{}', { status: 403, headers: { 'x-csrf-token': 'tok' } });
-    return new Response(JSON.stringify(BENCH));
+  const client = createAnalyticsClient('key', { base: 'https://apis.roblox.test', gapMs: 0, fetchImpl: async (url, options) => {
+    const body = JSON.parse(options.body);
+    seen.push([url, options.headers['x-api-key'], body.benchmarkType || null]);
+    const similar = { result: { values: BENCH.result.values.map((series) => ({ ...series, dataPoints: series.dataPoints.map((p) => ({ ...p, metadata: { benchmarkType: 'BENCHMARK_TYPE_SIMILARITY' } })) })) } };
+    return new Response(JSON.stringify(body.benchmarkType ? similar : { ...BENCH, availableTypes: ['BENCHMARK_TYPE_GENRE', 'BENCHMARK_TYPE_SIMILARITY'] }));
   } });
-  assert.equal((await client.benchmarks(42, 'AverageSessionLengthMinutes', 20740, 20771)).days.length, 2);
-  await client.benchmarks(42, 'AverageSessionLengthMinutes', 20740, 20771);
-  assert.deepEqual(seen, [null, 'tok', 'tok'], 'the token is kept');
+  const bench = await client.benchmarks(42, 'AverageSessionLengthMinutes', 20740, 20771);
+  assert.equal(bench.type, 'similar');
+  assert.equal(bench.days.length, 2);
+  assert.deepEqual(seen.map((entry) => entry[2]), [null, 'BENCHMARK_TYPE_SIMILARITY']);
+  assert.equal(seen[0][0], 'https://apis.roblox.test/analytics-benchmark/v1/universes/42/benchmarks');
+  assert.equal(seen[0][1], 'key');
 });
 
 test('audience: live benchmarks become the cards\' 50th/90th, with Roblox\'s own percentile', async (t) => {
@@ -102,15 +107,15 @@ test('audience: live benchmarks become the cards\' 50th/90th, with Roblox\'s own
   const db = openDatabase(path.join(dir, 'stats.db'));
   t.after(() => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   const at = 20771 * 86400 + 600;
-  const client = {
-    async audienceReach() { return parseAudienceReach(ANSWER); },
-    async benchmarks() { return parseBenchmarks(BENCH); },
-    async scorecard() { return parseScorecard(SCORECARD); },
-  };
   const realNow = Date.now;
   Date.now = () => at * 1000;
   try {
+    // The 50th and 90th from the key (analytics.js), Roblox's own percentile from Creator Hub (audience.js)
+    const analyticsClient = { async daily() { return []; }, async highlyEngaged() { return 0; }, async benchmarks() { return parseBenchmarks(BENCH); } };
+    await createAnalytics({ games: [GAME], db, log: () => {}, client: analyticsClient }).refresh();
+    const client = { async audienceReach() { return parseAudienceReach(ANSWER); }, async scorecard() { return parseScorecard(SCORECARD); } };
     await createAudience({ games: [GAME], db, log: () => {}, client }).refresh();
+    await createAnalytics({ games: [GAME], db, log: () => {}, client: analyticsClient }).refresh(); // keeps the scorecards
   } finally {
     Date.now = realNow;
   }

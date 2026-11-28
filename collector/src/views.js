@@ -12,6 +12,8 @@ import { itemHistory, adviseItems, salesNow, presentMoney, moneyTotals, moneyAll
 import { benchmarksWidget, WINDOWS as BENCH_WINDOWS } from './benchmarks.js';
 import { peerSessions } from './peers.js';
 import { milestonesWidget, engagedWidget, engagedEntry, reachedOf } from './milestones.js';
+import { adsData, adsWidgets } from './ads.js';
+import { homeData, homeWidgets } from './home.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -257,6 +259,18 @@ export function buildViews(games, db, at = S.now()) {
     views.set(`/v1/games/${ctx.game.id}/calendar`, withEtag(calendarView([ctx], db, at)));
   }
   views.set('/v1/calendar', withEtag(calendarView(contexts.filter((ctx) => ctx.game.universeId), db, at)));
+  // Ads Manager and Home (ads.js, home.js): each game's page, and every game's together
+  if (db.adHours && db.homeHours) {
+    const configured = contexts.filter((ctx) => ctx.game.universeId);
+    const ads = configured.map((ctx) => adsData(ctx.game, db, at));
+    const home = configured.map((ctx) => homeData(ctx.game, db, at));
+    configured.forEach((ctx, index) => {
+      views.set(`/v1/games/${ctx.game.id}/ads`, withEtag({ ...ctx.base, widgets: adsWidgets([ads[index]], db, at) }));
+      views.set(`/v1/games/${ctx.game.id}/home`, withEtag({ ...ctx.base, widgets: homeWidgets([home[index]], db, at) }));
+    });
+    views.set('/v1/ads', withEtag({ at, widgets: adsWidgets(ads.filter((entry) => entry.campaigns.length || entry.rows.length), db, at, { perGame: true }) }));
+    views.set('/v1/home', withEtag({ at, widgets: homeWidgets(home, db, at, { perGame: true }) }));
+  }
   views.set('/v1/feedback', withEtag(feedbackView(games, db)));
   // What the site celebrates: every reached milestone of these games, newest first
   views.set('/v1/milestones', withEtag({ at, items: shared.reached.slice(0, 200) }));

@@ -15,6 +15,9 @@ import { createAuth } from './auth.js';
 import { trackMilestones } from './milestones.js';
 import { createAnalytics, createAnalyticsClient } from './analytics.js';
 import { createAudience, createAudienceClient } from './audience.js';
+import { createAds } from './ads.js';
+import { createHome } from './home.js';
+import { publicJson } from './peers.js';
 import * as S from './stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -113,7 +116,12 @@ export function main() {
   // Other games in our games' Roblox genres, from Roblox's public data (the genre benchmark for playtime)
   const peers = createPeers({ games, db, log, onChange: rebuild });
   // Roblox's own analytics numbers (the benchmark cards' values, "High" engagement players), hourly
-  const analytics = createAnalytics({ games, db, log, onChange: rebuild, client: createAnalyticsClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY) });
+  // One analytics client for every reader: they share the key's query limit (it paces them)
+  const analyticsClient = createAnalyticsClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY);
+  const analytics = createAnalytics({ games, db, log, onChange: rebuild, client: analyticsClient });
+  // Ads Manager campaigns and their hourly numbers (every 5 min), and Home's hourly thumbnail numbers (every 30)
+  const ads = createAds({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
+  const home = createHome({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
   // Highly engaged players, live from Creator Hub, when there's an account cookie (audience.js). Milestones are
   // checked by the rebuild.
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
@@ -193,6 +201,8 @@ export function main() {
   peers.start();
   analytics.start();
   audience.start();
+  ads.start();
+  home.start();
   checkMilestones();
   views = buildViews(games, db);
 
@@ -224,6 +234,8 @@ export function main() {
     peers.stop();
     analytics.stop();
     audience.stop();
+    ads.stop();
+    home.stop();
     for (const timer of timers) clearInterval(timer);
     server.close(() => {
       db.close();

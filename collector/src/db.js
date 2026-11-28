@@ -69,6 +69,20 @@ export function openDatabase(file) {
     CREATE TABLE IF NOT EXISTS audience_reach (game TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
     -- Roblox's benchmark percentiles and its own percentile per game, live from Creator Hub (audience.js; JSON)
     CREATE TABLE IF NOT EXISTS hub_benchmarks (game TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    -- Ads Manager and Home (ads.js, home.js): what Roblox says, as JSON per game (or '$ads' for every campaign,
+    -- '$images' for image addresses) and key: campaigns, adDays, thumbs, images
+    CREATE TABLE IF NOT EXISTS promo (game TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (game, key));
+    -- Sponsored ads per ad and UTC hour (Roblox's hourly numbers, re-read while the hour can still change)
+    CREATE TABLE IF NOT EXISTS ad_hours (
+      ad TEXT NOT NULL, hour INTEGER NOT NULL, game TEXT NOT NULL, impressions INTEGER NOT NULL, clicks INTEGER NOT NULL, spend REAL NOT NULL,
+      PRIMARY KEY (ad, hour)
+    );
+    CREATE INDEX IF NOT EXISTS ad_hours_game ON ad_hours (game, hour);
+    -- Home's thumbnails per thumbnail image and UTC hour: impressions and qualified plays (home.js)
+    CREATE TABLE IF NOT EXISTS home_hours (
+      game TEXT NOT NULL, asset TEXT NOT NULL, hour INTEGER NOT NULL, impressions INTEGER NOT NULL, plays INTEGER NOT NULL,
+      PRIMARY KEY (game, asset, hour)
+    );
   `);
   // Older files: members without granted
   if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'granted')) {
@@ -145,6 +159,16 @@ export function openDatabase(file) {
     putHubBenchmarks: db.prepare(`INSERT INTO hub_benchmarks (game, value, updated_at) VALUES (?, ?, ?)
       ON CONFLICT (game) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`),
     lastDiscovery: db.prepare('SELECT max(found_at) AS at FROM peers WHERE own = 0'),
+    promo: db.prepare('SELECT value, updated_at FROM promo WHERE game = ? AND key = ?'),
+    putPromo: db.prepare(`INSERT INTO promo (game, key, value, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (game, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`),
+    putAdHour: db.prepare(`INSERT INTO ad_hours (ad, hour, game, impressions, clicks, spend) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (ad, hour) DO UPDATE SET game = excluded.game, impressions = excluded.impressions, clicks = excluded.clicks, spend = excluded.spend`),
+    adHours: db.prepare('SELECT ad, hour, impressions, clicks, spend FROM ad_hours WHERE game = ? AND hour >= ? ORDER BY hour'),
+    putHomeHour: db.prepare(`INSERT INTO home_hours (game, asset, hour, impressions, plays) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (game, asset, hour) DO UPDATE SET impressions = excluded.impressions, plays = excluded.plays`),
+    homeHours: db.prepare('SELECT asset, hour, impressions, plays FROM home_hours WHERE game = ? AND hour >= ? ORDER BY hour'),
+    pruneHomeHours: db.prepare('DELETE FROM home_hours WHERE hour < ?'),
   };
   const memberOf = (row) => row && { id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, games: JSON.parse(row.games), granted: JSON.parse(row.granted || '[]'), createdAt: row.created_at, lastLogin: row.last_login };
 
@@ -344,6 +368,31 @@ export function openDatabase(file) {
     },
     putHubBenchmarks(game, value, at) {
       statements.putHubBenchmarks.run(game, JSON.stringify(value), at);
+    },
+    // Ads Manager and Home (ads.js, home.js): a JSON value, with `at` when it was saved, or null
+    promo(game, key) {
+      const row = statements.promo.get(game, key);
+      return row ? { value: JSON.parse(row.value), at: row.updated_at } : null;
+    },
+    putPromo(game, key, value, at) {
+      statements.putPromo.run(game, key, JSON.stringify(value), at);
+    },
+    // rows: [{ ad, hour, impressions, clicks, spend }]
+    putAdHours(game, rows) {
+      for (const row of rows) statements.putAdHour.run(String(row.ad), row.hour, game, row.impressions || 0, row.clicks || 0, row.spend || 0);
+    },
+    adHours(game, fromHour) {
+      return statements.adHours.all(game, fromHour);
+    },
+    // rows: [{ asset, hour, impressions, plays }]
+    putHomeHours(game, rows) {
+      for (const row of rows) statements.putHomeHour.run(game, String(row.asset), row.hour, row.impressions || 0, row.plays || 0);
+    },
+    homeHours(game, fromHour) {
+      return statements.homeHours.all(game, fromHour);
+    },
+    pruneHomeHours(beforeHour) {
+      statements.pruneHomeHours.run(beforeHour);
     },
     // When genre games were last found (0 if never)
     lastDiscovery() {

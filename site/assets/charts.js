@@ -60,7 +60,7 @@ export function lineChart(series, options) {
       const value = (top / 3) * tick;
       axis.append(svg('line', { class: 'gridline', x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value) }));
       const text = svg('text', { x: pad.left - 6, y: y(value) + 4, 'text-anchor': 'end' });
-      text.textContent = format(value, options.format === 'pct' ? 'pct' : options.format === 'dur' ? 'dur' : 'big');
+      text.textContent = format(value, ['pct', 'dur', 'usd'].includes(options.format) ? options.format : 'big');
       axis.append(text);
     }
     const every = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotW / 64))));

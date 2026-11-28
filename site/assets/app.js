@@ -9,8 +9,8 @@ import { celebrateNew } from './celebrate.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', live: 'Live', feedback: 'Feedback', people: 'People' };
-const REFRESH = { overview: 60, funnels: 60, money: 30, live: 15, feedback: 120, people: 120 }; // seconds
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', live: 'Live', feedback: 'Feedback', people: 'People' };
+const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, live: 15, feedback: 120, people: 120 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const MAX_GAME_LINES = 3; // game lines on one chart (more stop being tellable apart)
 
@@ -212,7 +212,7 @@ function syncShell() {
   const owner = me?.role === 'owner';
   document.querySelector('.nav-item[data-page="people"]').hidden = !owner;
   document.getElementById('who').textContent = me ? `${me.name}${me.username ? ` (@${me.username})` : ''}` : '';
-  rangeGroup.hidden = state.page === 'live' || state.page === 'feedback' || state.page === 'people';
+  rangeGroup.hidden = ['live', 'feedback', 'people', 'home', 'ads'].includes(state.page); // Home and Ads have their own windows
   gameSelect.hidden = state.page === 'people';
   for (const button of rangeGroup.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
   // The picked ranges' buttons say what's picked
@@ -398,6 +398,16 @@ async function moneyAll(quiet, token) {
     ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting; totals only include those.`)
     : null;
   show(coverage, body);
+}
+
+// Home and Ads across every game (each game's own page has its thumbnails and ad images)
+async function promoAll(page, quiet, token) {
+  const { data, changed } = await api(`/v1/${page}`);
+  if (token !== renderToken || (quiet && !changed)) return;
+  setAsOf(data.at);
+  const body = h('div', { style: 'display:grid;gap:16px' });
+  renderWidgets(data.widgets, body);
+  show(body);
 }
 
 async function liveAll(quiet, token) {
@@ -599,6 +609,7 @@ async function render({ quiet = false } = {}) {
     else if (state.page === 'funnels') await (game ? gamePage('funnels', true, quiet, token) : pickGame('funnels'));
     else if (state.page === 'money') await (game ? gamePage('money', true, quiet, token) : moneyAll(quiet, token));
     else if (state.page === 'live') await (game ? gamePage('live', false, quiet, token) : liveAll(quiet, token));
+    else if (state.page === 'home' || state.page === 'ads') await (game ? gamePage(state.page, false, quiet, token) : promoAll(state.page, quiet, token));
     else await feedbackPage(quiet, token);
   } catch (error) {
     if (token === renderToken && !quiet) show(message(error.message, 'error'));

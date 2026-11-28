@@ -221,7 +221,7 @@ export function benchmarksWidget(widget, ctx = {}) {
         h('h2', { class: 'bench-heading' }, 'Benchmarks based on ', h('span', { class: 'bench-basis-pill' }, widget.BasisLabel || 'Roblox-wide numbers')),
         h('p', { class: 'note' }, h('span', { class: 'dot ok' }), ' Live from the game\'s own stats, every minute. ',
           widget.RobloxAt ? `Roblox's own numbers read from Roblox hourly (last ${timeAgo(widget.RobloxAt)}). ` : '',
-          widget.HubAt ? `Roblox's 50th and 90th read live from Creator Hub (${timeAgo(widget.HubAt)}).` : [saved ? `Percentiles from Roblox, copied ${saved}; ` : '', 'each card says where its 50th and 90th come from.'])),
+          widget.HubAt ? `Roblox's 50th and 90th from its benchmark API (${timeAgo(widget.HubAt)}).` : [saved ? `Percentiles from Roblox, copied ${saved}; ` : '', 'each card says where its 50th and 90th come from.'])),
       h('span', { class: 'spacer' }),
       picker,
       ctx.owner && ctx.saveBenchmarks && !widget.HubAt ? h('button', { class: 'button', type: 'button', onclick: () => editor(widget, ctx.saveBenchmarks) }, widget.RobloxAt ? (saved ? "Update Roblox's percentiles" : "Copy in Roblox's percentiles") : saved ? 'Update from Roblox' : 'Copy in from Roblox') : null),

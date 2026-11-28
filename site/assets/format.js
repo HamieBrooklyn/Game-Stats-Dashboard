@@ -19,7 +19,7 @@ export function duration(seconds) {
   return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
 }
 
-// A value in a widget's format ("int", "pct", "dur", "robux", "num", "big", "ms", "mb", "text").
+// A value in a widget's format ("int", "pct", "dur", "robux", "usd", "num", "big", "ms", "mb", "text").
 // null / undefined is "—": not known yet, never 0.
 export function format(value, kind) {
   if (value === null || value === undefined) return '—';
@@ -29,6 +29,7 @@ export function format(value, kind) {
     case 'signedpct': return `${value >= 0 ? '+' : ''}${(value * 100).toFixed(1)}%`;
     case 'dur': return duration(value);
     case 'robux': return `R$ ${abbreviate(value)}`;
+    case 'usd': return Math.abs(value) >= 1000 ? `$${abbreviate(value)}` : `$${value.toFixed(2)}`;
     case 'num': return Math.abs(value) >= 1000 ? abbreviate(value) : Math.abs(value) < 10 ? value.toFixed(2) : value.toFixed(1);
     case 'ms': return `${Math.round(value)} ms`;
     case 'mb': return `${Math.round(value)} MB`;

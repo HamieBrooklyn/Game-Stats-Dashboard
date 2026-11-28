@@ -277,7 +277,7 @@ dialog .button { height: 40px; justify-content: center; }
     background: color-mix(in srgb, var(--sidebar) 92%, transparent); backdrop-filter: blur(12px);
   }
   .brand, .sidebar-foot { display: none; }
-  .nav-item { flex-direction: column; justify-content: center; gap: 2px; height: 52px; min-width: 56px; font-size: 11px; padding: 0 4px; }
+  .nav-item { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 2px; height: 52px; min-width: 0; font-size: 10px; padding: 0 2px; }
   .nav-item .wide-only { display: none; }
   .nav-item .phone-only-label { display: inline; }
   .nav-item[aria-current="page"] { box-shadow: none; background: transparent; color: var(--primary); }
@@ -628,3 +628,19 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 #range { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 #range::-webkit-scrollbar { display: none; }
 #range button { flex: none; white-space: nowrap; }
+
+/* Ads and Home: image cards (ad images, Home thumbnails), each with its numbers */
+.promo-groups { display: grid; gap: 18px; }
+.promo-group-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.promo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.promo-item { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--card); display: grid; min-width: 0; }
+.promo-item.better { border-color: color-mix(in srgb, var(--success) 55%, var(--border)); }
+.promo-item.worse { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }
+.promo-image { aspect-ratio: 16 / 9; width: 100%; object-fit: cover; display: block; background: var(--muted, var(--accent)); }
+.promo-image.missing { display: grid; place-items: center; font-size: 11px; color: var(--muted-foreground); }
+.promo-body { padding: 10px 12px; display: grid; gap: 8px; }
+.promo-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.flag.good { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
+.promo-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.promo-share { height: 4px; border-radius: 999px; background: var(--accent); overflow: hidden; }
+.promo-share > div { height: 100%; background: var(--primary); }

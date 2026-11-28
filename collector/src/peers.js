@@ -181,6 +181,10 @@ export function createPeers({ games, db, log, onChange, fetchJson = defaultFetch
 }
 
 // Roblox's public APIs: no key; one retry after a 429 or 5xx
+export async function publicJson(url) {
+  return defaultFetch(url);
+}
+
 async function defaultFetch(url) {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
