@@ -14,7 +14,8 @@
 // Roblox's own number for each card and window comes from its Analytics API (analytics.js, hourly), else from
 // what the owner copied in. The live cards show it beside theirs, to compare.
 //
-// Days are UTC, like the rest of the dashboard. "Live": the window ends now, so today so far is in it. Each
+// Days are UTC, like the rest of the dashboard. "Live": the window ends now, so today so far is in it (the daily
+// window is today so far, against yesterday; retention's is its newest finished cohort). Each
 // window is pooled (sum of the tops ÷ sum of the bottoms), so a quiet few hours today move it as little as their
 // size deserves. Roblox averages the daily values of complete days instead; that number is sent too ("Roblox"),
 // to check one against the other.
@@ -49,7 +50,7 @@ export const METRICS = [
     info: "How often being shown in home recommendations turns into a play. It needs Roblox's impressions, so this is Roblox's own number, copied in, not a live one." },
 ];
 const IDS = new Set(METRICS.map((metric) => metric.id));
-export const WINDOWS = [7, 30];
+export const WINDOWS = [1, 7, 30];
 export const BASES = { similar: 'experiences with similar players', genre: 'experiences in your genre', all: 'all experiences' };
 
 // Below these, a card says its sample is small (a handful of players can swing it)

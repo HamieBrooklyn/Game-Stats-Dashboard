@@ -171,6 +171,15 @@ test("counts each card the way Roblox defines it, pooled over the window, today 
   const d7 = measure(metric('d7'), GAME, read, 7, AT);
   assert.equal(d7.through, DAY - 8);
   assert.equal(d7.value, 0.03);
+
+  // Daily: today so far against yesterday; Roblox's way is yesterday alone
+  const daily = measure(metric('playtime'), GAME, read, 1, AT);
+  assert.equal(daily.value, 600);
+  assert.equal(daily.prev, 3600);
+  assert.equal(daily.roblox, 3600);
+  const dailyD1 = measure(metric('d1'), GAME, read, 1, AT);
+  assert.equal(dailyD1.through, DAY - 2);
+  assert.equal(dailyD1.value, 0.2, 'the newest finished cohort alone');
 });
 
 test('the widget: live cards with Roblox marks, and play-through rate only from Roblox', () => {
@@ -179,7 +188,7 @@ test('the widget: live cards with Roblox marks, and play-through rate only from 
   const widget = benchmarksWidget(GAME, read, AT, saved);
   assert.equal(widget.Type, 'Benchmarks');
   assert.equal(widget.BasisLabel, 'experiences with similar players');
-  assert.deepEqual(Object.keys(widget.Windows), ['7', '30']);
+  assert.deepEqual(Object.keys(widget.Windows), ['1', '7', '30']);
   const [playtime, d1, , conversion, arppu, ptr] = widget.Windows[7];
   assert.equal(playtime.Value, 600);
   assert.ok(playtime.Percentile > 15 && playtime.Percentile < 22);

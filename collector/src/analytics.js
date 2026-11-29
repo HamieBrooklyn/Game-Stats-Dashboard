@@ -5,6 +5,7 @@
 // - Benchmark values: Roblox's daily values of the last complete UTC days, averaged the way Roblox does (the
 //   mean of the days, a "7 day" and a "30 day average"). Retention is known a day (D1) or a week (D7) late, so
 //   its windows are its last 7 / 30 days that have a value. Days with no value (no payers, say) are left out.
+//   The daily window is Roblox's latest day that has a value (Roblox reports a day or two late).
 // - Playtime comes in minutes and is kept in seconds, like the rest of the collector; rates are fractions; ARPPU
 //   is Robux.
 // - "High" engagement: unique daily players over the last 60 days with UserSegmentationEngagementLevel = High.
@@ -31,16 +32,17 @@ export const ANALYTICS_METRICS = {
   arppu: { metric: 'AverageRevenuePerPayingUser' },
   ptr: { metric: 'RFYPlayThroughRate' },
 };
-export const WINDOWS = [7, 30];
+export const WINDOWS = [1, 7, 30];
 
 const iso = (day) => new Date(day * 86400 * 1000).toISOString().replace('.000Z', 'Z');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // points: [{ day, value }] (the API's daily values). The window's average and how many days it has, or null.
-// Ordinary metrics: the days of the last `days` complete days. Retention: its last `days` days with a value.
+// Ordinary metrics: the days of the last `days` complete days. Retention, and any daily window (days = 1): its
+// last `days` days with a value.
 export function windowAverage(points, days, today, { cohort = false, scale = 1 } = {}) {
   const valid = points.filter((point) => Number.isFinite(point.value) && point.day < today).sort((a, b) => a.day - b.day);
-  const inWindow = cohort ? valid.slice(-days) : valid.filter((point) => point.day >= today - days);
+  const inWindow = cohort || days === 1 ? valid.slice(-days) : valid.filter((point) => point.day >= today - days);
   if (!inWindow.length) return null;
   return { value: (inWindow.reduce((sum, point) => sum + point.value, 0) / inWindow.length) * scale, days: inWindow.length };
 }

@@ -26,6 +26,9 @@ test('analytics: windows average the complete days, retention its last days with
   const late = Array.from({ length: 10 }, (_, index) => ({ day: TODAY - 20 + index, value: index }));
   assert.equal(windowAverage(late, 7, TODAY, { cohort: true }).value, (3 + 4 + 5 + 6 + 7 + 8 + 9) / 7);
   assert.equal(windowAverage([], 7, TODAY), null);
+  // Daily: Roblox's latest complete day with a value (it reports a day or two late)
+  assert.deepEqual(windowAverage(points, 1, TODAY), { value: 4, days: 1 });
+  assert.equal(windowAverage([{ day: TODAY - 3, value: 2 }], 1, TODAY).value, 2);
   assert.deepEqual(pointsOf({ values: [{ breakdowns: [], dataPoints: [{ time: '2026-11-13T00:00:00+00:00', value: 0.5 }] }] }), [{ day: 20770, value: 0.5 }]);
 });
 

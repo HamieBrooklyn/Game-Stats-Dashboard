@@ -5,7 +5,7 @@
 import { h, abbreviate, timeAgo } from './format.js';
 import { parseRobloxBenchmarks, toStored, toShown, UNITS } from './benchparse.js';
 
-const WINDOW_LABELS = { 7: '7 day average', 30: '30 day average' };
+const WINDOW_LABELS = { 1: 'Daily', 7: '7 day average', 30: '30 day average' };
 const SEGMENTS = [[0, 50], [50, 90], [90, 100]];
 const BASIS_LABELS = { similar: 'experiences with similar players', genre: 'experiences in your genre', all: 'all experiences' };
 
@@ -38,11 +38,11 @@ const valueNode = (value, kind) => h('span', {}, kind === 'robux' && Number.isFi
 // Orange at the bottom, through yellow, to green from the 50th up (Roblox's colours)
 const toneOf = (pct) => `hsl(${Math.round(28 + (Math.min(Math.max(pct, 0), 50) / 50) * 92)} 68% 50%)`;
 
-function changePill(value, prev) {
+function changePill(value, prev, daily = false) {
   if (!Number.isFinite(value) || !Number.isFinite(prev) || prev <= 0) return null;
   const ratio = value / prev - 1;
   if (Math.abs(ratio) < 0.0005) return h('span', { class: 'bench-change' }, 'no change');
-  return h('span', { class: `bench-change ${ratio > 0 ? 'up' : ''}`, title: 'Against the window before this one' }, `${ratio > 0 ? '↑' : '↓'} ${Math.abs(ratio * 100).toFixed(1)}%`);
+  return h('span', { class: `bench-change ${ratio > 0 ? 'up' : ''}`, title: daily ? 'Against yesterday' : 'Against the window before this one' }, `${ratio > 0 ? '↑' : '↓'} ${Math.abs(ratio * 100).toFixed(1)}%`);
 }
 
 // The 3-part bar, the marker at the percentile, and the 50th/90th marks under it
@@ -66,12 +66,16 @@ function bar(item) {
     h('div', { class: 'bench-track' }, segments), marks);
 }
 
-function infoButton(item, windowLabel) {
+function infoButton(item, windowLabel, daily = false) {
   const lines = [item.Info];
   if (item.Live) {
-    lines.push(`Live: the ${windowLabel.replace(' average', '')}s up to now (UTC), today so far included, pooled over the days.`);
-    if (Number.isFinite(item.Roblox)) lines.push(`Averaged the way Roblox does (the mean of each complete day): ${show(item.Roblox, item.Format)}.`);
-    if (item.FromRoblox?.Api) lines.push(`Roblox's own number for the same window, from its Analytics API (complete UTC days only, so it doesn't include today): ${show(item.FromRoblox.Value, item.Format)}.`);
+    if (!daily) lines.push(`Live: the ${windowLabel.replace(' average', '')}s up to now (UTC), today so far included, pooled over the days.`);
+    else if (item.Id === 'd1' || item.Id === 'd7') lines.push('Live: the newest day of new players whose retention day is over (UTC).');
+    else lines.push('Live: today so far (UTC). The arrow compares it with yesterday.');
+    if (Number.isFinite(item.Roblox)) lines.push(daily ? `Yesterday, the way Roblox counts a day: ${show(item.Roblox, item.Format)}.` : `Averaged the way Roblox does (the mean of each complete day): ${show(item.Roblox, item.Format)}.`);
+    if (item.FromRoblox?.Api) lines.push(daily
+      ? `Roblox's own number for its latest complete day, from its Analytics API (Roblox reports a day or two late): ${show(item.FromRoblox.Value, item.Format)}.`
+      : `Roblox's own number for the same window, from its Analytics API (complete UTC days only, so it doesn't include today): ${show(item.FromRoblox.Value, item.Format)}.`);
     if (item.Small) lines.push('Small sample: a handful of players can move this a lot.');
   }
   if (item.Scorecard) lines.push(`Roblox's own percentile for the game: ${ordinal(item.Scorecard.Percentile)} on ${shortDay(item.Scorecard.Day)}, its latest day${Number.isFinite(item.Scorecard.Value) ? ` (${show(item.Scorecard.Value, item.Format)} that day)` : ''}. The bar is the whole window, so it can differ.`);
@@ -89,7 +93,7 @@ function infoButton(item, windowLabel) {
   return [button, pop];
 }
 
-function benchCard(item, windowLabel, savedAt) {
+function benchCard(item, windowLabel, savedAt, daily = false) {
   const day = savedAt ? new Date(savedAt * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null;
   let foot = null;
   const api = item.FromRoblox?.Api;
@@ -100,7 +104,7 @@ function benchCard(item, windowLabel, savedAt) {
   } else if (item.FromRoblox && Number.isFinite(item.FromRoblox.Value)) {
     const rank = Number.isFinite(item.FromRoblox.Percentile) ? ` (${ordinal(item.FromRoblox.Percentile)})` : '';
     foot = h('p', { class: 'bench-foot' }, api
-      ? `Roblox's own: ${show(item.FromRoblox.Value, item.Format)}${rank}, complete days`
+      ? `Roblox's own: ${show(item.FromRoblox.Value, item.Format)}${rank}, ${daily ? 'its latest day' : 'complete days'}`
       : `Roblox showed ${show(item.FromRoblox.Value, item.Format)}${rank}${day ? ` on ${day}` : ''}`, item.Small ? ' · small sample' : '');
   } else if (item.Small) foot = h('p', { class: 'bench-foot' }, 'Small sample');
   if (item.Scorecard) {
@@ -111,8 +115,8 @@ function benchCard(item, windowLabel, savedAt) {
   return h('div', { class: 'bench-card' },
     h('div', { class: 'bench-head' },
       h('span', { class: 'bench-title', title: `${item.Title} (${item.Live ? windowLabel : 'from Roblox'})` }, `${item.Title} (${item.Live ? windowLabel : 'from Roblox'})`),
-      ...infoButton(item, windowLabel)),
-    h('div', { class: 'bench-value' }, valueNode(item.Value, item.Format), item.Live ? changePill(item.Value, item.Prev) : h('span', { class: 'bench-tag' }, 'Roblox only')),
+      ...infoButton(item, windowLabel, daily)),
+    h('div', { class: 'bench-value' }, valueNode(item.Value, item.Format), item.Live ? changePill(item.Value, item.Prev, daily) : h('span', { class: 'bench-tag' }, 'Roblox only')),
     bar(item), source, foot);
 }
 
@@ -206,7 +210,7 @@ export function benchmarksWidget(widget, ctx = {}) {
   let days = Number(store.get('benchWindow')) || 7;
   if (!windows.includes(days)) days = windows[0];
   const grid = h('div', { class: 'bench-grid' });
-  const draw = () => grid.replaceChildren(...widget.Windows[days].map((item) => benchCard(item, WINDOW_LABELS[days] || `${days} day average`, widget.SavedAt)));
+  const draw = () => grid.replaceChildren(...widget.Windows[days].map((item) => benchCard(item, WINDOW_LABELS[days] || `${days} day average`, widget.SavedAt, days === 1)));
   draw();
   const picker = h('select', { class: 'select bench-window', 'aria-label': 'Window' }, windows.map((value) => h('option', { value, selected: value === days ? true : null }, WINDOW_LABELS[value] || `${value} day average`)));
   picker.addEventListener('change', () => {
