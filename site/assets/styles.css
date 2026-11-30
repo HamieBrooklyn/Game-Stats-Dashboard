@@ -807,7 +807,7 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .ob-event.step { border-left-color: var(--primary); }
 .srv-watch { margin-left: auto; }
 @media (max-width: 820px) {
-  .ob-body { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 55dvh) auto; overflow-y: auto; }
+  .ob-body { grid-template-columns: 1fr; grid-template-rows: max(300px, 58dvh) auto; overflow-y: auto; }
   .ob-panel { border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
   .ob-head { padding: 8px 12px; }
   .ob-head .select { max-width: 100%; flex: 1; }
