@@ -83,6 +83,17 @@ export function openDatabase(file) {
       game TEXT NOT NULL, asset TEXT NOT NULL, hour INTEGER NOT NULL, impressions INTEGER NOT NULL, plays INTEGER NOT NULL,
       PRIMARY KEY (game, asset, hour)
     );
+    -- Roblox accounts seen in our games' servers (players.js): name, display name and avatar headshot address
+    CREATE TABLE IF NOT EXISTS roblox_users (
+      user_id INTEGER PRIMARY KEY, name TEXT NOT NULL, display_name TEXT, headshot TEXT, headshot_at INTEGER, updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS roblox_users_name ON roblox_users (name COLLATE NOCASE);
+    -- Each player seen online per game: a summary of their save (JSON: the stats block and plain values), when it
+    -- was read, and when the collector saw them this visit (observed = 1 when it saw them arrive)
+    CREATE TABLE IF NOT EXISTS players (
+      game TEXT NOT NULL, user_id INTEGER NOT NULL, save TEXT, read_at INTEGER, seen_from INTEGER, observed INTEGER NOT NULL DEFAULT 0, seen_at INTEGER,
+      PRIMARY KEY (game, user_id)
+    );
   `);
   // Older files: members without granted
   if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'granted')) {
@@ -94,6 +105,19 @@ export function openDatabase(file) {
   }
 
   const statements = {
+    userByName: db.prepare('SELECT * FROM roblox_users WHERE name = ? COLLATE NOCASE ORDER BY updated_at DESC LIMIT 1'),
+    user: db.prepare('SELECT * FROM roblox_users WHERE user_id = ?'),
+    putUserName: db.prepare(`INSERT INTO roblox_users (user_id, name, display_name, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET name = excluded.name, display_name = COALESCE(excluded.display_name, roblox_users.display_name),
+        updated_at = MAX(excluded.updated_at, roblox_users.updated_at)`),
+    putHeadshot: db.prepare('UPDATE roblox_users SET headshot = ?, headshot_at = ? WHERE user_id = ?'),
+    player: db.prepare('SELECT * FROM players WHERE game = ? AND user_id = ?'),
+    touchPlayer: db.prepare(`INSERT INTO players (game, user_id, seen_from, observed, seen_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (game, user_id) DO UPDATE SET seen_from = excluded.seen_from, observed = excluded.observed, seen_at = excluded.seen_at`),
+    prunePlayers: db.prepare('DELETE FROM players WHERE COALESCE(seen_at, read_at, 0) < ?'),
+    pruneUsers: db.prepare('DELETE FROM roblox_users WHERE updated_at < ? AND user_id NOT IN (SELECT user_id FROM players)'),
+    putPlayerSave: db.prepare(`INSERT INTO players (game, user_id, save, read_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (game, user_id) DO UPDATE SET save = COALESCE(excluded.save, players.save), read_at = excluded.read_at`),
     getEntry: db.prepare('SELECT value, fetched_at, final FROM entries WHERE game = ? AND key = ?'),
     putEntry: db.prepare(`INSERT INTO entries (game, key, value, fetched_at, final) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (game, key) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at, final = excluded.final`),
@@ -401,6 +425,41 @@ export function openDatabase(file) {
     prunePeerHours(beforeHour) {
       statements.prunePeerHours.run(beforeHour);
       peerVersion++;
+    },
+    // Roblox accounts (players.js). A name can move to another account: the newest wins.
+    userByName(name) {
+      return statements.userByName.get(String(name));
+    },
+    user(userId) {
+      return statements.user.get(userId);
+    },
+    putUserName(userId, name, displayName, at) {
+      statements.putUserName.run(userId, String(name), displayName ?? null, at);
+    },
+    putHeadshot(userId, url, at) {
+      statements.putHeadshot.run(url, at, userId);
+    },
+    // A player of a game: { save (parsed), read_at, seen_from, observed, seen_at } or undefined
+    player(game, userId) {
+      const row = statements.player.get(game, userId);
+      if (!row) return undefined;
+      let save = null;
+      try {
+        save = row.save ? JSON.parse(row.save) : null;
+      } catch {}
+      return { ...row, save, observed: Boolean(row.observed) };
+    },
+    touchPlayer(game, userId, seenFrom, observed, at) {
+      statements.touchPlayer.run(game, userId, seenFrom, observed ? 1 : 0, at);
+    },
+    // save null: the read failed (the last summary is kept, read_at moves on)
+    putPlayerSave(game, userId, save, at) {
+      statements.putPlayerSave.run(game, userId, save ? JSON.stringify(save) : null, at);
+    },
+    // Players not seen since `before`, and accounts no player row needs that weren't seen since then either
+    prunePlayers(before) {
+      statements.prunePlayers.run(before);
+      statements.pruneUsers.run(before);
     },
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');

@@ -17,6 +17,7 @@ import { createAnalytics, createAnalyticsClient } from './analytics.js';
 import { createAudience, createAudienceClient } from './audience.js';
 import { createAds } from './ads.js';
 import { createHome } from './home.js';
+import { createPlayers } from './players.js';
 import { publicJson } from './peers.js';
 import * as S from './stats.js';
 
@@ -122,6 +123,8 @@ export function main() {
   // Ads Manager campaigns and their hourly numbers (every 5 min), and Home's hourly thumbnail numbers (every 30)
   const ads = createAds({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
   const home = createHome({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
+  // Who's in each server: avatars, and each online player's save (players.js), for the Live page
+  const players = createPlayers({ games, db, client, log, onChange: rebuild });
   // Highly engaged players, live from Creator Hub, when there's an account cookie (audience.js). Milestones are
   // checked by the rebuild.
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
@@ -203,6 +206,7 @@ export function main() {
   audience.start();
   ads.start();
   home.start();
+  players.start();
   checkMilestones();
   views = buildViews(games, db);
 
@@ -216,6 +220,7 @@ export function main() {
   timers.push(setInterval(() => {
     db.pruneCcu(S.now() - 35 * 86400);
     db.pruneSales(S.now() - 35 * 86400);
+    db.prunePlayers(S.now() - 3 * 86400); // only online players are shown: what they were is read again
     try {
       minutes?.prune(S.now() - MINUTES_KEEP);
     } catch (error) {
@@ -236,6 +241,7 @@ export function main() {
     audience.stop();
     ads.stop();
     home.stop();
+    players.stop();
     for (const timer of timers) clearInterval(timer);
     server.close(() => {
       db.close();

@@ -3,6 +3,10 @@
     "id": "roll-a-car-show",
     "name": "Roll a Car Show",
     "universeId": 10768784083,
+    "playerSave": {
+      "store": "PlayerData",
+      "key": "Player_{id}"
+    },
     "store": "Stats_v1",
     "liveMap": "StatsLive_v1",
     "shards": 1,
@@ -32,6 +36,10 @@
     "id": "odd-game-about-sausage",
     "name": "An Odd Game About Sausage",
     "universeId": 10768153910,
+    "playerSave": {
+      "store": "SausageProgress_v1",
+      "key": "player_{id}"
+    },
     "store": "Stats_v1",
     "liveMap": "StatsLive_v1",
     "shards": 4,
@@ -64,12 +72,20 @@
     "id": "cut-walls-for-animals",
     "name": "Cut Walls For Animals",
     "universeId": 10775582235,
+    "playerSave": {
+      "store": "CutWalls_v1",
+      "key": "Player_{id}"
+    },
     "slot": 7
   },
   {
     "id": "ice-harvest-fishin",
     "name": "Ice Harvest Fishin'",
     "universeId": 10778328097,
+    "playerSave": {
+      "store": "PlayerData_v1",
+      "key": "Player_{id}"
+    },
     "slot": 8
   }
 ]

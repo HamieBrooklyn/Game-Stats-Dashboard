@@ -368,6 +368,8 @@ async function gamePage(tab, withRange, quiet, token) {
   renderWidgets(data.widgets, body, {
     ...engagedContext(),
     owner: me?.role === 'owner',
+    // A player's details on the Live page (only kept while they're online)
+    loadPlayer: async (gameId, userId) => (await api(`/v1/games/${encodeURIComponent(gameId)}/players/${encodeURIComponent(userId)}`)).data,
     // Roblox's benchmarks, copied in by the owner: saved, then the page again with them
     saveBenchmarks: async (benchmarks) => {
       await apiPost('/v1/admin/benchmarks', benchmarks);
@@ -421,14 +423,16 @@ async function liveAll(quiet, token) {
     h('div', { class: 'tiles' }, [
       h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Playing now'), h('div', { class: 'tile-value' }, format(data.kpis.online, 'int')), h('div', { class: 'tile-foot' }, 'all games')),
       h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Servers'), h('div', { class: 'tile-value' }, format(rows.reduce((sum, game) => sum + (game.servers || 0), 0), 'int')), h('div', { class: 'tile-foot' }, 'running now')),
+      h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Returning players'), h('div', { class: 'tile-value' }, format(rows.some((game) => Number.isFinite(game.returning)) ? rows.reduce((sum, game) => sum + (game.returning || 0), 0) : null, 'int')), h('div', { class: 'tile-foot' }, 'playing now, back again')),
     ]),
     onlineCard(data.online),
     card('Right now', h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
+      h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
       h('tbody', {}, rows.map((game) => h('tr', { class: 'row-link', tabindex: '0', onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id) },
         h('td', {}, h('span', { style: 'display:inline-flex;align-items:center;gap:8px' }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), game.name)),
         h('td', {}, statusBadge(game.status)),
         h('td', { class: 'n' }, format(game.online, 'int')),
+        h('td', { class: 'n', title: 'Players online now who played before' }, format(game.returning, 'int')),
         h('td', { class: 'n' }, format(game.servers, 'int')))))))));
 }
 

@@ -14,6 +14,7 @@ import { peerSessions } from './peers.js';
 import { milestonesWidget, engagedWidget, engagedEntry, reachedOf } from './milestones.js';
 import { adsData, adsWidgets } from './ads.js';
 import { homeData, homeWidgets } from './home.js';
+import { personOf, playerDetail } from './players.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -124,7 +125,7 @@ function gameContext(game, games, db, sources, feed, at) {
   // Roblox's highly engaged players (the big counter) first, the game's milestones last (milestones.js)
   ctx.engaged = db.engagedHistory ? engagedWidget(game, db) : null;
   ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
-  ctx.live = liveTab(game, read, servers, at);
+  ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined);
   return ctx;
 }
 
@@ -205,7 +206,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       const t = entry?.totals;
       return {
         id: row.game.id, name: row.game.name, slot: row.game.slot, status: row.status,
-        online: row.online, servers: row.servers,
+        online: row.online, servers: row.servers, returning: row.returning ?? null,
         players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
         avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
         d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
@@ -227,7 +228,7 @@ function prepare(games, db, at) {
   const ids = new Set(games.map((game) => game.id));
   const feed = db.salesSince(at - 86400).filter((sale) => ids.has(sale.game)); // the sales feed: the last 24 hours
   const contexts = games.map((game) => gameContext(game, games, db, sources, feed, at));
-  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null }));
+  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null }));
   const configured = games.filter((game) => game.universeId);
   const shared = {
     feed,
@@ -256,6 +257,12 @@ export function buildViews(games, db, at = S.now()) {
   for (const ctx of contexts) {
     if (!ctx.game.universeId) continue;
     views.set(`/v1/games/${ctx.game.id}/live`, withEtag({ ...ctx.base, widgets: ctx.live.widgets }));
+    // Each online player's details (the Live page's dialog)
+    if (db.player) {
+      for (const { person, server } of ctx.live.people || []) {
+        if (person.UserId !== null) views.set(`/v1/games/${ctx.game.id}/players/${person.UserId}`, withEtag(playerDetail(ctx.game, person, server, db, ctx.read, at)));
+      }
+    }
     views.set(`/v1/games/${ctx.game.id}/calendar`, withEtag(calendarView([ctx], db, at)));
   }
   views.set('/v1/calendar', withEtag(calendarView(contexts.filter((ctx) => ctx.game.universeId), db, at)));

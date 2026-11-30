@@ -463,16 +463,27 @@ export function moneyTab(game, read, rangeId, at = S.now(), range = loadRange(ga
   };
 }
 
-// The Live tab (Tabs.Live): the servers from MemoryStore, and the 24-hour peak line
-export function liveTab(game, read, servers, at = S.now()) {
-  if (!servers) return { widgets: [note("No recent read of the live servers (MemoryStore). The status above says why.", 'error')], online: null, servers: null };
+// The Live tab (Tabs.Live): the servers from MemoryStore with who's in each (personFor: players.js personOf,
+// their avatar and whether they're back), and the 24-hour peak line
+export function liveTab(game, read, servers, at = S.now(), personFor = (name) => ({ Name: name, Kind: 'unknown' })) {
+  if (!servers) return { widgets: [note("No recent read of the live servers (MemoryStore). The status above says why.", 'error')], online: null, servers: null, returning: null };
   const list = [...servers].sort((a, b) => b.Players - a.Players);
-  let online = 0, newest = 0, privateCount = 0;
+  let online = 0, newest = 0, privateCount = 0, returning = 0, fresh = 0, known = 0;
+  for (const server of list) newest = Math.max(newest, server.Version);
   const rows = list.map((server) => {
     online += server.Players;
-    newest = Math.max(newest, server.Version);
     if (server.Private) privateCount++;
-    return [String(server.Id).slice(0, 8), server.Players, server.Version, server.Uptime, server.Fps, server.Private ? 'Private' : 'Public'];
+    const people = (Array.isArray(server.Names) ? server.Names : []).filter((name) => typeof name === 'string' && name).map((name) => personFor(name, server));
+    const back = people.filter((person) => person.Kind === 'returning').length;
+    const first = people.filter((person) => person.Kind === 'new').length;
+    returning += back;
+    fresh += first;
+    known += back + first;
+    return {
+      Id: String(server.Id), Short: String(server.Id).slice(0, 8), Players: server.Players, Version: server.Version,
+      Outdated: server.Version < newest, Uptime: server.Uptime, Fps: server.Fps, Private: Boolean(server.Private),
+      Returning: back, New: first, People: people,
+    };
   });
   const outdated = list.filter((server) => server.Version < newest).length;
   const day = loadRange(game, read, '24h', '', at);
@@ -482,22 +493,18 @@ export function liveTab(game, read, servers, at = S.now()) {
         tile('Online now', online, undefined, 'int'),
         tile('Servers', list.length, undefined, 'int'),
         tile('Players / server', ratio(online, list.length), undefined, 'num'),
+        tile('Returning players', known ? returning : null, undefined, 'int', undefined, 'none'),
+        tile('New players', known ? fresh : null, undefined, 'int', undefined, 'none'),
         tile('Private servers', privateCount, undefined, 'int'),
         tile('On an old version', outdated, undefined, 'int', undefined, 'none'),
       ]),
+      { Type: 'Servers', Title: 'Servers', Game: game.id, Servers: rows, Returning: returning, New: fresh, Known: known, Online: online },
       line(read, 'Peak online, last 24 hours', 'int', day, [{ Name: 'Peak online', Values: peakSeries(day.slots, 'ccu') }], true),
-      {
-        Type: 'Table',
-        Title: 'Servers',
-        Columns: [
-          { Name: 'Server', Format: 'text' }, { Name: 'Players', Format: 'int' }, { Name: 'Version', Format: 'int' },
-          { Name: 'Up', Format: 'dur' }, { Name: 'FPS', Format: 'int' }, { Name: 'Kind', Format: 'text' },
-        ],
-        Rows: rows,
-      },
     ],
     online,
     servers: list.length,
+    returning: known ? returning : null,
+    people: rows.flatMap((row) => row.People.map((person) => ({ person, server: list.find((server) => String(server.Id) === row.Id) }))),
   };
 }
 

@@ -1,7 +1,8 @@
 // Draws the panel's widget JSON (the collector builds the same widgets the in-game panel shows): Tiles, Line,
 // Bars, Columns, Funnel, Table, Text and Section, plus the Monetization page's own (money.js) and Roblox's
 // benchmark cards (benchmarks.js), the highly engaged players counter and milestones (milestones.js), and the Ads and
-// Home pages' image cards (promo.js). Unknown types are skipped.
+// Home pages' image cards (promo.js), and the Live page's servers with their players (players.js). Unknown types
+// are skipped.
 
 import { format, change, h } from './format.js';
 import { lineChart, sparkline, dataTable } from './charts.js';
@@ -9,6 +10,7 @@ import { moneyWidgets } from './money.js';
 import { benchmarksWidget } from './benchmarks.js';
 import { engagedWidget, milestonesWidget } from './milestones.js';
 import { promoWidgets } from './promo.js';
+import { serversWidget } from './players.js';
 
 function card(title, ...children) {
   return h('section', { class: 'card' }, title ? h('h3', { class: 'card-title' }, title) : null, ...children);
@@ -202,9 +204,10 @@ const Draw = {
   },
 };
 
-Object.assign(Draw, moneyWidgets, promoWidgets, { Benchmarks: benchmarksWidget, Engaged: engagedWidget, Milestones: milestonesWidget });
+Object.assign(Draw, moneyWidgets, promoWidgets, { Benchmarks: benchmarksWidget, Engaged: engagedWidget, Milestones: milestonesWidget, Servers: serversWidget });
 
-// ctx: what some widgets need from the page (Benchmarks: { owner, saveBenchmarks }, Engaged: { owner, saveEngaged })
+// ctx: what some widgets need from the page (Benchmarks: { owner, saveBenchmarks }, Engaged: { owner, saveEngaged },
+// Servers: { loadPlayer })
 export function renderWidgets(widgets, container, ctx = {}) {
   const nodes = [];
   for (const widget of widgets || []) {
