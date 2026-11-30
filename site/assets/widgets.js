@@ -10,6 +10,7 @@ import { moneyWidgets } from './money.js';
 import { benchmarksWidget } from './benchmarks.js';
 import { engagedWidget, milestonesWidget } from './milestones.js';
 import { promoWidgets } from './promo.js';
+import { audienceWidgets } from './audience.js';
 import { serversWidget, tasteWidget } from './players.js';
 
 function card(title, ...children) {
@@ -204,7 +205,7 @@ const Draw = {
   },
 };
 
-Object.assign(Draw, moneyWidgets, promoWidgets, { Benchmarks: benchmarksWidget, Engaged: engagedWidget, Milestones: milestonesWidget, Servers: serversWidget, Taste: tasteWidget });
+Object.assign(Draw, moneyWidgets, promoWidgets, audienceWidgets, { Benchmarks: benchmarksWidget, Engaged: engagedWidget, Milestones: milestonesWidget, Servers: serversWidget, Taste: tasteWidget });
 
 // ctx: what some widgets need from the page (Benchmarks: { owner, saveBenchmarks }, Engaged: { owner, saveEngaged },
 // Servers: { loadPlayer, observe })

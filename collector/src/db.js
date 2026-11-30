@@ -148,6 +148,10 @@ export function openDatabase(file) {
     favGame: db.prepare('SELECT * FROM fav_games WHERE universe = ?'),
     seenWithFavorites: db.prepare(`SELECT p.user_id, p.back, f.games FROM players p JOIN favorites f ON f.user_id = p.user_id
       WHERE p.game = ? AND p.seen_at >= ? ORDER BY p.seen_at DESC LIMIT ?`),
+    audiencePlayers: db.prepare(`SELECT p.user_id, p.back, p.save, p.seen_at, f.games, u.name, u.display_name, u.headshot FROM players p
+      LEFT JOIN favorites f ON f.user_id = p.user_id LEFT JOIN roblox_users u ON u.user_id = p.user_id
+      WHERE p.game = ? AND p.seen_at >= ? AND p.save IS NOT NULL ORDER BY p.seen_at DESC LIMIT ?`),
+    countSeen: db.prepare('SELECT COUNT(*) AS n FROM players WHERE game = ? AND seen_at >= ?'),
     putPlayerSave: db.prepare(`INSERT INTO players (game, user_id, save, read_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (game, user_id) DO UPDATE SET save = COALESCE(excluded.save, players.save), read_at = excluded.read_at`),
     getEntry: db.prepare('SELECT value, fetched_at, final FROM entries WHERE game = ? AND key = ?'),
@@ -534,6 +538,15 @@ export function openDatabase(file) {
     // [{ user_id, back, games (JSON text) }]
     seenWithFavorites(game, since, limit = 5000) {
       return statements.seenWithFavorites.all(game, since, limit);
+    },
+    // The Audience page (ideal.js): players of a game seen since `since` with a save summary, newest first (at most
+    // `limit`): [{ user_id, back, save (JSON text), seen_at, games (JSON text or null), name, display_name, headshot }]
+    audiencePlayers(game, since, limit = 20000) {
+      return statements.audiencePlayers.all(game, since, limit);
+    },
+    // How many players of a game were seen since `since` (with a save read or not)
+    countSeen(game, since) {
+      return statements.countSeen.get(game, since).n;
     },
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');

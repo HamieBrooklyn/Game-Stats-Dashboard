@@ -10,8 +10,8 @@ import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from 
 import { openObserver } from './observe.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', live: 'Live', feedback: 'Feedback', people: 'People' };
-const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, live: 15, feedback: 120, people: 120 }; // seconds
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', audience: 'Audience', live: 'Live', feedback: 'Feedback', people: 'People' };
+const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, feedback: 120, people: 120 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const MAX_GAME_LINES = 3; // game lines on one chart (more stop being tellable apart)
 
@@ -213,7 +213,7 @@ function syncShell() {
   const owner = me?.role === 'owner';
   document.querySelector('.nav-item[data-page="people"]').hidden = !owner;
   document.getElementById('who').textContent = me ? `${me.name}${me.username ? ` (@${me.username})` : ''}` : '';
-  rangeGroup.hidden = ['live', 'feedback', 'people', 'home', 'ads'].includes(state.page); // Home and Ads have their own windows
+  rangeGroup.hidden = ['live', 'feedback', 'people', 'home', 'ads', 'audience'].includes(state.page); // Home, Ads and Audience have their own windows
   gameSelect.hidden = state.page === 'people';
   for (const button of rangeGroup.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
   // The picked ranges' buttons say what's picked
@@ -625,7 +625,7 @@ async function render({ quiet = false } = {}) {
     else if (state.page === 'funnels') await (game ? gamePage('funnels', true, quiet, token) : pickGame('funnels'));
     else if (state.page === 'money') await (game ? gamePage('money', true, quiet, token) : moneyAll(quiet, token));
     else if (state.page === 'live') await (game ? gamePage('live', false, quiet, token) : liveAll(quiet, token));
-    else if (state.page === 'home' || state.page === 'ads') await (game ? gamePage(state.page, false, quiet, token) : promoAll(state.page, quiet, token));
+    else if (state.page === 'home' || state.page === 'ads' || state.page === 'audience') await (game ? gamePage(state.page, false, quiet, token) : promoAll(state.page, quiet, token));
     else await feedbackPage(quiet, token);
   } catch (error) {
     if (token === renderToken && !quiet) show(message(error.message, 'error'));

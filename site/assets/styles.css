@@ -813,3 +813,76 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
   .ob-head .select { max-width: 100%; flex: 1; }
   .ob-legend .muted { display: none; }
 }
+
+/* Audience (audience.js): the rings, from the ideal player out to everyone Home and the ads reached */
+:root {
+  --ring-ideal: color-mix(in srgb, var(--primary) 30%, var(--card));
+  --ring-core: color-mix(in srgb, var(--primary) 15%, var(--card));
+  --ring-casual: color-mix(in srgb, var(--primary) 6%, var(--card));
+  --ring-core-line: #00b894;
+  --src-home: #257de0; --src-ads: #f47230; --src-friends: #00b894; --src-search: #f2a600; --src-other: #a1a1aa;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --ring-ideal: color-mix(in srgb, var(--primary) 46%, var(--card));
+    --ring-core: color-mix(in srgb, var(--primary) 24%, var(--card));
+    --ring-casual: color-mix(in srgb, var(--primary) 10%, var(--card));
+    --ring-core-line: #00a888;
+    --src-home: #338ced; --src-ads: #e76624; --src-friends: #00a888; --src-search: #d28e05; --src-other: #737373;
+  }
+}
+:root[data-theme="dark"] {
+  --ring-ideal: color-mix(in srgb, var(--primary) 46%, var(--card));
+  --ring-core: color-mix(in srgb, var(--primary) 24%, var(--card));
+  --ring-casual: color-mix(in srgb, var(--primary) 10%, var(--card));
+  --ring-core-line: #00a888;
+  --src-home: #338ced; --src-ads: #e76624; --src-friends: #00a888; --src-search: #d28e05; --src-other: #737373;
+}
+.rings { display: grid; grid-template-columns: minmax(0, 440px) minmax(240px, 1fr); gap: 20px 28px; align-items: start; }
+.rings-chart { position: relative; }
+.rings-chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: none; }
+.rings-chart .tooltip { white-space: nowrap; }
+.rings-empty { text-align: center; }
+.ring-reach { fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-dasharray: 5 5; }
+.ring-casual { fill: var(--ring-casual); stroke: color-mix(in srgb, var(--primary) 30%, var(--card)); stroke-width: 1; }
+.ring-core { fill: var(--ring-core); stroke: color-mix(in srgb, var(--primary) 40%, var(--card)); stroke-width: 1; }
+.ring-ideal { fill: var(--ring-ideal); stroke: var(--primary); stroke-width: 1.5; }
+.ring-dividers line { stroke: color-mix(in srgb, var(--primary) 35%, var(--card)); stroke-width: 1; stroke-dasharray: 2 3; }
+.ring-dot { stroke: var(--card); stroke-width: 1.2; }
+.ring-dot.returning { fill: var(--primary); }
+.ring-dot.new { fill: var(--success); }
+.ring-dot.unknown { fill: var(--faint); }
+.ring-focus { fill: none; stroke: var(--foreground); stroke-width: 1.5; pointer-events: none; }
+.rings-chart text { paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
+.ring-big { font-size: 22px; font-weight: 700; fill: var(--foreground); font-variant-numeric: tabular-nums; }
+.ring-small { font-size: 9px; font-weight: 600; letter-spacing: 0.08em; fill: var(--muted-foreground); }
+.ring-name { font-size: 11px; font-weight: 600; fill: var(--foreground); }
+.ring-sign { font-size: 12px; font-weight: 600; fill: var(--foreground); }
+.ring-sign-count { font-weight: 400; fill: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.rings-side { display: grid; gap: 10px; font-size: 13px; }
+.rings-side .note { margin: 0; }
+.rings-facts { margin: 4px 0 0; }
+.ring-row { display: flex; gap: 10px; align-items: flex-start; }
+.ring-row-text { display: grid; gap: 2px; min-width: 0; }
+.ring-row-num { display: flex; gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.ring-row-num strong { font-size: 16px; }
+.ring-swatch { flex: none; width: 14px; height: 14px; border-radius: 50%; margin-top: 2px; }
+.ring-swatch.ideal { background: var(--ring-ideal); box-shadow: inset 0 0 0 1.5px var(--primary); }
+.ring-swatch.core { background: var(--ring-core); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 40%, var(--card)); }
+.ring-swatch.casual { background: var(--ring-casual); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 30%, var(--card)); }
+.ring-swatch.reach { border: 1.5px dashed var(--faint); }
+.sources-table td { vertical-align: top; }
+.sources-table .small { font-size: 11px; }
+.src-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.src-share { min-width: 200px; }
+.src-bar { position: relative; height: 8px; background: var(--accent); border-radius: 4px; margin: 3px 0 5px; }
+.src-fill { height: 100%; border-radius: 4px; min-width: 2px; }
+.src-prev { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: var(--foreground); border-radius: 1px; }
+.src-num { display: flex; gap: 8px; align-items: baseline; }
+@media (max-width: 760px) {
+  .rings { grid-template-columns: 1fr; }
+}
+/* Nine tabs on a narrow phone: smaller words so they don't touch */
+@media (max-width: 430px) {
+  .nav-item { font-size: 9px; letter-spacing: -0.01em; }
+}

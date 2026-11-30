@@ -15,6 +15,7 @@ import { milestonesWidget, engagedWidget, engagedEntry, reachedOf } from './mile
 import { adsData, adsWidgets } from './ads.js';
 import { homeData, homeWidgets } from './home.js';
 import { personOf, playerDetail, tasteWidget } from './players.js';
+import { audienceData, audienceWidgets } from './ideal.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -282,6 +283,15 @@ export function buildViews(games, db, at = S.now()) {
     });
     views.set('/v1/ads', withEtag({ at, widgets: adsWidgets(ads.filter((entry) => entry.campaigns.length || entry.rows.length), db, at, { perGame: true }) }));
     views.set('/v1/home', withEtag({ at, widgets: homeWidgets(home, db, at, { perGame: true }) }));
+  }
+  // The Audience page (ideal.js): how close the players are to the ideal player, and where the engaged ones come from
+  if (db.promo) {
+    const configured = contexts.filter((ctx) => ctx.game.universeId);
+    const audience = configured.map((ctx) => audienceData(ctx.game, db, at));
+    configured.forEach((ctx, index) => {
+      views.set(`/v1/games/${ctx.game.id}/audience`, withEtag({ ...ctx.base, widgets: audienceWidgets([audience[index]]) }));
+    });
+    views.set('/v1/audience', withEtag({ at, widgets: audienceWidgets(audience, { perGame: true }) }));
   }
   views.set('/v1/feedback', withEtag(feedbackView(games, db)));
   // What the site celebrates: every reached milestone of these games, newest first

@@ -17,6 +17,7 @@ import { createAnalytics, createAnalyticsClient } from './analytics.js';
 import { createAudience, createAudienceClient } from './audience.js';
 import { createAds } from './ads.js';
 import { createHome } from './home.js';
+import { createIdeal } from './ideal.js';
 import { createPlayers } from './players.js';
 import { publicJson } from './peers.js';
 import * as S from './stats.js';
@@ -125,6 +126,9 @@ export function main() {
   const home = createHome({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
   // Who's in each server: avatars, and each online player's save (players.js), for the Live page
   const players = createPlayers({ games, db, client, log, onChange: rebuild });
+  // The Audience page: each player's place in the rings (from their save and favorites), and Roblox's engagement
+  // levels per source (ideal.js)
+  const ideal = createIdeal({ games, db, log, onChange: rebuild, client: analyticsClient });
   // Highly engaged players, live from Creator Hub, when there's an account cookie (audience.js). Milestones are
   // checked by the rebuild.
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
@@ -208,6 +212,7 @@ export function main() {
   ads.start();
   home.start();
   players.start();
+  ideal.start();
   checkMilestones();
   views = buildViews(games, db);
 
@@ -244,6 +249,7 @@ export function main() {
     audience.stop();
     ads.stop();
     home.stop();
+    ideal.stop();
     players.stop();
     for (const timer of timers) clearInterval(timer);
     server.close(() => {
