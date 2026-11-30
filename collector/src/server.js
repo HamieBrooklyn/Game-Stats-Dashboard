@@ -8,6 +8,8 @@
 // - /v1/admin/*: the owner's People page (invites, members and the games they're given), and Roblox's numbers copied in: benchmarks
 //   (saveBenchmarks) and highly engaged players (saveEngaged).
 // - CORS allows only the dashboard's own origin(s) (ALLOWED_ORIGINS).
+// - GET /v1/observe/<game>: a token for the observe relay (relay/), so this person's browser can watch that game's
+//   servers live; only games they can see that have `observe` in games.json, and only when OBSERVE_* are set.
 // - GET /health says whether collection works (no numbers), for watchdogs on the Mac itself: requests that
 //   came through the tunnel (they carry cf-connecting-ip) get 404.
 
@@ -17,6 +19,7 @@ import crypto from 'node:crypto';
 import { createAuth } from './auth.js';
 import { cleanBenchmarks } from './benchmarks.js';
 import { cleanEngaged } from './milestones.js';
+import { signToken } from '../../relay/src/token.js';
 import path from 'node:path';
 
 const MAX_FAILS = 5; // wrong secrets per address per FAIL_WINDOW
@@ -59,7 +62,8 @@ function loadSite(siteDir) {
 // (Given only `secret`, it's the secret alone, with no Roblox sign-in: for tests and the demo.)
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
-export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged }) {
+// observe: { relay, viewKey } (the relay's https address and its VIEW_KEY), or nothing.
+export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, observe }) {
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
   const fails = new Map(); // address -> [times]
@@ -217,6 +221,16 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         return send(response, 404, { error: 'not found' }, cors);
       }
       if (request.method !== 'GET') return send(response, 404, { error: 'not found' }, cors);
+      const watch = url.pathname.match(/^\/v1\/observe\/([\w-]+)$/);
+      if (watch) {
+        const game = games.find((entry) => entry.id === watch[1]);
+        if (!game || !game.observe || !game.universeId || (who.games && !who.games.includes(game.id))) return send(response, 404, { error: 'not found' }, cors);
+        if (!observe?.relay || !observe?.viewKey) return send(response, 503, { error: "The observe relay isn't set up on the collector (OBSERVE_RELAY_URL, OBSERVE_VIEW_KEY)." }, cors);
+        const seconds = 600;
+        const token = await signToken(observe.viewKey, { universe: game.universeId, who: who.name, seconds });
+        const relay = observe.relay.replace(/^http/, 'ws').replace(/\/$/, '');
+        return send(response, 200, { game: game.id, universe: String(game.universeId), url: `${relay}/v1/watch/${game.universeId}?token=${encodeURIComponent(token)}`, expiresAt: Math.floor(Date.now() / 1000) + seconds }, cors);
+      }
       const view = getView(url.pathname, url.searchParams, who);
       if (!view) return send(response, 404, { error: 'not found' }, cors);
       if (request.headers['if-none-match'] === view.etag) return send(response, 304, undefined, { ...cors, ETag: view.etag });

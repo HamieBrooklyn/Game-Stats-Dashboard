@@ -110,7 +110,7 @@ function gameContext(game, games, db, sources, feed, at) {
   // Live servers only while fresh: an old count is never shown as "playing now"
   const liveEntry = db.entry(game.id, '$live');
   const servers = liveEntry && liveEntry.fetchedAt >= at - LIVE_STALE / 2 ? liveEntry.value : null;
-  const base = { game: { id: game.id, name: game.name, slot: game.slot }, status, at, utc: true };
+  const base = { game: { id: game.id, name: game.name, slot: game.slot, ...(game.observe ? { observe: true } : {}) }, status, at, utc: true };
   const ctx = { game, read, status, base, servers };
   if (!game.universeId) return ctx;
   // Item history and suggestions use the 60 days of day buckets (the 30d range and the one before it), whatever

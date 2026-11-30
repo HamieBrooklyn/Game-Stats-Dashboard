@@ -1,0 +1,17 @@
+// The observe relay on Cloudflare (relay/README.md). Deploy: npm run deploy (in relay/).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "game-stats-observe",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{ "name": "GAMES", "class_name": "Game" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Game"] }],
+  "vars": {
+    // The only games accepted (universe ids, comma-separated); empty: any game with the ingest key
+    "UNIVERSES": "10778328097"
+  },
+  "observability": { "enabled": true }
+}
