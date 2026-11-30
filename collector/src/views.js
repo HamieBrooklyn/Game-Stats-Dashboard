@@ -14,7 +14,7 @@ import { peerSessions } from './peers.js';
 import { milestonesWidget, engagedWidget, engagedEntry, reachedOf } from './milestones.js';
 import { adsData, adsWidgets } from './ads.js';
 import { homeData, homeWidgets } from './home.js';
-import { personOf, playerDetail } from './players.js';
+import { personOf, playerDetail, tasteWidget } from './players.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -126,6 +126,11 @@ function gameContext(game, games, db, sources, feed, at) {
   ctx.engaged = db.engagedHistory ? engagedWidget(game, db) : null;
   ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
   ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined);
+  // What its players favorited on Roblox, after the servers (players.js)
+  if (db.favorites) {
+    const after = ctx.live.widgets.findIndex((widget) => widget.Type === 'Servers');
+    ctx.live.widgets.splice(after === -1 ? ctx.live.widgets.length : after + 1, 0, tasteWidget(game, games, db, ctx.live.people, at));
+  }
   return ctx;
 }
 
@@ -260,7 +265,7 @@ export function buildViews(games, db, at = S.now()) {
     // Each online player's details (the Live page's dialog)
     if (db.player) {
       for (const { person, server } of ctx.live.people || []) {
-        if (person.UserId !== null) views.set(`/v1/games/${ctx.game.id}/players/${person.UserId}`, withEtag(playerDetail(ctx.game, person, server, db, ctx.read, at)));
+        if (person.UserId !== null) views.set(`/v1/games/${ctx.game.id}/players/${person.UserId}`, withEtag(playerDetail(ctx.game, person, server, db, ctx.read, at, games)));
       }
     }
     views.set(`/v1/games/${ctx.game.id}/calendar`, withEtag(calendarView([ctx], db, at)));

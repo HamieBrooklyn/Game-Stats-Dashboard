@@ -1,7 +1,8 @@
 // The Live page's servers (the Servers widget): each server as a card with its players' Roblox avatars, ringed by
 // whether they're back (returning) or new. Click a player to focus them (a short summary under their server),
 // click again or "More" for everything their save says (a dialog). Click a server's name to see only it.
-// The focus survives the page's 15-second refreshes.
+// The focus survives the page's 15-second refreshes. Below it, "Your players also like" (tasteWidget): the games
+// and genres they favorited on Roblox, for everyone, returning or new players, online now or over 7 days.
 
 import { format, h, timeAgo } from './format.js';
 
@@ -122,6 +123,7 @@ function detailBody(data) {
           h('td', { class: 'n' }, session.Robux ? format(session.Robux, 'robux') : '—'),
           h('td', {}, session.Platform || '—')))))));
   }
+  nodes.push(h('h3', { class: 'pd-title' }, 'Games they favorited'), favoritesSection(data.favorites));
   if (data.saved.length) {
     nodes.push(h('details', { class: 'pd-saved' },
       h('summary', {}, `Everything else in their save (${data.saved.length})`),
@@ -232,4 +234,121 @@ export function serversWidget(widget, ctx = {}) {
   };
   draw();
   return root;
+}
+
+// --- Your players also like: the games and genres they favorited on Roblox, everyone or returning or new ---
+const taste = { window: 'now', group: 'all' };
+const GROUP_COUNT = { all: 'All', returning: 'ReturningCount', new: 'NewCount' };
+const GROUP_SIZE = { all: 'Players', returning: 'Returning', new: 'New' };
+const MIN_SPLIT = 10; // players in each group before returning and new are compared
+
+const shareText = (value) => (Number.isFinite(value) ? `${Math.round(value * 100)}%` : '—');
+const gameUrl = (game) => (game.Place ? `https://www.roblox.com/games/${game.Place}` : null);
+
+function gameIcon(game, size = 32) {
+  return game.Icon
+    ? h('img', { class: 'game-icon', src: game.Icon, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', width: size, height: size, style: `--size:${size}px` })
+    : h('span', { class: 'game-icon missing', style: `--size:${size}px`, 'aria-hidden': 'true' }, (game.Name || '?').slice(0, 1));
+}
+
+function gameName(game) {
+  const url = gameUrl(game);
+  return url ? h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', title: game.Name }, game.Name) : h('span', { title: game.Name }, game.Name);
+}
+
+// Where returning and new players differ most: share of returning minus share of new, in points
+function leans(rows, data, label) {
+  if (data.Returning < MIN_SPLIT || data.New < MIN_SPLIT) return [];
+  return rows
+    .filter((row) => row.ReturningCount + row.NewCount >= 3)
+    .map((row) => ({ row, label: label(row), r: row.ReturningCount / data.Returning, n: row.NewCount / data.New }))
+    .map((item) => ({ ...item, diff: item.r - item.n }))
+    .filter((item) => Math.abs(item.diff) >= 0.03);
+}
+
+export function tasteWidget(widget) {
+  const root = h('section', { class: 'card taste-card' });
+  const draw = () => {
+    const data = taste.window === 'week' ? widget.Week : widget.Now;
+    const group = data[GROUP_SIZE[taste.group]] > 0 ? taste.group : 'all';
+    const size = data[GROUP_SIZE[group]];
+    const countOf = (row) => row[GROUP_COUNT[group]];
+    const windowButton = (id, text) => h('button', { type: 'button', 'aria-pressed': String(taste.window === id), onclick: () => { taste.window = id; draw(); } }, text);
+    const chip = (id, text, count) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(group === id), disabled: id !== 'all' && !count ? true : null, onclick: () => { taste.group = id; draw(); } }, text, h('span', { class: 'muted' }, format(count, 'int')));
+    const coverage = taste.window === 'week'
+      ? `From the favorites of ${format(data.Players, 'int')} players of the last 7 days${data.Capped ? ' (the latest 5,000)' : ''}: ${format(data.Returning, 'int')} returning, ${format(data.New, 'int')} new.`
+      : `From the favorites of ${format(data.Players, 'int')} of the ${format(data.Online, 'int')} players online${data.Pending ? ` (${format(data.Pending, 'int')} not read yet: players are read once they've stayed 3 minutes, 10 a minute across the games)` : ''}.`;
+    const controls = h('div', { class: 'taste-controls' },
+      h('div', { class: 'segmented', role: 'group', 'aria-label': 'Players' }, windowButton('now', 'Online now'), windowButton('week', 'Last 7 days')),
+      h('div', { class: 'filters' }, chip('all', 'Everyone', data.Players), chip('returning', 'Returning', data.Returning), chip('new', 'New', data.New)));
+    const head = [
+      h('h3', { class: 'card-title' }, widget.Title, h('span', { class: 'meta' }, 'the games they favorited on Roblox')),
+      controls,
+      h('p', { class: 'note' }, coverage, ' A share is how many of them favorited it. Favorites only show what they liked enough to favorite, not everything they play.'),
+    ];
+    if (!size) return root.replaceChildren(...head, h('p', { class: 'note empty' }, taste.window === 'week' ? 'No favorites read yet this week.' : 'No favorites read yet for the players online.'));
+
+    const genres = [...data.Genres].filter((row) => countOf(row) > 0).sort((a, b) => countOf(b) - countOf(a)).slice(0, 10);
+    const games = [...data.Games].filter((row) => countOf(row) > 0).sort((a, b) => countOf(b) - countOf(a)).slice(0, 15);
+    const topShare = Math.max(0.01, ...genres.map((row) => countOf(row) / size), ...games.map((row) => countOf(row) / size));
+    const split = (row) => (group === 'all' && data.Returning >= MIN_SPLIT && data.New >= MIN_SPLIT
+      ? h('span', { class: 'taste-split muted', title: 'Share of returning players · share of new players' },
+        h('span', { class: 'kind-dot returning' }), shareText(row.ReturningCount / data.Returning), ' ',
+        h('span', { class: 'kind-dot new' }), shareText(row.NewCount / data.New))
+      : null);
+    const bar = (share) => h('div', { class: 'bar-track' }, h('div', { class: `bar-fill ${group}`, style: `width:${(share / topShare) * 100}%` }));
+
+    const genreList = h('div', {},
+      h('h4', { class: 'taste-sub' }, 'Genres'),
+      genres.length ? h('div', { class: 'bars' }, genres.map((row) => h('div', { class: 'bar-row taste-genre' },
+        h('span', { class: 'bar-label', title: row.Genre }, row.Genre),
+        bar(countOf(row) / size),
+        h('span', { class: 'bar-value' }, shareText(countOf(row) / size)),
+        split(row) || h('span'))))
+        : h('p', { class: 'note' }, 'Genres come in as their games are looked up (a few minutes).'));
+    const gameList = h('div', {},
+      h('h4', { class: 'taste-sub' }, 'Games'),
+      h('ol', { class: 'taste-games' }, games.map((row) => h('li', {},
+        gameIcon(row),
+        h('div', { class: 'taste-game-text' },
+          h('div', { class: 'taste-game-name' }, gameName(row), row.Ours ? h('span', { class: 'flag good' }, 'Ours') : null),
+          h('div', { class: 'muted' }, [row.Genre, row.Sub].filter(Boolean).join(' · ') || ' '),
+          bar(countOf(row) / size)),
+        h('div', { class: 'taste-game-num' }, h('strong', {}, shareText(countOf(row) / size)), h('span', { class: 'muted' }, format(countOf(row), 'int')), split(row))))));
+
+    // Returning against new: what each favorites more
+    const all = [...leans(data.Genres, data, (row) => row.Genre).map((item) => ({ ...item, kind: 'Genre' })),
+      ...leans(data.Games, data, (row) => row.Name).map((item) => ({ ...item, kind: 'Game' }))];
+    const side = (sign) => all.filter((item) => Math.sign(item.diff) === sign).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 6);
+    const leanList = (title, items, dot) => h('div', { class: 'taste-lean' },
+      h('h4', { class: 'taste-sub' }, h('span', { class: `kind-dot ${dot}` }), title),
+      items.length ? h('ul', {}, items.map((item) => h('li', {},
+        h('span', { class: 'taste-lean-name' }, item.kind === 'Game' ? gameIcon(item.row, 20) : h('span', { class: 'tag' }, 'Genre'), item.kind === 'Game' ? gameName(item.row) : item.label),
+        h('span', { class: 'muted', title: 'Share of returning players · share of new players' }, `${shareText(item.r)} vs ${shareText(item.n)}`),
+        h('strong', {}, `+${Math.round(Math.abs(item.diff) * 100)} pts`))))
+        : h('p', { class: 'note' }, 'No clear difference.'));
+    const compare = data.Returning >= MIN_SPLIT && data.New >= MIN_SPLIT
+      ? h('div', {},
+        h('h4', { class: 'taste-sub taste-compare-title' }, 'Returning vs new'),
+        h('p', { class: 'note' }, 'What one group favorites more than the other, in points of share. With few players, a few points is chance.'),
+        h('div', { class: 'grid-2 taste-leans' }, leanList('Returning players favorite more', side(1), 'returning'), leanList('New players favorite more', side(-1), 'new')))
+      : h('p', { class: 'note' }, `Returning and new are compared once each group has ${MIN_SPLIT} players with favorites read (now ${format(data.Returning, 'int')} and ${format(data.New, 'int')}).`);
+
+    root.replaceChildren(...head, h('div', { class: 'grid-2' }, genreList, gameList), compare);
+  };
+  draw();
+  return root;
+}
+
+// The favorites part of a player's details
+export function favoritesSection(favorites) {
+  if (!favorites) return h('p', { class: 'note' }, 'Their favorited games are read once they\'ve stayed 3 minutes (10 players a minute across the games).');
+  if (!favorites.Count) return h('p', { class: 'note' }, 'No favorited games (or they keep them private).');
+  return h('div', {},
+    h('ul', { class: 'pd-favs' }, favorites.Games.map((game) => h('li', {},
+      gameIcon(game, 36),
+      h('div', { class: 'taste-game-text' },
+        h('div', { class: 'taste-game-name' }, gameName(game), game.Ours ? h('span', { class: 'flag good' }, 'Ours') : null),
+        h('div', { class: 'muted' }, [game.Genre, game.Sub].filter(Boolean).join(' · ') || ' '))))),
+    h('p', { class: 'note' }, `${format(favorites.Count, 'int')} favorited${favorites.Count > favorites.Games.length ? `, the newest ${favorites.Games.length} shown` : ''}; read ${timeAgo(favorites.ReadAt)}, again after a week.`));
 }

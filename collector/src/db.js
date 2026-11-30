@@ -92,9 +92,24 @@ export function openDatabase(file) {
     -- was read, and when the collector saw them this visit (observed = 1 when it saw them arrive)
     CREATE TABLE IF NOT EXISTS players (
       game TEXT NOT NULL, user_id INTEGER NOT NULL, save TEXT, read_at INTEGER, seen_from INTEGER, observed INTEGER NOT NULL DEFAULT 0, seen_at INTEGER,
+      back INTEGER,
       PRIMARY KEY (game, user_id)
     );
+    CREATE INDEX IF NOT EXISTS players_seen ON players (game, seen_at);
+    -- The games each player favorited on Roblox (JSON universe ids, newest first; players.js), read weekly
+    CREATE TABLE IF NOT EXISTS favorites (user_id INTEGER PRIMARY KEY, games TEXT NOT NULL, read_at INTEGER NOT NULL);
+    -- Favorited games: name and place (from the favorites), genre (info_at) and icon (icon_at), refs = how many
+    -- favorites lists named it (the most named get their genre and icon first)
+    CREATE TABLE IF NOT EXISTS fav_games (
+      universe INTEGER PRIMARY KEY, name TEXT, place INTEGER, genre1 TEXT, genre2 TEXT, playing INTEGER, icon TEXT,
+      refs INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, info_at INTEGER, icon_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS fav_games_refs ON fav_games (refs);
   `);
+  // Older files: players without back
+  if (!db.prepare('PRAGMA table_info(players)').all().some((column) => column.name === 'back')) {
+    db.exec('ALTER TABLE players ADD COLUMN back INTEGER');
+  }
   // Older files: members without granted
   if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'granted')) {
     db.exec("ALTER TABLE members ADD COLUMN granted TEXT NOT NULL DEFAULT '[]'");
@@ -115,7 +130,24 @@ export function openDatabase(file) {
     touchPlayer: db.prepare(`INSERT INTO players (game, user_id, seen_from, observed, seen_at) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (game, user_id) DO UPDATE SET seen_from = excluded.seen_from, observed = excluded.observed, seen_at = excluded.seen_at`),
     prunePlayers: db.prepare('DELETE FROM players WHERE COALESCE(seen_at, read_at, 0) < ?'),
+    dropSaves: db.prepare('UPDATE players SET save = NULL WHERE save IS NOT NULL AND COALESCE(seen_at, read_at, 0) < ?'),
     pruneUsers: db.prepare('DELETE FROM roblox_users WHERE updated_at < ? AND user_id NOT IN (SELECT user_id FROM players)'),
+    pruneFavorites: db.prepare('DELETE FROM favorites WHERE read_at < ? AND user_id NOT IN (SELECT user_id FROM players)'),
+    pruneFavGames: db.prepare('DELETE FROM fav_games WHERE updated_at < ?'),
+    setBack: db.prepare('UPDATE players SET back = ? WHERE game = ? AND user_id = ?'),
+    favorites: db.prepare('SELECT games, read_at FROM favorites WHERE user_id = ?'),
+    putFavorites: db.prepare(`INSERT INTO favorites (user_id, games, read_at) VALUES (?, ?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET games = excluded.games, read_at = excluded.read_at`),
+    putFavGame: db.prepare(`INSERT INTO fav_games (universe, name, place, refs, updated_at) VALUES (?, ?, ?, 1, ?)
+      ON CONFLICT (universe) DO UPDATE SET name = COALESCE(excluded.name, fav_games.name), place = COALESCE(excluded.place, fav_games.place),
+        refs = fav_games.refs + 1, updated_at = excluded.updated_at`),
+    putFavGameInfo: db.prepare(`UPDATE fav_games SET name = COALESCE(?, name), place = COALESCE(?, place), genre1 = ?, genre2 = ?, playing = ?, info_at = ? WHERE universe = ?`),
+    putFavGameIcon: db.prepare('UPDATE fav_games SET icon = COALESCE(?, icon), icon_at = ? WHERE universe = ?'),
+    favInfoDue: db.prepare('SELECT universe FROM fav_games WHERE info_at IS NULL OR info_at < ? ORDER BY refs DESC LIMIT ?'),
+    favIconDue: db.prepare('SELECT universe FROM fav_games WHERE icon_at IS NULL OR icon_at < ? ORDER BY refs DESC LIMIT ?'),
+    favGame: db.prepare('SELECT * FROM fav_games WHERE universe = ?'),
+    seenWithFavorites: db.prepare(`SELECT p.user_id, p.back, f.games FROM players p JOIN favorites f ON f.user_id = p.user_id
+      WHERE p.game = ? AND p.seen_at >= ? ORDER BY p.seen_at DESC LIMIT ?`),
     putPlayerSave: db.prepare(`INSERT INTO players (game, user_id, save, read_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (game, user_id) DO UPDATE SET save = COALESCE(excluded.save, players.save), read_at = excluded.read_at`),
     getEntry: db.prepare('SELECT value, fetched_at, final FROM entries WHERE game = ? AND key = ?'),
@@ -456,10 +488,52 @@ export function openDatabase(file) {
     putPlayerSave(game, userId, save, at) {
       statements.putPlayerSave.run(game, userId, save ? JSON.stringify(save) : null, at);
     },
-    // Players not seen since `before`, and accounts no player row needs that weren't seen since then either
-    prunePlayers(before) {
+    // Players not seen since `before` (their saves already from `savesBefore`: only who they were and whether
+    // they were back is kept that long, for the 7-day favorites), accounts and favorites no player needs, and
+    // favorited games nobody named for 30 days
+    prunePlayers(before, savesBefore = before) {
+      statements.dropSaves.run(savesBefore);
       statements.prunePlayers.run(before);
       statements.pruneUsers.run(before);
+      statements.pruneFavorites.run(before);
+      statements.pruneFavGames.run(before - 22 * 86400);
+    },
+    setPlayerBack(game, userId, back) {
+      statements.setBack.run(back ? 1 : 0, game, userId);
+    },
+    // A player's favorited games: { games: [universe ids], read_at } or undefined
+    favorites(userId) {
+      const row = statements.favorites.get(userId);
+      if (!row) return undefined;
+      let games = [];
+      try {
+        games = JSON.parse(row.games);
+      } catch {}
+      return { games: Array.isArray(games) ? games : [], read_at: row.read_at };
+    },
+    putFavorites(userId, universes, at) {
+      statements.putFavorites.run(userId, JSON.stringify(universes), at);
+    },
+    putFavGame(universe, name, place, at) {
+      statements.putFavGame.run(universe, name ?? null, place ?? null, at);
+    },
+    putFavGameInfo(universe, { name = null, place = null, l1 = null, l2 = null, playing = null }, at) {
+      statements.putFavGameInfo.run(name, Number.isSafeInteger(place) ? place : null, l1, l2, Number.isFinite(playing) ? playing : null, at, universe);
+    },
+    putFavGameIcon(universe, url, at) {
+      statements.putFavGameIcon.run(url, at, universe);
+    },
+    // Favorited games whose genre ('info') or icon ('icon') is missing or older than `before`, most named first
+    favGamesDue(kind, before, limit) {
+      return (kind === 'icon' ? statements.favIconDue : statements.favInfoDue).all(before, limit).map((row) => row.universe);
+    },
+    favGame(universe) {
+      return statements.favGame.get(universe);
+    },
+    // Players of a game seen since `since` whose favorites were read, newest first (at most `limit`):
+    // [{ user_id, back, games (JSON text) }]
+    seenWithFavorites(game, since, limit = 5000) {
+      return statements.seenWithFavorites.all(game, since, limit);
     },
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');

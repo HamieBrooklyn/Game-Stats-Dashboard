@@ -220,7 +220,9 @@ export function main() {
   timers.push(setInterval(() => {
     db.pruneCcu(S.now() - 35 * 86400);
     db.pruneSales(S.now() - 35 * 86400);
-    db.prunePlayers(S.now() - 3 * 86400); // only online players are shown: what they were is read again
+    // Saves only for 3 days (only online players' are shown), who played and whether they were back for 8 (the
+    // 7-day favorites)
+    db.prunePlayers(S.now() - 8 * 86400, S.now() - 3 * 86400);
     try {
       minutes?.prune(S.now() - MINUTES_KEEP);
     } catch (error) {

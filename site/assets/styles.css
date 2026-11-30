@@ -725,3 +725,36 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
   .player-dialog .button { height: 44px; }
 }
 .pd-more > summary { cursor: pointer; font-size: 12px; color: var(--muted-foreground); padding: 5px 4px; }
+
+/* Your players also like (players.js tasteWidget) */
+.taste-card { display: grid; gap: 10px; }
+.taste-card .card-title { margin: 0; }
+.taste-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.taste-sub { display: flex; align-items: center; font-size: 12px; font-weight: 600; margin: 4px 0 8px; color: var(--muted-foreground); text-transform: none; }
+.taste-genre { grid-template-columns: minmax(90px, 30%) minmax(0, 1fr) 36px auto; }
+.taste-genre .taste-split { margin-left: 0; min-width: 96px; justify-content: flex-end; }
+.taste-split { display: inline-flex; align-items: center; margin-left: 10px; font-size: 11px; gap: 0; }
+.taste-split .kind-dot { width: 8px; height: 8px; margin: 0 4px 0 6px; }
+.bar-fill.returning { background: var(--primary); }
+.bar-fill.new { background: var(--success); }
+.taste-games, .pd-favs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.taste-games li, .pd-favs li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 12px; }
+.pd-favs { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 16px; }
+.pd-favs li { grid-template-columns: auto minmax(0, 1fr); }
+.game-icon { --size: 32px; width: var(--size); height: var(--size); border-radius: 22%; object-fit: cover; background: var(--accent); flex: none; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--muted-foreground); }
+.taste-game-text { display: grid; gap: 3px; min-width: 0; }
+.taste-game-text .muted { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.taste-game-text .bar-track { height: 4px; }
+.taste-game-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.taste-game-name a, .taste-game-name > span:first-child, .taste-lean-name a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.taste-game-name a:hover, .taste-lean-name a:hover { text-decoration: underline; }
+.taste-game-num { display: grid; justify-items: end; font-variant-numeric: tabular-nums; font-size: 12px; }
+.taste-game-num .taste-split { margin: 0; }
+.taste-compare-title { margin-top: 10px; color: var(--foreground); font-size: 13px; }
+.taste-leans { margin-top: 8px; }
+.taste-lean ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.taste-lean li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.taste-lean-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.taste-lean-name .game-icon { --size: 20px; }
+.taste-lean .kind-dot { margin-right: 6px; }
+.chip:disabled { opacity: .5; cursor: default; }

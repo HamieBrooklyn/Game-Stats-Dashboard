@@ -137,3 +137,104 @@ test('a tick: names from the journey log and Roblox, avatars, saves; then the Li
   db.prunePlayers(at + 1);
   assert.equal(db.player('g', 11), undefined);
 });
+
+test('favorites: players who stayed 3 minutes, 10 a minute, kept a week; split by returning and new', async () => {
+  const { tasteWidget, tasteOf, favoritesOf } = await import('../src/players.js');
+  const db = tempDb();
+  let at = 2_000_000_000;
+  const game = { id: 'g', name: 'Game', universeId: 7, store: 'Stats_v1', liveMap: 'Live', shards: 1, slot: 1, playerSave: { store: 'P', key: '{id}' } };
+  const names = Array.from({ length: 14 }, (_, index) => `P${index}`);
+  const live = () => db.putEntry('g', '$live', [{ Id: 'srv', Players: names.length, Names: names, Version: 1, Uptime: 100000, Fps: 60, At: at }], at, false);
+  names.forEach((name, index) => db.putUserName(100 + index, name, null, at));
+  const asked = [];
+  const web = async (url) => {
+    asked.push(url);
+    const user = /users\/(\d+)\/favorite/.exec(url);
+    if (user) {
+      const id = Number(user[1]);
+      if (id === 113) throw Object.assign(new Error('hidden'), { status: 403 });
+      // Everyone favorites game 50; returning players (even ids) also 60, new ones 70; and our own game 7
+      return { data: [{ id: 7, name: 'Us', rootPlace: { id: 1 } }, { id: 50, name: 'Fifty', rootPlace: { id: 500 } }, id % 2 ? { id: 70, name: 'Seventy', rootPlace: { id: 700 } } : { id: 60, name: 'Sixty', rootPlace: { id: 600 } }] };
+    }
+    if (url.includes('/v1/games?')) return { data: [{ id: 50, name: 'Fifty!', rootPlaceId: 500, genre_l1: 'Obby & Platformer', genre_l2: 'Tower Obby', playing: 9 }, { id: 60, name: 'Sixty', rootPlaceId: 600, genre_l1: 'Roleplay & Avatar Sim', genre_l2: 'Life' }, { id: 70, name: 'Seventy', rootPlaceId: 700, genre_l1: 'Simulation', genre_l2: 'Tycoon' }] };
+    if (url.includes('/games/icons')) return { data: [{ targetId: 50, state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/50.png' }] };
+    if (url.includes('avatar-headshot')) return { data: [] };
+    return { data: [] };
+  };
+  // Even ids have played before (2 sessions saved, this visit already counted); odd ones are on their first
+  const client = { async getEntry(universe, store, key) { const id = Number(key); return { Stats: block({ Sessions: id % 2 ? 1 : 2, LastJoinAt: at - 50, FirstJoinAt: at - 50 }) }; } };
+  const players = createPlayers({ games: [game], db, client, log: () => {}, web, clock: () => at });
+  const tick = players._internal.tick;
+  const favoriteCalls = () => asked.filter((url) => url.includes('/favorite/games')).length;
+
+  live();
+  await tick(game);
+  assert.equal(favoriteCalls(), 0, 'nobody has stayed 3 minutes yet');
+  for (let step = 0; step < 12; step++) { // 3 minutes, a tick every 15 s
+    at += 15;
+    live();
+    await tick(game);
+  }
+  assert.equal(favoriteCalls(), 2, 'at most 2 a tick for one game');
+  for (let step = 0; step < 5; step++) await tick(game); // the same second, again and again
+  assert.equal(favoriteCalls(), 10, '10 a minute across the games: the allowance is spent');
+  at += 15;
+  live();
+  await tick(game);
+  assert.equal(favoriteCalls(), 12, 'refilled at 10 a minute');
+  at += 15;
+  live();
+  await tick(game);
+  assert.equal(favoriteCalls(), 14, 'everyone read once');
+  assert.deepEqual(db.favorites(113).games, [], 'hidden favorites: nothing, not asked again for a week');
+  at += 120;
+  live();
+  await tick(game);
+  assert.equal(favoriteCalls(), 14, 'kept (a week)');
+  assert.equal(db.favGame(50).refs, 13);
+
+  await players._internal.gameInfo();
+  assert.equal(db.favGame(50).genre1, 'Obby & Platformer');
+  assert.equal(db.favGame(50).name, 'Fifty!');
+  assert.equal(db.favGame(50).icon, 'https://tr.rbxcdn.com/50.png');
+  assert.equal(db.favGame(60).icon, null, 'no icon yet: asked again in an hour');
+
+  const people = names.map((name) => ({ person: personOf(name, { At: at, Uptime: 100000 }, db, game, at) }));
+  assert.equal(db.player('g', 100).back, 1);
+  assert.equal(db.player('g', 101).back, 0);
+  const widget = tasteWidget(game, [game, { id: 'h', universeId: 50 }], db, people, at);
+  assert.equal(widget.Type, 'Taste');
+  const now = widget.Now;
+  assert.deepEqual([now.Players, now.Returning, now.New, now.Pending, now.Online], [14, 7, 7, 0, 14]);
+  assert.ok(!now.Games.some((row) => row.Universe === 7), 'our own game is left out');
+  const fifty = now.Games.find((row) => row.Universe === 50);
+  assert.deepEqual([fifty.All, fifty.ReturningCount, fifty.NewCount, fifty.Ours, fifty.Genre, fifty.Sub], [13, 7, 6, true, 'Obby & Platformer', 'Tower Obby']);
+  assert.deepEqual(now.Games.find((row) => row.Universe === 60).NewCount, 0);
+  assert.deepEqual(now.Genres.find((row) => row.Genre === 'Simulation'), { Genre: 'Simulation', All: 6, ReturningCount: 0, NewCount: 6 });
+  assert.equal(widget.Week.Players, 14, 'the 7 days: everyone seen with favorites read');
+  assert.equal(widget.Week.Returning, 7);
+  assert.deepEqual(tasteOf([], db, 7, new Set()), { Players: 0, Returning: 0, New: 0, Games: [], Genres: [] });
+
+  const mine = favoritesOf(db, 100, [game]);
+  assert.deepEqual(mine.Games.map((row) => row.Name), ['Us', 'Fifty!', 'Sixty']);
+  assert.equal(mine.Count, 3);
+  assert.equal(favoritesOf(db, 999, [game]), null);
+
+  // Roblox says slow down: favorites wait 10 minutes
+  db.putFavorites(100, [], at - 8 * 86400);
+  const slow = createPlayers({ games: [game], db, client, log: () => {}, clock: () => at, web: async (url) => {
+    if (url.includes('/favorite/')) throw Object.assign(new Error('429'), { status: 429 });
+    return { data: [] };
+  } });
+  for (let step = 0; step <= 12; step++) {
+    if (step) at += 15;
+    live();
+    await slow._internal.tick(game);
+  }
+  assert.ok(slow._internal.pause() >= (at + 590) * 1000, 'paused');
+
+  // Pruning keeps who played (and whether they were back) for the 7 days, not their saves
+  db.prunePlayers(at - 8 * 86400, at + 1);
+  assert.equal(db.player('g', 100).save, null);
+  assert.equal(db.player('g', 100).back, 1);
+});
