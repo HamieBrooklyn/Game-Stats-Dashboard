@@ -126,6 +126,8 @@ function gameContext(game, games, db, sources, feed, at) {
   // Roblox's highly engaged players (the big counter) first, the game's milestones last (milestones.js)
   ctx.engaged = db.engagedHistory ? engagedWidget(game, db) : null;
   ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
+  // When it was made, released and first advertised, and how many days it's been live (the Overview's first card)
+  ctx.launch = launchOf(game, read, db, at);
   ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined);
   // What its players favorited on Roblox, after the servers (players.js)
   if (db.favorites) {
@@ -167,7 +169,7 @@ function gameRange(ctx, views, key, rangeId, custom, at, extra) {
   const settle = (widgets) => (finished ? widgets.map((widget) => (widget?.Type === 'Line' ? { ...widget, Partial: false } : widget)) : widgets);
   const label = rangeLabel(rangeId, custom);
   const [overviewTiles, ...overviewRest] = overview.widgets;
-  views.set(`/v1/games/${game.id}/overview?range=${key}`, withEtag({ ...base, range: key, widgets: settle([ctx.engaged, ...top, overviewTiles, ctx.benchmarks, ...overviewRest, ctx.milestones].filter(Boolean)) }));
+  views.set(`/v1/games/${game.id}/overview?range=${key}`, withEtag({ ...base, range: key, widgets: settle([ctx.launch && { Type: 'Launch', ...ctx.launch }, ctx.engaged, ...top, overviewTiles, ctx.benchmarks, ...overviewRest, ctx.milestones].filter(Boolean)) }));
   const funnels = presentFunnels(funnelsTab(game, read, rangeId, funnelsAt, range).widgets, {
     funnels: funnelDefsOf(read(S.DEFS_KEY)),
     notes: game.funnelNotes || {},
@@ -218,6 +220,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
         d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
         spark: t ? t.activeSeries : [], labels: t ? t.labels : [],
         since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
+        released: row.launch?.Released ?? null, daysLive: row.launch?.Live ?? null,
       };
     }),
   }));
@@ -234,7 +237,7 @@ function prepare(games, db, at) {
   const ids = new Set(games.map((game) => game.id));
   const feed = db.salesSince(at - 86400).filter((sale) => ids.has(sale.game)); // the sales feed: the last 24 hours
   const contexts = games.map((game) => gameContext(game, games, db, sources, feed, at));
-  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null }));
+  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, launch: ctx.launch || null }));
   const configured = games.filter((game) => game.universeId);
   const shared = {
     feed,
@@ -334,19 +337,55 @@ function firstDayOf(db, gameId) {
 
 const RELEASE_NEW_PLAYERS = 10; // the first day with this many new players counts as the release
 
+// When a game came to life (UTC days): Created on Roblox; its first ad (Ads: the first campaign start, ad hour
+// shown or Roblox's day with ad plays, whichever is first); Released: games.json's "released" ("YYYY-MM-DD")
+// when set, otherwise the earlier of the first ad and the first day with RELEASE_NEW_PLAYERS new players (a busy
+// day on the collector's first day doesn't count: the release may be older). Live: whole days since the release.
+export function launchOf(game, read, db, at) {
+  const today = S.dayOf(at);
+  const peer = db.peer && game.universeId ? db.peer(Number(game.universeId)) : null;
+  const created = peer?.created ? S.dayOf(peer.created) : null;
+  const adStarts = [];
+  if (db.promo && game.universeId) {
+    for (const campaign of db.promo('$ads', 'campaigns')?.value || []) {
+      if (campaign.universe === String(game.universeId) && Number.isFinite(campaign.start) && campaign.start <= at) adStarts.push(S.dayOf(campaign.start));
+    }
+    for (const [day, entry] of Object.entries(db.promo(game.id, 'adDays')?.value || {})) if (entry?.plays > 0) adStarts.push(Number(day));
+  }
+  const adHour = db.firstAdHour ? db.firstAdHour(game.id) : null;
+  if (adHour !== null) adStarts.push(Math.floor(adHour / 24));
+  const ads = adStarts.length ? Math.min(...adStarts) : null;
+  const first = firstDayOf(db, game.id);
+  let busy = null;
+  for (let day = first ?? today + 1; day <= today; day++) {
+    let fresh = 0;
+    for (let shard = 0; shard < game.shards; shard++) fresh += read(S.dayKey(day, shard))?.c?.new_users || 0;
+    if (fresh >= RELEASE_NEW_PLAYERS) { busy = day > first ? day : null; break; }
+  }
+  const set = /^\d{4}-\d{2}-\d{2}$/.test(game.released || '') ? S.dayOf(Date.parse(`${game.released}T00:00:00Z`) / 1000) : null;
+  let released = null, by = null;
+  if (Number.isFinite(set)) [released, by] = [set, 'set'];
+  else if (ads !== null && (busy === null || ads <= busy)) [released, by] = [ads, 'ads'];
+  else if (busy !== null) [released, by] = [busy, 'players'];
+  return {
+    Created: created, Released: released, ReleasedBy: by, Ads: ads, Today: today,
+    Live: released !== null && released <= today ? today - released : null,
+    // With no release known: the collector's first day (it was released before this, or not yet)
+    FirstData: first,
+  };
+}
+
 // What the date picker shows: each day's players and Robux (all the games' together), the updates, each game's
-// release (its first day with RELEASE_NEW_PLAYERS new players, of the days the collector has) and the day it was
-// created on Roblox, and today. Days are UTC.
+// release and the day it was created on Roblox (launchOf), and today. Days are UTC.
 export function calendarView(contexts, db, at) {
   const today = S.dayOf(at);
   const days = new Map();
   const updates = [], releases = [];
   let first = null;
-  for (const { game, read } of contexts) {
+  for (const { game, read, launch } of contexts) {
     const firstDay = firstDayOf(db, game.id);
     if (firstDay === null) continue;
     first = first === null ? firstDay : Math.min(first, firstDay);
-    let released = null;
     for (let day = firstDay; day <= today; day++) {
       const bucket = S.emptyBucket();
       for (let shard = 0; shard < game.shards; shard++) S.addInto(bucket, read(S.dayKey(day, shard)));
@@ -357,16 +396,9 @@ export function calendarView(contexts, db, at) {
         entry.robux += robux;
         days.set(day, entry);
       }
-      if (released === null && (bucket.c.new_users || 0) >= RELEASE_NEW_PLAYERS) released = day;
     }
-    const peer = db.peer && game.universeId ? db.peer(Number(game.universeId)) : null;
-    const created = peer?.created ? S.dayOf(peer.created) : null;
-    // A first busy day on the collector's first day may be later than the real release: then only "created" is known
-    releases.push({
-      Game: game.id, GameName: game.name, Slot: game.slot,
-      Released: released !== null && released > firstDay ? released : null,
-      Created: created,
-    });
+    const { Released, Created } = launch || launchOf(game, read, db, at);
+    releases.push({ Game: game.id, GameName: game.name, Slot: game.slot, Released, Created });
     const saved = read('Markers');
     for (const marker of saved && Array.isArray(saved.List) ? saved.List : []) {
       if (marker?.Kind === 'Update' && Number.isFinite(marker.T)) updates.push({ Game: game.id, GameName: game.name, Slot: game.slot, At: marker.T, Day: S.dayOf(marker.T), Text: String(marker.Text || 'Update') });

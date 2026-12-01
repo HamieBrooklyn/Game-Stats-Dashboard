@@ -348,10 +348,11 @@ function gamesTable(games) {
   h('td', { class: 'n' }, format(game.avgSession, 'dur')),
   h('td', { class: 'n' }, format(game.robux, 'robux')),
   h('td', { class: 'n' }, format(game.d1, 'pct')),
+  h('td', { class: 'n', title: game.released !== null ? `Released ${new Date(game.released * 86400000).toISOString().slice(0, 10)} (UTC)` : 'Not released yet' }, game.daysLive === null ? '—' : `${game.daysLive} d`),
   h('td', {}, game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : ''),
   withSince ? h('td', { title: game.since ? `${game.since.text} went live ${new Date(game.since.at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'No update recorded yet: the last 30 days' }, game.since ? `${game.since.text}, ${timeAgo(game.since.at)}` : '—') : null));
   return card('Games', h('div', { class: 'table-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Players', 'New', 'Avg session', 'Robux', 'D1', 'Trend', ...(withSince ? ['Since'] : [])].map((name, index) => h('th', { class: index >= 2 && index <= 7 ? 'n' : '' }, name)))),
+    h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Players', 'New', 'Avg session', 'Robux', 'D1', 'Live', 'Trend', ...(withSince ? ['Since'] : [])].map((name, index) => h('th', { class: index >= 2 && index <= 8 ? 'n' : '' }, name)))),
     h('tbody', {}, rows))));
 }
 

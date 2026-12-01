@@ -225,6 +225,7 @@ export function openDatabase(file) {
     putAdHour: db.prepare(`INSERT INTO ad_hours (ad, hour, game, impressions, clicks, spend) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (ad, hour) DO UPDATE SET game = excluded.game, impressions = excluded.impressions, clicks = excluded.clicks, spend = excluded.spend`),
     adHours: db.prepare('SELECT ad, hour, impressions, clicks, spend FROM ad_hours WHERE game = ? AND hour >= ? ORDER BY hour'),
+    firstAdHour: db.prepare('SELECT min(hour) AS hour FROM ad_hours WHERE game = ? AND (impressions > 0 OR spend > 0)'),
     putHomeHour: db.prepare(`INSERT INTO home_hours (game, asset, hour, impressions, plays) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (game, asset, hour) DO UPDATE SET impressions = excluded.impressions, plays = excluded.plays`),
     homeHours: db.prepare('SELECT asset, hour, impressions, plays FROM home_hours WHERE game = ? AND hour >= ? ORDER BY hour'),
@@ -443,6 +444,10 @@ export function openDatabase(file) {
     },
     adHours(game, fromHour) {
       return statements.adHours.all(game, fromHour);
+    },
+    // The first hour any of the game's ads was shown (null: none kept)
+    firstAdHour(game) {
+      return statements.firstAdHour.get(game)?.hour ?? null;
     },
     // rows: [{ asset, hour, impressions, plays }]
     putHomeHours(game, rows) {

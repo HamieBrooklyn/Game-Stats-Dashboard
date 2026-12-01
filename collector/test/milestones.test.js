@@ -96,7 +96,7 @@ test('milestones: the views carry the counter and the milestones', (t) => {
   const overview = JSON.parse(views.get('/v1/overview?range=7d').json);
   assert.equal(overview.engaged[0].Count, 12);
   const game = JSON.parse(views.get('/v1/games/g1/overview?range=7d').json);
-  assert.equal(game.widgets[0].Type, 'Engaged');
+  assert.deepEqual(game.widgets.slice(0, 2).map((widget) => widget.Type), ['Launch', 'Engaged'], 'the timeline, then the counter');
   assert.equal(game.widgets.at(-1).Type, 'Milestones');
   const list = JSON.parse(views.get('/v1/milestones').json);
   assert.ok(list.items.some((item) => item.Kind === 'sales' && item.Value === 1 && item.Quiet), 'already sold at the first check');

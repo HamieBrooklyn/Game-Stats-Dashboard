@@ -166,3 +166,30 @@ test('views: picked ranges are built on asking, only for the games someone sees;
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a game\'s launch: created, released (first ads or first busy day, or set), ads started, days live', async () => {
+  const { launchOf } = await import('../src/views.js');
+  const at = HOUR * 3600, today = S.dayOf(at);
+  const data = {};
+  for (let day = today - 20; day <= today; day++) data[S.dayKey(day, 0)] = { c: { new_users: day >= today - 12 ? 40 : 2 }, m: {} };
+  const promo = {};
+  const db = {
+    peer: () => ({ created: (today - 30) * 86400 + 5000 }),
+    dayKeys: () => Object.keys(data),
+    promo: (game, key) => promo[`${game}/${key}`] || null,
+    firstAdHour: () => null,
+  };
+  const game = { id: 'g', universeId: 7, shards: 1 };
+  let launch = launchOf(game, reader(data), db, at);
+  assert.deepEqual([launch.Created, launch.Released, launch.ReleasedBy, launch.Ads, launch.Live], [today - 30, today - 12, 'players', null, 12]);
+  promo['$ads/campaigns'] = { value: [{ universe: '7', start: (today - 15) * 86400 + 3600 }, { universe: '8', start: (today - 25) * 86400 }, { universe: '7', start: at + 86400 }] };
+  launch = launchOf(game, reader(data), db, at);
+  assert.deepEqual([launch.Released, launch.ReleasedBy, launch.Ads, launch.Live], [today - 15, 'ads', today - 15, 15], 'the first ad of this game, not a later one or another game\'s');
+  db.firstAdHour = () => (today - 17) * 24 + 5;
+  assert.equal(launchOf(game, reader(data), db, at).Ads, today - 17, 'an ad hour kept from before the campaigns listed');
+  assert.equal(launchOf({ ...game, released: '2026-11-01' }, reader(data), db, at).Released, S.dayOf(Date.UTC(2026, 10, 1) / 1000), 'set in games.json wins');
+  // Busy from the collector's first day and no ads: released before the stats began, not known
+  for (let day = today - 20; day <= today; day++) data[S.dayKey(day, 0)].c.new_users = 40;
+  const none = launchOf(game, reader(data), { ...db, promo: () => null, firstAdHour: () => null }, at);
+  assert.deepEqual([none.Released, none.Live, none.FirstData], [null, null, today - 20]);
+});

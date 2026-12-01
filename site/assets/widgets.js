@@ -37,7 +37,35 @@ function withDrops(steps) {
   return list;
 }
 
+// A UTC day number as a date, and how long ago it was
+const dayDate = (day) => new Date(day * 86400 * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const daysAgo = (days) => (days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);
+const RELEASED_BY = { ads: 'its first ads', players: 'the first day with 10+ new players', set: 'set in games.json' };
+
+// When the game was made, released and first advertised, and how many days it's been live (collector: launchOf)
+function launchWidget(widget) {
+  // why: how it's known (shown after "N days ago"); missing: what to say while it isn't
+  const step = (label, day, missing, why = '') => h('li', { class: `launch-step ${day === null ? 'unknown' : ''}` },
+    h('span', { class: 'launch-dot' }),
+    h('div', { class: 'fact-label' }, label),
+    h('div', { class: 'launch-date' }, day === null ? '—' : dayDate(day)),
+    h('div', { class: 'note' }, day === null ? missing : `${daysAgo(widget.Today - day)}${why ? ` · ${why}` : ''}`));
+  const live = widget.Live;
+  return h('section', { class: 'card launch' },
+    h('div', { class: 'launch-live' },
+      h('div', { class: 'fact-label' }, 'Live for'),
+      h('div', { class: 'launch-days' }, live === null ? '—' : live === 0 ? 'Day 1' : `${live} ${live === 1 ? 'day' : 'days'}`),
+      h('div', { class: 'note' }, live === null
+        ? `Not released yet, or before ${widget.FirstData !== null ? dayDate(widget.FirstData) : 'the first stats'}`
+        : live === 0 ? 'released today' : `since ${dayDate(widget.Released)}`)),
+    h('ol', { class: 'launch-steps' },
+      step('Created on Roblox', widget.Created, 'not known yet'),
+      step('Released', widget.Released, 'no ads or busy day yet', RELEASED_BY[widget.ReleasedBy] ? `by ${RELEASED_BY[widget.ReleasedBy]}` : ''),
+      step('Ads started', widget.Ads, 'no ads yet')));
+}
+
 const Draw = {
+  Launch: launchWidget,
   Section: (widget) => h('h2', { class: 'section-title' }, widget.Title),
   Text: (widget) => (widget.Text ? h('p', { class: `note ${widget.Tone === 'error' ? 'error' : ''}` }, widget.Text) : null),
 
