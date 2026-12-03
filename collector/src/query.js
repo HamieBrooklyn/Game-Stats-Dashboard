@@ -464,8 +464,9 @@ export function moneyTab(game, read, rangeId, at = S.now(), range = loadRange(ga
 }
 
 // The Live tab (Tabs.Live): the servers from MemoryStore with who's in each (personFor: players.js personOf,
-// their avatar and whether they're back), and the 24-hour peak line
-export function liveTab(game, read, servers, at = S.now(), personFor = (name) => ({ Name: name, Kind: 'unknown' })) {
+// their avatar and whether they're back), and the 24-hour peak line. Each public server has the place to join it in
+// (its heartbeat's Place, else the game's start place `place`).
+export function liveTab(game, read, servers, at = S.now(), personFor = (name) => ({ Name: name, Kind: 'unknown' }), place = null) {
   if (!servers) return { widgets: [note("No recent read of the live servers (MemoryStore). The status above says why.", 'error')], online: null, servers: null, returning: null };
   const list = [...servers].sort((a, b) => b.Players - a.Players);
   let online = 0, newest = 0, privateCount = 0, returning = 0, fresh = 0, known = 0;
@@ -490,6 +491,8 @@ export function liveTab(game, read, servers, at = S.now(), personFor = (name) =>
       Id: String(server.Id), Short: String(server.Id).slice(0, 8), Players: server.Players, Version: server.Version,
       Outdated: server.Version < newest, Uptime: server.Uptime, Fps: server.Fps, Private: Boolean(server.Private),
       Returning: back, New: first, Sources: here, People: people,
+      // Roblox joins a server by its place and job id; private servers and Studio can't be joined that way
+      Place: !server.Private && !String(server.Id).startsWith('studio-') ? (Number.isSafeInteger(server.Place) && server.Place > 0 ? server.Place : place) : null,
     };
   });
   const outdated = list.filter((server) => server.Version < newest).length;

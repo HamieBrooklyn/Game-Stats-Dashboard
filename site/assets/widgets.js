@@ -236,7 +236,7 @@ const Draw = {
 Object.assign(Draw, moneyWidgets, promoWidgets, audienceWidgets, { Benchmarks: benchmarksWidget, Engaged: engagedWidget, Milestones: milestonesWidget, Servers: serversWidget, Taste: tasteWidget });
 
 // ctx: what some widgets need from the page (Benchmarks: { owner, saveBenchmarks }, Engaged: { owner, saveEngaged },
-// Servers: { loadPlayer, observe })
+// Servers: { loadPlayer })
 export function renderWidgets(widgets, container, ctx = {}) {
   const nodes = [];
   for (const widget of widgets || []) {

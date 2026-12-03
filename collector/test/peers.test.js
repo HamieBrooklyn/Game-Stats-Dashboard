@@ -58,7 +58,7 @@ test("finds games of our genre and measures their average session from Roblox's 
   };
   const peers = createPeers({ games, db, log: () => {}, fetchJson, gapMs: 0, wait: async () => {} });
   await peers._internal.discover();
-  assert.deepEqual(db.peer(1), { name: 'Cars', l1: 'Simulation', l2: 'Tycoon', own: true, created: null }, 'no created date in the fake answer');
+  assert.deepEqual(db.peer(1), { name: 'Cars', l1: 'Simulation', l2: 'Tycoon', own: true, created: null, place: null }, 'no created date or start place in the fake answer');
   assert.deepEqual(db.activePeers().sort(), [2, 3], 'same genre with players on; not the obby, not the empty one, not ours');
   assert.ok(urls.some((url) => url.includes('searchQuery=tycoon')), 'searched the genre');
 

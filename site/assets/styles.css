@@ -159,6 +159,8 @@ button, input, select { font: inherit; color: inherit; }
   background-position: calc(100% - 14px) 14px, calc(100% - 10px) 14px; background-size: 4px 4px; background-repeat: no-repeat; }
 .button { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; cursor: pointer; }
 .button:hover, .select:hover { background-color: var(--accent); }
+.button[aria-disabled="true"] { opacity: .5; cursor: default; }
+.button[aria-disabled="true"]:hover { background-color: var(--card); }
 .button.primary { background: var(--primary); border-color: transparent; color: var(--primary-foreground); }
 .icon-button { width: 32px; padding: 0; justify-content: center; }
 .icon-button svg { width: 16px; height: 16px; }
@@ -765,60 +767,7 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .taste-lean .kind-dot { margin-right: 6px; }
 .chip:disabled { opacity: .5; cursor: default; }
 
-/* The observer (observe.js): a server live, full screen. The map on the left, who's there and what happens on the right. */
-.observer { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--background); color: var(--foreground); }
-.observer[open] { display: grid; grid-template-rows: auto auto 1fr; }
-.observer::backdrop { background: rgb(0 0 0 / 40%); }
-.ob-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--card); }
-.ob-head .spacer { flex: 1; }
-.ob-head .select { max-width: 240px; }
-.ob-head .button.small { height: 30px; text-decoration: none; color: inherit; }
-.ob-head .pd-close { height: 30px; }
-.ob-title { display: grid; line-height: 1.25; font-size: 13px; }
-.ob-title .muted { font-size: 11px; }
-.ob-live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); }
-.ob-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--border); }
-.ob-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: 0; }
-.ob-stage { position: relative; min-height: 0; overflow: hidden; }
-.ob-map { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
-.ob-legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--card) 88%, transparent); border: 1px solid var(--border); font-size: 11px; max-width: calc(100% - 24px); pointer-events: none; }
-.ob-cross { color: var(--error); font-weight: 600; }
-.ob-panel { border-left: 1px solid var(--border); background: var(--sidebar); overflow-y: auto; padding: 12px; display: grid; gap: 12px; align-content: start; }
-.ob-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 10px 12px; display: grid; gap: 8px; min-width: 0; }
-.ob-sub { margin: 0; font-size: 12px; font-weight: 600; }
-.ob-card .note { margin: 0; }
-.ob-who { display: flex; align-items: center; gap: 10px; }
-.ob-who .pl-img { margin: 3px; }
-.ob-who-text { display: grid; min-width: 0; flex: 1; font-size: 12px; line-height: 1.35; }
-.ob-who-text strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-status { color: var(--primary); font-weight: 600; }
-.ob-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--accent); }
-.ob-facts .fact-value { font-size: 13px; overflow-wrap: anywhere; }
-.ob-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.ob-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ob-row:hover { background: var(--accent); }
-.ob-row[aria-pressed="true"] { background: var(--accent); border-color: var(--input); }
-.ob-row .pl-img { margin: 2px; box-shadow: 0 0 0 1.5px var(--card), 0 0 0 3px var(--kind); }
-.ob-row-text { display: grid; min-width: 0; flex: 1; font-size: 12px; line-height: 1.3; }
-.ob-row-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ob-row-name { font-weight: 600; }
-.ob-row-meta { font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
-.ob-events { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
-.ob-event { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; padding-left: 8px; border-left: 2px solid var(--border); }
-.ob-event-time { font-size: 11px; font-variant-numeric: tabular-nums; }
-.ob-event-text { overflow-wrap: anywhere; }
-.ob-event.good { border-left-color: var(--success); }
-.ob-event.bad { border-left-color: var(--error); }
-.ob-event.warn { border-left-color: var(--warning); }
-.ob-event.step { border-left-color: var(--primary); }
-.srv-watch { margin-left: auto; }
-@media (max-width: 820px) {
-  .ob-body { grid-template-columns: 1fr; grid-template-rows: max(300px, 58dvh) auto; overflow-y: auto; }
-  .ob-panel { border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
-  .ob-head { padding: 8px 12px; }
-  .ob-head .select { max-width: 100%; flex: 1; }
-  .ob-legend .muted { display: none; }
-}
+.srv-join { margin-left: auto; }
 
 /* Audience (audience.js): the rings, from the ideal player out to everyone Home and the ads reached */
 :root {

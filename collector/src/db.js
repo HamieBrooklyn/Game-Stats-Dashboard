@@ -114,9 +114,12 @@ export function openDatabase(file) {
   if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'granted')) {
     db.exec("ALTER TABLE members ADD COLUMN granted TEXT NOT NULL DEFAULT '[]'");
   }
-  // Older files: peers without when Roblox says the game was created
+  // Older files: peers without when Roblox says the game was created, or its start place
   if (!db.prepare('PRAGMA table_info(peers)').all().some((column) => column.name === 'created')) {
     db.exec('ALTER TABLE peers ADD COLUMN created INTEGER');
+  }
+  if (!db.prepare('PRAGMA table_info(peers)').all().some((column) => column.name === 'place')) {
+    db.exec('ALTER TABLE peers ADD COLUMN place INTEGER');
   }
 
   const statements = {
@@ -189,10 +192,10 @@ export function openDatabase(file) {
     benchmarks: db.prepare('SELECT value, updated_at FROM benchmarks WHERE game = ?'),
     putBenchmarks: db.prepare(`INSERT INTO benchmarks (game, value, updated_at) VALUES (?, ?, ?)
       ON CONFLICT (game) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`),
-    putPeer: db.prepare(`INSERT INTO peers (universe, name, genre1, genre2, own, active, playing, found_at, created) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
+    putPeer: db.prepare(`INSERT INTO peers (universe, name, genre1, genre2, own, active, playing, found_at, created, place) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
       ON CONFLICT (universe) DO UPDATE SET name = excluded.name, genre1 = excluded.genre1, genre2 = excluded.genre2,
-        own = max(own, excluded.own), active = 1, playing = excluded.playing, found_at = excluded.found_at, created = coalesce(excluded.created, created)`),
-    peer: db.prepare('SELECT name, genre1, genre2, own, last_t, last_playing, last_visits, created FROM peers WHERE universe = ?'),
+        own = max(own, excluded.own), active = 1, playing = excluded.playing, found_at = excluded.found_at, created = coalesce(excluded.created, created), place = coalesce(excluded.place, place)`),
+    peer: db.prepare('SELECT name, genre1, genre2, own, last_t, last_playing, last_visits, created, place FROM peers WHERE universe = ?'),
     activePeers: db.prepare('SELECT universe FROM peers WHERE own = 0 AND active = 1'),
     trimPeers: db.prepare(`UPDATE peers SET active = 0 WHERE own = 0 AND genre1 = ? AND genre2 = ? AND universe NOT IN
       (SELECT universe FROM peers WHERE own = 0 AND genre1 = ? AND genre2 = ? AND active = 1 ORDER BY playing DESC LIMIT ?)`),
@@ -340,13 +343,13 @@ export function openDatabase(file) {
       statements.putBenchmarks.run(game, JSON.stringify(value), at);
     },
     // Genre peers (peers.js)
-    putPeer({ universe, name, l1, l2, own, playing, created }, at) {
-      statements.putPeer.run(universe, name || null, l1 || null, l2 || null, own ? 1 : 0, playing || 0, at, Number.isFinite(created) ? created : null);
+    putPeer({ universe, name, l1, l2, own, playing, created, place }, at) {
+      statements.putPeer.run(universe, name || null, l1 || null, l2 || null, own ? 1 : 0, playing || 0, at, Number.isFinite(created) ? created : null, Number.isSafeInteger(place) ? place : null);
     },
-    // { name, l1, l2, own, created (when Roblox says the game was made, or null) } or null
+    // { name, l1, l2, own, created (when Roblox says the game was made, or null), place (its start place, or null) } or null
     peer(universe) {
       const row = statements.peer.get(universe);
-      return row ? { name: row.name, l1: row.genre1, l2: row.genre2, own: row.own === 1, created: row.created ?? null } : null;
+      return row ? { name: row.name, l1: row.genre1, l2: row.genre2, own: row.own === 1, created: row.created ?? null, place: row.place ?? null } : null;
     },
     activePeers() {
       return statements.activePeers.all().map((row) => row.universe);

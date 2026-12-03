@@ -7,7 +7,6 @@ import { renderWidgets, card } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
-import { openObserver } from './observe.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
 const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', audience: 'Audience', live: 'Live', feedback: 'Feedback', people: 'People' };
@@ -372,17 +371,6 @@ async function gamePage(tab, withRange, quiet, token) {
     owner: me?.role === 'owner',
     // A player's details on the Live page (only kept while they're online)
     loadPlayer: async (gameId, userId) => (await api(`/v1/games/${encodeURIComponent(gameId)}/players/${encodeURIComponent(userId)}`)).data,
-    // Watching a server live (observe.js), for games with the observe relay: a fresh relay token for each connection
-    observe: data.game.observe ? (options) => openObserver({
-      ...options,
-      gameName: data.game.name,
-      getWatchUrl: async () => {
-        const response = await fetch(`${API}/v1/observe/${encodeURIComponent(data.game.id)}`, { headers: authHeaders(), cache: 'no-store' });
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.error || `The collector answered ${response.status}.`);
-        return body.url;
-      },
-    }) : null,
     // Roblox's benchmarks, copied in by the owner: saved, then the page again with them
     saveBenchmarks: async (benchmarks) => {
       await apiPost('/v1/admin/benchmarks', benchmarks);

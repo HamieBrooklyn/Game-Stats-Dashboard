@@ -2,8 +2,8 @@
 // whether they're back (returning) or new, with how they first found the game (Roblox's acquisition source: Home,
 // ads, friends, search...) under their name and as a filter. Click a player to focus them (a short summary under their server),
 // click again or "More" for everything their save says (a dialog). Click a server's name to see only it.
-// The focus survives the page's 15-second refreshes. In a game with the observe relay, "Watch live" on a server or a
-// player opens the observer (observe.js) on that server. Below it, "Your players also like" (tasteWidget): the games
+// The focus survives the page's 15-second refreshes. "Join server" (on a server, or a focused player) opens Roblox
+// in that very server. Below it, "Your players also like" (tasteWidget): the games
 // and genres they favorited on Roblox, for everyone, returning or new players, online now or over 7 days.
 
 import { format, h, timeAgo } from './format.js';
@@ -186,9 +186,13 @@ export function serversWidget(widget, ctx = {}) {
   const servers = widget.Servers || [];
   if (focus.server && !servers.some((server) => server.Id === focus.server)) focus.server = null;
   const root = h('section', { class: 'card servers-card' });
-  // Everyone's avatar and kind by user id, for the observer
-  const people = new Map(servers.flatMap((server) => server.People.filter((person) => person.UserId).map((person) => [String(person.UserId), person])));
-  const watch = ctx.observe ? (server, player = null) => ctx.observe({ server, player, people }) : null;
+  // Roblox's link into one server: its place and job id (opens the Roblox app, or asks to install it)
+  const joinUrl = (server) => (server.Place ? `https://www.roblox.com/games/start?placeId=${encodeURIComponent(server.Place)}&gameInstanceId=${encodeURIComponent(server.Id)}` : null);
+  const joinButton = (server, label = 'Join server') => {
+    const url = joinUrl(server);
+    if (url) return h('a', { class: 'button small srv-join', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open Roblox in this server' }, label);
+    return server.Private ? h('span', { class: 'button small srv-join', 'aria-disabled': 'true', title: "Private servers can't be joined from a link" }, label) : null;
+  };
 
   const draw = () => {
     const shown = focus.server ? servers.filter((server) => server.Id === focus.server) : servers;
@@ -228,7 +232,7 @@ export function serversWidget(widget, ctx = {}) {
         h('div', { class: 'srv-meta' },
           h('span', {}, `v${server.Version}`), h('span', {}, `up ${format(server.Uptime, 'dur')}`), h('span', {}, `${format(server.Fps, 'int')} FPS`),
           share !== null ? h('span', { class: 'srv-back' }, h('span', { class: 'srv-back-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${share * 100}%` })), `${server.Returning} back · ${server.New} new`) : null,
-          watch ? h('button', { class: 'button small srv-watch', type: 'button', title: 'See this server live: everyone on the map, what they do, where they leave', onclick: () => watch(server.Id) }, 'Watch live') : null),
+          joinButton(server)),
         people.length
           ? h('div', { class: 'srv-people' }, people.map((person) => {
             const key = keyOf(person);
@@ -258,7 +262,7 @@ export function serversWidget(widget, ctx = {}) {
               focused.Platform ? h('span', {}, focused.Platform) : null,
               focused.Country ? h('span', {}, `${flag(focused.Country)} ${focused.Country}`) : null) : null),
           h('div', { class: 'pl-focus-actions' },
-            watch && focused.UserId ? h('button', { class: 'button small', type: 'button', title: 'Follow them live on the map', onclick: () => watch(server.Id, focused.UserId) }, 'Watch') : null,
+            server.Place ? joinButton(server) : null,
             h('button', { class: 'button small primary', type: 'button', onclick: () => openPlayer(game, focused, ctx) }, 'More'),
             h('button', { class: 'button small', type: 'button', 'aria-label': 'Unfocus', onclick: () => { focus.player = null; draw(); } }, '✕'))) : null);
     });

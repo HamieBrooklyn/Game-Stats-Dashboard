@@ -197,7 +197,6 @@ export function main() {
     saveEngaged,
     allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
     siteDir: path.resolve(ROOT, '..', 'site'),
-    observe: { relay: process.env.OBSERVE_RELAY_URL, viewKey: process.env.OBSERVE_VIEW_KEY },
     getView,
     health,
     log,

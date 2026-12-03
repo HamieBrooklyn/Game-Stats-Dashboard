@@ -73,7 +73,7 @@ export function createPeers({ games, db, log, onChange, fetchJson = defaultFetch
     const at = S.now();
     for (const game of await details(own())) {
       const created = Math.floor(Date.parse(game.created) / 1000); // when the game was made on Roblox (the calendar shows it)
-      db.putPeer({ universe: game.id, name: game.name, ...genreOf(game), own: true, playing: game.playing, created }, at);
+      db.putPeer({ universe: game.id, name: game.name, ...genreOf(game), own: true, playing: game.playing, created, place: game.rootPlaceId }, at);
     }
   }
 
@@ -164,8 +164,9 @@ export function createPeers({ games, db, log, onChange, fetchJson = defaultFetch
       let createdChecked = false;
       const tick = async () => {
         if (S.now() - lastDiscovery >= DISCOVER_EVERY || !db.activePeers().length) await run(discover, 'discover');
-        // Our games' Roblox creation days (the date picker shows them): once after a start, when any is missing
-        else if (!createdChecked && own().some((universe) => !db.peer(universe)?.created)) await run(refreshOwn, 'own games');
+        // Our games' Roblox creation days (the date picker shows them) and start places (Join server): once after a
+        // start, when any is missing
+        else if (!createdChecked && own().some((universe) => !db.peer(universe)?.created || !db.peer(universe)?.place)) await run(refreshOwn, 'own games');
         createdChecked = true;
         await run(sample, 'sample');
       };

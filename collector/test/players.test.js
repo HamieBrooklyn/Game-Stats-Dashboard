@@ -92,6 +92,21 @@ test('where each player first came from: the heartbeat first, else their save; c
   const widget = live.widgets.find((entry) => entry.Type === 'Servers');
   assert.deepEqual(widget.Sources, { Ads: 2, Friends: 1, PendingAttribution: 1, Search: 1 });
   assert.deepEqual(widget.Servers.find((row) => row.Id === 'srv-2').Sources, { Ads: 1 });
+
+});
+
+test('join server: the place the server runs in, else the game\'s start place; none for private or Studio servers', () => {
+  const at = 200000;
+  const base = { Players: 0, Names: [], Version: 1, Uptime: 60, Fps: 60, At: at };
+  const servers = [
+    { ...base, Id: 'job-a', Private: false, Place: 555 },
+    { ...base, Id: 'job-b', Private: false },
+    { ...base, Id: 'job-c', Private: true, Place: 555 },
+    { ...base, Id: 'studio-1234', Private: false },
+  ];
+  const places = (place) => Object.fromEntries(liveTab({ id: 'g' }, () => null, servers, at, undefined, place).widgets.find((entry) => entry.Type === 'Servers').Servers.map((row) => [row.Id, row.Place]));
+  assert.deepEqual(places(111), { 'job-a': 555, 'job-b': 111, 'job-c': null, 'studio-1234': null });
+  assert.equal(places(null)['job-b'], null, 'no start place known yet');
 });
 
 test('a tick: names from the journey log and Roblox, avatars, saves; then the Live views', async () => {

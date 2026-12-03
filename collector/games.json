@@ -86,7 +86,6 @@
       "store": "PlayerData_v1",
       "key": "Player_{id}"
     },
-    "slot": 8,
-    "observe": true
+    "slot": 8
   }
 ]

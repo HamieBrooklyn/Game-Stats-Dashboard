@@ -111,7 +111,7 @@ function gameContext(game, games, db, sources, feed, at) {
   // Live servers only while fresh: an old count is never shown as "playing now"
   const liveEntry = db.entry(game.id, '$live');
   const servers = liveEntry && liveEntry.fetchedAt >= at - LIVE_STALE / 2 ? liveEntry.value : null;
-  const base = { game: { id: game.id, name: game.name, slot: game.slot, ...(game.observe ? { observe: true } : {}) }, status, at, utc: true };
+  const base = { game: { id: game.id, name: game.name, slot: game.slot }, status, at, utc: true };
   const ctx = { game, read, status, base, servers };
   if (!game.universeId) return ctx;
   // Item history and suggestions use the 60 days of day buckets (the 30d range and the one before it), whatever
@@ -128,7 +128,9 @@ function gameContext(game, games, db, sources, feed, at) {
   ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
   // When it was made, released and first advertised, and how many days it's been live (the Overview's first card)
   ctx.launch = launchOf(game, read, db, at);
-  ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined);
+  // Join server: each server's own place (its heartbeat) or the game's start place (Roblox's games API, games.json "placeId")
+  const place = Number(game.placeId) || (db.peer ? db.peer(Number(game.universeId))?.place : null) || null;
+  ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined, place);
   // What its players favorited on Roblox, after the servers (players.js)
   if (db.favorites) {
     const after = ctx.live.widgets.findIndex((widget) => widget.Type === 'Servers');
