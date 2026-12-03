@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from '../src/db.js';
-import { createPlayers, findBlock, summarizeSave, personOf } from '../src/players.js';
+import { createPlayers, findBlock, summarizeSave, personOf, sourceName } from '../src/players.js';
+import { liveTab } from '../src/query.js';
 import { buildViews } from '../src/views.js';
 import * as S from '../src/stats.js';
 
@@ -64,6 +65,33 @@ test('new or returning: a save from before this visit counts this visit too', ()
   assert.equal(personOf('Nobody', server, db, game, at).Kind, 'unknown', 'no user id yet');
   db.putUserName(6, 'Zeta', null, at);
   assert.equal(personOf('Zeta', server, db, game, at).Kind, 'unknown', 'save not read yet');
+});
+
+test('where each player first came from: the heartbeat first, else their save; counted per server and in all', () => {
+  const db = tempDb();
+  const game = { id: 'g' };
+  const at = 200000;
+  db.putUserName(1, 'Alpha', null, at);
+  db.putUserName(2, 'Beta', null, at);
+  db.putUserName(3, 'Gamma', null, at);
+  db.putPlayerSave('g', 1, summarizeSave({ Stats: block({ Source: 'HomeRecommendation' }) }), at);
+  db.putPlayerSave('g', 2, summarizeSave({ Stats: block({ Source: 'Friends' }) }), at);
+  db.putPlayerSave('g', 3, summarizeSave({ Stats: block() }), at); // a save from before the game sent sources
+  const server = { Id: 'srv-1', Players: 4, Names: ['Alpha', 'Beta', 'Gamma', 'Nobody'], Version: 5, Uptime: 600, Fps: 60, Private: false, At: at,
+    Sources: { Alpha: 'Ads', Gamma: 'PendingAttribution', Nobody: 'Search' } };
+  assert.equal(personOf('Alpha', server, db, game, at).Source, 'Ads', 'the heartbeat is the newest word');
+  assert.equal(personOf('Beta', server, db, game, at).Source, 'Friends', 'from the save');
+  assert.equal(personOf('Gamma', server, db, game, at).Source, 'PendingAttribution');
+  assert.equal(personOf('Nobody', server, db, game, at).Source, 'Search', 'before they are looked up');
+  assert.equal(personOf('Beta', { ...server, Sources: undefined }, db, game, at).Source, 'Friends', 'a server from before sources');
+  assert.equal(personOf('Gamma', { ...server, Sources: {} }, db, game, at).Source, null);
+  assert.deepEqual([sourceName('Unknown'), sourceName(''), sourceName(5), sourceName('<b>'), sourceName('Ads')], [null, null, null, null, 'Ads']);
+
+  const other = { ...server, Id: 'srv-2', Players: 1, Names: ['Beta'], Sources: { Beta: 'Ads' } };
+  const live = liveTab(game, () => null, [server, other], at, (name, entry) => personOf(name, entry, db, game, at));
+  const widget = live.widgets.find((entry) => entry.Type === 'Servers');
+  assert.deepEqual(widget.Sources, { Ads: 2, Friends: 1, PendingAttribution: 1, Search: 1 });
+  assert.deepEqual(widget.Servers.find((row) => row.Id === 'srv-2').Sources, { Ads: 1 });
 });
 
 test('a tick: names from the journey log and Roblox, avatars, saves; then the Live views', async () => {

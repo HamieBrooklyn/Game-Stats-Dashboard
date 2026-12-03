@@ -1,5 +1,6 @@
 // The Live page's servers (the Servers widget): each server as a card with its players' Roblox avatars, ringed by
-// whether they're back (returning) or new. Click a player to focus them (a short summary under their server),
+// whether they're back (returning) or new, with how they first found the game (Roblox's acquisition source: Home,
+// ads, friends, search...) under their name and as a filter. Click a player to focus them (a short summary under their server),
 // click again or "More" for everything their save says (a dialog). Click a server's name to see only it.
 // The focus survives the page's 15-second refreshes. In a game with the observe relay, "Watch live" on a server or a
 // player opens the observer (observe.js) on that server. Below it, "Your players also like" (tasteWidget): the games
@@ -9,8 +10,25 @@ import { format, h, timeAgo } from './format.js';
 
 const focus = { game: null, server: null, player: null }; // player: user id (or name, when it has none)
 let filter = 'all'; // 'all' | 'returning' | 'new'
+let sourceFilter = 'all'; // 'all' or a source name (Ads, HomeRecommendation...)
 
 const KIND_TEXT = { returning: 'Returning', new: 'New', unknown: 'Not read yet' };
+
+// Roblox's UserAcquisitionSource names: [short, how it reads after "first came from"]
+const SOURCES = {
+  HomeRecommendation: ['Home', 'Home recommendations'],
+  Ads: ['Ads', 'an ad (sponsored, search or portal)'],
+  Friends: ['Friends', 'a friend'],
+  Search: ['Search', 'search'],
+  ContinueToPlay: ['Continue', 'Continue on Home'],
+  Curation: ['Picks', "Roblox's picks (Today's Picks, event sorts)"],
+  HomeOther: ['Charts…', 'elsewhere in the app (Charts, Favorites…)'],
+  Teleport: ['Teleport', 'a teleport from another game'],
+  Other: ['Links', 'a share link, chat or a notification'],
+  PendingAttribution: ['Pending', "not known yet (Roblox hasn't worked it out)"],
+};
+const sourceShort = (source) => SOURCES[source]?.[0] || source;
+const sourceLong = (source) => (source ? `First came from ${SOURCES[source]?.[1] || source}` : null);
 
 function ordinal(n) {
   const tens = n % 100, ones = n % 10;
@@ -90,7 +108,8 @@ function detailBody(data) {
       fact('Purchases', format(stats.Purchases, 'int')),
       fact('First purchase', stats.FirstPurchaseAt ? dateText(stats.FirstPurchaseAt) : 'Never'),
       fact('Platform', stats.Platform || '—'),
-      fact('Country', stats.Country ? `${flag(stats.Country)} ${stats.Country}` : '—')));
+      fact('Country', stats.Country ? `${flag(stats.Country)} ${stats.Country}` : '—'),
+      fact('First came from', person.Source ? (SOURCES[person.Source]?.[1] || person.Source).replace(/^./, (c) => c.toUpperCase()) : '—')));
   } else {
     nodes.push(h('p', { class: 'note' }, data.found === false ? 'No save yet: this is their first visit and the game hasn\'t saved them yet.' : data.readAt ? "Their save has no Spotlight Admin stats." : "Their save hasn't been read yet. Try again in a minute."));
   }
@@ -174,6 +193,16 @@ export function serversWidget(widget, ctx = {}) {
   const draw = () => {
     const shown = focus.server ? servers.filter((server) => server.Id === focus.server) : servers;
     const chip = (id, label, count) => h('button', { class: 'chip', type: 'button', 'aria-pressed': String(filter === id), onclick: () => { filter = id; draw(); } }, label, h('span', { class: 'muted' }, format(count, 'int')));
+    // How they first found the game, most common first; nothing while the game doesn't send it
+    const sources = Object.entries(widget.Sources || {}).sort((a, b) => b[1] - a[1]);
+    if (sourceFilter !== 'all' && !sources.some(([source]) => source === sourceFilter)) sourceFilter = 'all';
+    const sourceChip = (id, label, count, title) => h('button', { class: 'chip', type: 'button', title, 'aria-pressed': String(sourceFilter === id), onclick: () => { sourceFilter = id; draw(); } }, label, h('span', { class: 'muted' }, format(count, 'int')));
+    const sourceRow = sources.length
+      ? h('div', { class: 'filters src-filters', role: 'group', 'aria-label': 'Where they first came from' },
+        h('span', { class: 'src-filters-label muted' }, 'First came from'),
+        sourceChip('all', 'Anywhere', widget.Online, 'Everyone online'),
+        sources.map(([source, count]) => sourceChip(source, sourceShort(source), count, sourceLong(source))))
+      : null;
     const head = h('div', { class: 'servers-head' },
       h('h3', { class: 'card-title' }, focus.server ? `Server ${focus.server.slice(0, 8)}` : 'Servers',
         h('span', { class: 'meta' }, widget.Known ? `${format(widget.Returning, 'int')} of ${format(widget.Known, 'int')} players are back` : 'Reading who they are…')),
@@ -183,6 +212,7 @@ export function serversWidget(widget, ctx = {}) {
         chip('new', 'New', widget.New),
         focus.server ? h('button', { class: 'button small', type: 'button', onclick: () => { focus.server = null; draw(); } }, '← All servers') : null));
     if (!servers.length) return root.replaceChildren(head, h('p', { class: 'note' }, 'No servers running right now.'));
+    if (sourceRow) head.append(sourceRow);
     const cards = shown.map((server) => {
       const people = [...server.People].sort((a, b) => (b.Kind === 'returning') - (a.Kind === 'returning') || (b.Session || 0) - (a.Session || 0));
       const focused = people.find((person) => keyOf(person) === focus.player);
@@ -202,16 +232,17 @@ export function serversWidget(widget, ctx = {}) {
         people.length
           ? h('div', { class: 'srv-people' }, people.map((person) => {
             const key = keyOf(person);
-            const match = filter === 'all' || person.Kind === filter;
+            const match = (filter === 'all' || person.Kind === filter) && (sourceFilter === 'all' || person.Source === sourceFilter);
             return h('button', {
               class: `pl${match ? '' : ' dim'}`, type: 'button', 'aria-pressed': String(key === focus.player),
-              title: `${person.DisplayName || person.Name} (@${person.Name}) · ${KIND_TEXT[person.Kind]}`,
+              title: [`${person.DisplayName || person.Name} (@${person.Name})`, KIND_TEXT[person.Kind], sourceLong(person.Source)].filter(Boolean).join(' · '),
               onclick: () => {
                 if (focus.player === key) return openPlayer(game, person, ctx); // a second click: everything about them
                 focus.player = key;
                 draw();
               },
-            }, h('span', { class: 'pl-pic' }, avatar(person, 52), badge(person)), h('span', { class: 'pl-name' }, person.DisplayName || person.Name));
+            }, h('span', { class: 'pl-pic' }, avatar(person, 52), badge(person)), h('span', { class: 'pl-name' }, person.DisplayName || person.Name),
+              person.Source ? h('span', { class: `pl-src src-${person.Source}` }, sourceShort(person.Source)) : null);
           }))
           : h('p', { class: 'note' }, server.Players ? 'The server didn\'t list its players.' : 'Empty.'),
         focused ? h('div', { class: 'pl-focus' },
@@ -219,6 +250,7 @@ export function serversWidget(widget, ctx = {}) {
           h('div', { class: 'pl-focus-text' },
             h('div', {}, h('strong', {}, focused.DisplayName || focused.Name), h('span', { class: 'muted' }, ` @${focused.Name}`)),
             h('div', { class: 'muted' }, h('span', { class: `kind-dot ${focused.Kind}` }), `${KIND_TEXT[focused.Kind]} · ${kindLine(focused)}`),
+            focused.Source ? h('div', { class: 'muted' }, sourceLong(focused.Source)) : null,
             focused.Kind !== 'unknown' && focused.Playtime !== undefined ? h('div', { class: 'pl-focus-facts' },
               h('span', {}, `${format(focused.Playtime, 'dur')} played`),
               h('span', {}, focused.Spent ? `${format(focused.Spent, 'robux')} spent` : 'Never bought'),
@@ -235,7 +267,8 @@ export function serversWidget(widget, ctx = {}) {
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot returning' }), 'Returning (×visits; + played before stats)'),
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot new' }), 'New'),
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot unknown' }), 'Not read yet'),
-        h('span', { class: 'note' }, 'Click a player to focus them, again for everything about them.')),
+        h('span', { class: 'note' }, 'Click a player to focus them, again for everything about them.'),
+        sources.length ? h('span', { class: 'note' }, "Under each name: how they first found the game, as Roblox counts it (their first visit's way in, not today's).") : null),
       h('div', { class: `srv-grid${focus.server ? ' one' : ''}` }, cards));
   };
   draw();

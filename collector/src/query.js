@@ -469,6 +469,7 @@ export function liveTab(game, read, servers, at = S.now(), personFor = (name) =>
   if (!servers) return { widgets: [note("No recent read of the live servers (MemoryStore). The status above says why.", 'error')], online: null, servers: null, returning: null };
   const list = [...servers].sort((a, b) => b.Players - a.Players);
   let online = 0, newest = 0, privateCount = 0, returning = 0, fresh = 0, known = 0;
+  const sources = {}; // how everyone online first found the game: source name -> players
   for (const server of list) newest = Math.max(newest, server.Version);
   const rows = list.map((server) => {
     online += server.Players;
@@ -479,10 +480,16 @@ export function liveTab(game, read, servers, at = S.now(), personFor = (name) =>
     returning += back;
     fresh += first;
     known += back + first;
+    const here = {};
+    for (const person of people) {
+      if (!person.Source) continue;
+      here[person.Source] = (here[person.Source] || 0) + 1;
+      sources[person.Source] = (sources[person.Source] || 0) + 1;
+    }
     return {
       Id: String(server.Id), Short: String(server.Id).slice(0, 8), Players: server.Players, Version: server.Version,
       Outdated: server.Version < newest, Uptime: server.Uptime, Fps: server.Fps, Private: Boolean(server.Private),
-      Returning: back, New: first, People: people,
+      Returning: back, New: first, Sources: here, People: people,
     };
   });
   const outdated = list.filter((server) => server.Version < newest).length;
@@ -498,7 +505,7 @@ export function liveTab(game, read, servers, at = S.now(), personFor = (name) =>
         tile('Private servers', privateCount, undefined, 'int'),
         tile('On an old version', outdated, undefined, 'int', undefined, 'none'),
       ]),
-      { Type: 'Servers', Title: 'Servers', Game: game.id, Servers: rows, Returning: returning, New: fresh, Known: known, Online: online },
+      { Type: 'Servers', Title: 'Servers', Game: game.id, Servers: rows, Returning: returning, New: fresh, Known: known, Online: online, Sources: sources },
       line(read, 'Peak online, last 24 hours', 'int', day, [{ Name: 'Peak online', Values: peakSeries(day.slots, 'ccu') }], true),
     ],
     online,

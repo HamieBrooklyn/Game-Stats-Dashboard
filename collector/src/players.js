@@ -11,6 +11,9 @@
 // - Presence: when the collector first saw each player in this visit (seen_from), so a save written before they
 //   joined isn't taken for this visit: their visit now is then the save's sessions + 1. Whether they're back
 //   (returning) is kept with them (back), for "Your players also like" over 7 days.
+// - Where they came from: how each player first found the game, as Roblox counts it (Spotlight Admin asks
+//   AnalyticsService:GetPlayerSegmentsAsync when they join): the heartbeat's Sources, by name, else the stats
+//   block's Source. Enum.UserAcquisitionSource names: HomeRecommendation, Ads, Friends, Search, PendingAttribution...
 // - Favorites (the games each player favorited on Roblox, public): read for players who stay FAVORITE_AFTER, at
 //   most FAVORITES_PER_MINUTE across every game, and kept FAVORITES_TTL (they change slowly). The favorited
 //   games' genres and icons come in batches (games.roblox.com, thumbnails.roblox.com), refreshed weekly.
@@ -36,7 +39,7 @@ const GAME_INFO_TTL = 7 * 86400;
 const GAME_INFO_PER_CALL = 50;
 const ICONS_PER_CALL = 100;
 const MAX_EXTRA = 80; // plain values of the save shown
-const BLOCK_FIELDS = ['FirstJoinAt', 'FirstDay', 'Legacy', 'LastDay', 'LastJoinAt', 'Days', 'Sessions', 'Playtime', 'Spent', 'Purchases', 'FirstPurchaseAt', 'LastPayDay', 'Platform', 'Country'];
+const BLOCK_FIELDS = ['FirstJoinAt', 'FirstDay', 'Legacy', 'LastDay', 'LastJoinAt', 'Days', 'Sessions', 'Playtime', 'Spent', 'Purchases', 'FirstPurchaseAt', 'LastPayDay', 'Platform', 'Country', 'Source'];
 const CDN = /^https:\/\/[a-z0-9.-]+\.rbxcdn\.com\//;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -369,16 +372,23 @@ export function createPlayers({ games, db, client, log, onChange, web = webJson,
 
 // --- What the views show (views.js / query.js) ---
 
+// A Roblox UserAcquisitionSource name as the game sent it, or null (nothing, Unknown, or not a name)
+export function sourceName(value) {
+  return typeof value === 'string' && /^[A-Za-z]{1,40}$/.test(value) && value !== 'Unknown' ? value : null;
+}
+
 // One player in a server, from what's kept: their avatar, and whether they're new or back. This visit is the
 // save's sessions + 1 when the save was written before they joined (its last join is older than the server, or
 // than when the collector saw them arrive).
 export function personOf(name, server, db, game, at) {
   const user = db.userByName ? db.userByName(name) : null;
-  const person = { Name: name, DisplayName: user?.display_name || null, UserId: user?.user_id ?? null, Headshot: user?.headshot || null, Kind: 'unknown' };
+  const heard = isObject(server?.Sources) ? sourceName(server.Sources[name]) : null;
+  const person = { Name: name, DisplayName: user?.display_name || null, UserId: user?.user_id ?? null, Headshot: user?.headshot || null, Kind: 'unknown', Source: heard };
   if (!user) return person;
   const row = db.player(game.id, user.user_id);
   if (!row?.read_at || !row.save) return person; // not read yet
   const { found, block } = row.save;
+  person.Source = heard || sourceName(block?.Source);
   if (!found) return { ...person, Kind: 'new', Session: 1, Note: 'No save yet: a first visit' };
   if (!block) return { ...person, Kind: 'unknown', Note: "The save has no Spotlight Admin stats" };
   const serverStart = Number.isFinite(server?.At) && Number.isFinite(server?.Uptime) ? server.At - server.Uptime : 0;
