@@ -426,6 +426,15 @@ async function liveAll(quiet, token) {
       h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Servers'), h('div', { class: 'tile-value' }, format(rows.reduce((sum, game) => sum + (game.servers || 0), 0), 'int')), h('div', { class: 'tile-foot' }, 'running now')),
       h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Returning players'), h('div', { class: 'tile-value' }, format(rows.some((game) => Number.isFinite(game.returning)) ? rows.reduce((sum, game) => sum + (game.returning || 0), 0) : null, 'int')), h('div', { class: 'tile-foot' }, 'playing now, back again')),
     ]),
+    // Each game's own live count, next to the combined one above
+    rows.length ? h('div', { class: 'tiles', 'aria-label': 'Playing now, by game' }, rows.map((game) => h('div', {
+      class: 'tile row-link', tabindex: '0', title: `${game.name}: open its Live page`,
+      onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id),
+    },
+    h('div', { class: 'tile-label', style: 'display:flex;align-items:center;gap:6px' }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), h('span', { style: 'overflow:hidden;text-overflow:ellipsis' }, game.name)),
+    h('div', { class: 'tile-value' }, format(game.online, 'int')),
+    h('div', { class: 'tile-foot' }, game.status.state !== 'ok' ? statusBadge(game.status)
+      : `playing now${Number.isFinite(game.servers) ? ` · ${format(game.servers, 'int')} server${game.servers === 1 ? '' : 's'}` : ''}`)))) : null,
     onlineCard(data.online),
     card('Right now', h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
