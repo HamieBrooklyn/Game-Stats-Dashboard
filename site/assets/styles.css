@@ -970,5 +970,13 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .drop-zone { position: relative; transition: box-shadow .15s ease, background-color .15s ease; }
 .drop-zone.dragging { box-shadow: 0 0 0 2px var(--primary), var(--shadow) !important; background-color: color-mix(in srgb, var(--primary) 7%, var(--card)); border-radius: var(--radius); }
 .drop-zone.dragging .icon-drop { border-color: var(--primary); border-style: solid; background: color-mix(in srgb, var(--primary) 10%, transparent); }
-.drop-zone.dragging * { pointer-events: none; }
 .icon-slot.drop-zone { padding: 6px; margin: -6px; border-radius: var(--radius); }
+.icon-card.drop-zone.dragging { background-color: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.icon-card.editing { border-color: color-mix(in srgb, var(--primary) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent); }
+.icon-card-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.icon-next { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--accent); }
+.icon-next .icon-pic { border-radius: 6px; }
+.icon-past { margin-top: 12px; }
+.icon-past summary { cursor: pointer; font-size: 13px; color: var(--muted-foreground); }
+.icon-past .note { margin: 8px 0; }
+@media (max-width: 760px) { .icon-card-actions .button.small { height: 44px; } }

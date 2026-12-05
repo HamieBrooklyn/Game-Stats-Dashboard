@@ -10,9 +10,11 @@
 //
 // Each game's plan is kept in the promo table ('iconPlan'):
 //   { primary: { asset, preview, moderation, from: 'roblox' | 'upload', by, at } | null,
-//     icons: [{ id, name, asset, preview, moderation, hours, target: { kind: 'all' | 'title' | 'event', value }, by, at }],
+//     icons: [{ id, name, asset, preview, moderation, hours, target: { kind: 'all' | 'title' | 'event', value }, by, at,
+//               edited?: { by, at }, replacement?: { asset, preview, moderation, by, at } }],
 //     applied: { asset, at } | null (what this module last put on the game), history: [{ at, asset, label, ok, error }] }
 // An icon only goes on once Roblox has approved it. A change made by hand on Roblox stays until the next switch.
+// A new image for an approved icon waits as its `replacement` (the old image stays in use) until Roblox approves it.
 
 import crypto from 'node:crypto';
 import * as S from './stats.js';
@@ -28,6 +30,7 @@ export const MAX_IMAGE = 4 * 1024 * 1024;
 const MAX_PREVIEW = 80 * 1024;
 const PLAN = 'iconPlan';
 const EVENTS = 'iconEvents';
+const EVENTS_BACK = 90 * 86400; // past events are read too, for their names (an icon can be for every event of a name)
 
 // --- Images ---
 
@@ -258,7 +261,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     for (const game of games.filter((item) => item.universeId)) {
       const kept = eventsOf(game.id);
       try {
-        const list = await client.events(game.universeId, now() - 3600);
+        const list = await client.events(game.universeId, now() - EVENTS_BACK);
         db.putPromo(game.id, EVENTS, { list, at: now(), error: null }, now());
       } catch (error) {
         db.putPromo(game.id, EVENTS, { ...kept, error: error.message }, now());
@@ -271,16 +274,26 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     for (const game of games.filter((item) => item.universeId)) {
       const plan = planOf(game.id);
       let changed = false;
-      for (const icon of [plan.primary, ...plan.icons].filter((item) => item?.asset && item.moderation !== 'Approved' && item.moderation !== 'Rejected')) {
+      const waiting = [plan.primary, ...plan.icons, ...plan.icons.map((icon) => icon.replacement)];
+      for (const item of waiting.filter((one) => one?.asset && one.moderation !== 'Approved' && one.moderation !== 'Rejected')) {
         try {
-          const state = await client.moderation(icon.asset);
-          if (state && state !== icon.moderation) {
-            icon.moderation = state;
+          const state = await client.moderation(item.asset);
+          if (state && state !== item.moderation) {
+            item.moderation = state;
             changed = true;
           }
         } catch (error) {
           log(`${game.id}: reading an icon's moderation failed: ${error.message}`);
         }
+      }
+      // A new image Roblox approved takes the old one's place
+      for (const icon of plan.icons) {
+        if (icon.replacement?.moderation !== 'Approved') continue;
+        const { asset, preview, moderation } = icon.replacement;
+        Object.assign(icon, { asset, preview, moderation });
+        delete icon.replacement;
+        log(`${game.id}: the new image for icon "${icon.name}" was approved (asset ${asset})`);
+        changed = true;
       }
       if (changed) savePlan(game.id, plan);
     }
@@ -338,7 +351,8 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     const events = eventsOf(id);
     const at = now();
     const upcoming = events.list.filter((event) => event.end > at).sort((a, b) => a.start - b.start);
-    const titles = [...new Set(events.list.map((event) => event.title))];
+    const titles = [...new Set([...events.list].sort((a, b) => b.start - a.start).map((event) => event.title))];
+    const past = events.list.filter((event) => event.end <= at).sort((a, b) => b.start - a.start).slice(0, 20);
     return {
       game: { id: game.id, name: game.name, slot: game.slot, icon: game.icon || null },
       ready: Boolean(client),
@@ -349,18 +363,20 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
       now: desiredIcon(plan, events.list, at),
       steps: timeline(plan, events.list, at, at + 45 * 86400).slice(1, 41),
       events: upcoming.map((event) => ({ ...event, icons: plan.icons.filter((icon) => matches(icon, event)).map((icon) => icon.id) })),
-      titles,
+      titles, past,
       eventsAt: events.at, eventsError: events.error,
       history: plan.history || [],
     };
   }
 
-  const cleanTarget = (target, id) => {
+  const sameTarget = (a, b) => a?.kind === b?.kind && (a?.kind === 'all' || a?.value === b?.value);
+  const cleanTarget = (target, id, kept = null) => {
+    if (kept && sameTarget(target, kept)) return kept; // an icon's target as it was, even for an event that's gone
     const kind = target?.kind;
     if (kind === 'all') return { kind };
     const value = String(target?.value || '').trim().slice(0, 200);
     if ((kind === 'title' || kind === 'event') && value) {
-      if (kind === 'event' && !eventsOf(id).list.some((event) => event.id === value)) throw new Error("That event isn't on Roblox (any more).");
+      if (kind === 'event' && !eventsOf(id).list.some((event) => event.id === value && event.end > now())) throw new Error("That event isn't coming up on Roblox (any more).");
       return { kind, value };
     }
     throw new Error('Pick which events the icon is for.');
@@ -394,6 +410,38 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     plan.icons.push({ id: crypto.randomUUID().slice(0, 8), name, asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation, hours: Math.round(hours * 100) / 100, target, by: who.name, at: now() });
     savePlan(id, plan);
     onChange?.();
+    return view(id);
+  }
+
+  // body: { id, name, hours, target, image?, preview? }: an icon's settings changed, and with an image, a new picture
+  // uploaded for it. An approved icon keeps its picture on until Roblox approves the new one.
+  async function editIcon(id, body, who) {
+    const game = gameOf(id);
+    if (!game) throw new Error('Unknown game.');
+    const iconId = String(body?.id || '');
+    const before = planOf(id).icons.find((item) => item.id === iconId);
+    if (!before) throw new Error('That icon is gone.');
+    const name = String(body?.name || '').trim().slice(0, 60) || before.name;
+    const hours = Number(body?.hours);
+    if (!Number.isFinite(hours) || hours < 0 || hours > 24 * 30) throw new Error('Hours before: 0 to 720.');
+    const target = cleanTarget(body?.target, id, before.target);
+    const uploaded = body?.image ? await uploadFor(game, name, body, who) : null;
+    const plan = planOf(id); // read again: the upload took a while
+    const icon = plan.icons.find((item) => item.id === iconId);
+    if (!icon) throw new Error('That icon was deleted meanwhile.');
+    Object.assign(icon, { name, hours: Math.round(hours * 100) / 100, target, edited: { by: who.name, at: now() } });
+    if (uploaded) {
+      const picture = { asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation };
+      if (icon.moderation === 'Approved' && uploaded.moderation !== 'Approved') icon.replacement = { ...picture, by: who.name, at: now() };
+      else {
+        Object.assign(icon, picture);
+        delete icon.replacement;
+      }
+    } else if (body?.dropReplacement) delete icon.replacement;
+    savePlan(id, plan);
+    log(`${id}: ${who.name} edited icon "${name}"${uploaded ? ` with a new image (asset ${uploaded.asset}, ${uploaded.moderation})` : ''}`);
+    onChange?.();
+    tick();
     return view(id);
   }
 
@@ -442,7 +490,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     if (!client) return view(id);
     const game = gameOf(id);
     if (game) {
-      const list = await client.events(game.universeId, now() - 3600);
+      const list = await client.events(game.universeId, now() - EVENTS_BACK);
       db.putPromo(id, EVENTS, { list, at: now(), error: null }, now());
       lastModeration = 0;
     }
@@ -459,7 +507,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     stop() {
       for (const timer of timers) clearInterval(timer);
     },
-    view, addIcon, setPrimary, removeIcon, refresh,
+    view, addIcon, editIcon, setPrimary, removeIcon, refresh,
     _internal: { tick, refreshEvents, refreshModeration, switchIcons },
   };
 }

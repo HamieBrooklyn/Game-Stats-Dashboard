@@ -12,8 +12,11 @@ const MODERATION = {
   Rejected: ['error', 'Rejected by Roblox'],
 };
 
-// The form's state, kept across refreshes: { game, image, preview, note, name, hours, target, busy, error, done }
+// The form's state, kept across refreshes: { game, editing (an icon's id, or null for a new one), current (the
+// edited icon's picture), image, preview, note, name, hours, target, busy, error, done }
 let draft = null;
+const blank = (game) => ({ game, editing: null, current: null, image: null, preview: null, note: '', name: '', hours: '24', target: 'all', busy: false, error: '', done: '' });
+const targetValue = (target) => (target.kind === 'all' ? 'all' : `${target.kind}:${target.value}`);
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -82,33 +85,37 @@ async function readImage(file) {
   }
 }
 
-// Lets an image file be dragged onto `element` from the computer; `onFile(file)` gets the first one.
+// Lets an image file be dragged onto `element` from the computer; `onFile(file)` gets the first one. With zones
+// inside zones (an icon's card in the icons card), the innermost one under the pointer takes the file.
+let lit = null;
+let unlight = null;
 function dropZone(element, onFile, enabled = true) {
   if (!enabled) return element;
-  let depth = 0;
   const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes('Files');
+  const mine = (event) => hasFiles(event) && event.target.closest?.('.drop-zone') === element;
   element.classList.add('drop-zone');
-  element.addEventListener('dragenter', (event) => {
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    depth += 1;
-    element.classList.add('dragging');
-  });
   element.addEventListener('dragover', (event) => {
-    if (!hasFiles(event)) return;
+    if (!mine(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
-  });
-  element.addEventListener('dragleave', () => {
-    depth = Math.max(0, depth - 1);
-    if (!depth) element.classList.remove('dragging');
+    if (lit !== element) {
+      lit?.classList.remove('dragging');
+      lit = element;
+      element.classList.add('dragging');
+    }
+    // dragover keeps coming while the pointer is over it: once it stops, the zone goes dark again
+    clearTimeout(unlight);
+    unlight = setTimeout(() => {
+      lit?.classList.remove('dragging');
+      lit = null;
+    }, 150);
   });
   element.addEventListener('drop', (event) => {
-    if (!hasFiles(event)) return;
+    if (!mine(event)) return;
     event.preventDefault();
-    event.stopPropagation();
-    depth = 0;
+    clearTimeout(unlight);
     element.classList.remove('dragging');
+    lit = null;
     const file = event.dataTransfer.files?.[0];
     if (file) onFile(file);
   });
@@ -146,7 +153,8 @@ export async function iconsPage(gameId, ctx) {
 
 function draw(data, gameId, base, ctx) {
   guardPageDrops();
-  if (!draft || draft.game !== gameId) draft = { game: gameId, image: null, preview: null, note: '', name: '', hours: '24', target: 'all', busy: false, error: '', done: '' };
+  if (!draft || draft.game !== gameId) draft = blank(gameId);
+  if (draft.editing && !draft.busy && !data.icons.some((icon) => icon.id === draft.editing)) Object.assign(draft, blank(gameId), { error: 'The icon you were editing was deleted.' });
   const pictures = new Map([[data.primary?.asset, data.primary?.preview], ...data.icons.map((icon) => [icon.asset, icon.preview])]);
   const act = async (path, body, button) => {
     if (button) button.setAttribute('aria-disabled', 'true');
@@ -220,17 +228,35 @@ function draw(data, gameId, base, ctx) {
       : h('p', { class: 'note' }, data.icons.length ? 'No switch in the next 45 days: no event on Roblox matches the icons, or they wait for Roblox to approve them.' : 'Nothing scheduled.')));
 
   // --- The icons ---
+  const allEvents = [...data.events, ...(data.past || [])];
+  const iconCard = (icon) => {
+    const next = icon.replacement;
+    return dropZone(h('div', { class: `icon-card${draft.editing === icon.id ? ' editing' : ''}`, title: data.ready ? 'Drop an image here to upload it again for this icon' : null },
+      picture(icon.preview, 64, icon.name),
+      h('div', { class: 'icon-card-text' },
+        h('strong', {}, icon.name),
+        h('span', { class: 'note' }, `${hoursText(icon.hours)} ${targetText(icon.target, allEvents)}`),
+        badge(icon.moderation),
+        next ? h('span', { class: 'icon-next' },
+          picture(next.preview, 28, 'The new image'),
+          h('span', { class: `note${next.moderation === 'Rejected' ? ' error' : ''}` }, next.moderation === 'Rejected'
+            ? 'Roblox rejected the new image; the old one stays.'
+            : 'New image: Roblox is reviewing it. The old one stays on until it’s approved.'),
+          next.moderation === 'Rejected' ? h('button', { class: 'button small', type: 'button', onclick: (event) => act('edit', { id: icon.id, name: icon.name, hours: icon.hours, target: icon.target, dropReplacement: true }, event.currentTarget) }, 'Dismiss') : null) : null,
+        h('span', { class: 'note' }, `Added by ${icon.by} ${timeAgo(icon.at)}${icon.edited ? ` · edited by ${icon.edited.by} ${timeAgo(icon.edited.at)}` : ''}`)),
+      h('div', { class: 'icon-card-actions' },
+        h('button', { class: 'button small', type: 'button', 'aria-label': `Edit ${icon.name}`, 'aria-disabled': data.ready ? null : 'true', title: 'Change its settings or upload a new image for it', onclick: () => startEdit(icon, ctx) }, 'Edit'),
+        h('button', { class: 'button small', type: 'button', 'aria-label': `Delete ${icon.name}`, title: 'Delete (the image stays on Roblox)', onclick: (event) => confirm(`Delete “${icon.name}”? If it's on the game now, the icon it should have goes back on.`) && act('delete', { id: icon.id }, event.currentTarget) }, 'Delete'))),
+    (picked) => startEdit(icon, ctx, picked), data.ready);
+  };
   parts.push(dropZone(card(`Event icons (${data.icons.length})`,
     data.icons.length
-      ? h('div', { class: 'icon-grid' }, [...data.icons].sort((a, b) => b.hours - a.hours).map((icon) => h('div', { class: 'icon-card' },
-        picture(icon.preview, 64, icon.name),
-        h('div', { class: 'icon-card-text' },
-          h('strong', {}, icon.name),
-          h('span', { class: 'note' }, `${hoursText(icon.hours)} ${targetText(icon.target, data.events)}`),
-          badge(icon.moderation),
-          h('span', { class: 'note' }, `Added by ${icon.by} ${timeAgo(icon.at)}`)),
-        h('button', { class: 'button small', type: 'button', 'aria-label': `Delete ${icon.name}`, title: 'Delete (the image stays on Roblox)', onclick: (event) => confirm(`Delete “${icon.name}”? If it's on the game now, the icon it should have goes back on.`) && act('delete', { id: icon.id }, event.currentTarget) }, 'Delete'))))
-      : h('p', { class: 'note' }, 'No event icons yet. Drop an image here to start one.')), (picked) => loadDraft(picked, ctx, true)));
+      ? h('div', { class: 'icon-grid' }, [...data.icons].sort((a, b) => b.hours - a.hours).map(iconCard))
+      : h('p', { class: 'note' }, 'No event icons yet. Drop an image here to start one.')), (picked) => {
+    if (draft.busy) return;
+    if (draft.editing) Object.assign(draft, blank(draft.game)); // a file dropped beside the icons starts a new one
+    loadDraft(picked, ctx, true);
+  }));
 
   // --- Add one ---
   parts.push(addForm(data, base, ctx));
@@ -247,7 +273,11 @@ function draw(data, gameId, base, ctx) {
           h('td', { title: local(event.start) }, `${when(event.start)} · ${fromNow(event.start)}`),
           h('td', { title: local(event.end) }, when(event.end)),
           h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${hoursText(icon.hours)}`))) : h('span', { class: 'muted' }, 'none')))))))
-      : h('p', { class: 'note' }, 'No upcoming events on Roblox.')));
+      : h('p', { class: 'note' }, 'No upcoming events on Roblox.'),
+    data.past?.length ? h('details', { class: 'icon-past' },
+      h('summary', {}, `Past events (${data.past.length}, last 90 days)`),
+      h('p', { class: 'note' }, 'Their names are in the “For” list, so an icon can be for every event with that name, like the next one you make.'),
+      h('ul', { class: 'icon-history' }, data.past.map((event) => h('li', {}, h('span', {}, event.title), h('span', { class: 'note', title: local(event.start) }, `${when(event.start)} · ${timeAgo(event.end)}`))))) : null));
 
   // --- What was switched ---
   if (data.history.length) {
@@ -262,43 +292,70 @@ function draw(data, gameId, base, ctx) {
 
 function addForm(data, base, ctx) {
   const titles = data.titles || [];
+  const editing = draft.editing ? data.icons.find((icon) => icon.id === draft.editing) : null;
   const options = [
     h('option', { value: 'all' }, 'Every event'),
-    ...titles.map((title) => h('option', { value: `title:${title}` }, `Every “${title}” event`)),
-    ...data.events.map((event) => h('option', { value: `event:${event.id}` }, `Only “${event.title}”, ${when(event.start)}`)),
-  ];
+    h('optgroup', { label: 'Coming up on Roblox' }, data.events.length
+      ? data.events.map((event) => h('option', { value: `event:${event.id}` }, `Only “${event.title}” · ${when(event.start)}${event.start <= data.at ? ' · live now' : ` · ${fromNow(event.start)}`}`))
+      : h('option', { disabled: true }, 'No events coming up on Roblox')),
+    titles.length ? h('optgroup', { label: 'Every event with this name (later ones too)' }, titles.map((title) => h('option', { value: `title:${title}` }, `Every “${title}” event`))) : null,
+  ].filter(Boolean);
+  // An edited icon's own event when it's over: kept as it is unless another is picked
+  if (editing?.target.kind === 'event' && !data.events.some((event) => event.id === editing.target.value)) {
+    const gone = (data.past || []).find((event) => event.id === editing.target.value);
+    options.push(h('option', { value: targetValue(editing.target) }, gone ? `Only “${gone.title}” · ${when(gone.start)} (over)` : 'Only the event it was made for (over)'));
+  }
   const target = h('select', { class: 'select', id: 'icon-target', onchange: (event) => { draft.target = event.currentTarget.value; } }, options);
-  target.value = [...target.options].some((option) => option.value === draft.target) ? draft.target : 'all';
+  target.value = [...target.options].some((option) => option.value === draft.target && !option.disabled) ? draft.target : 'all';
   draft.target = target.value;
   const name = h('input', { class: 'input', id: 'icon-name', maxlength: '60', placeholder: 'Frost Week teaser', value: draft.name, oninput: (event) => { draft.name = event.currentTarget.value; } });
   const hours = h('input', { class: 'input', id: 'icon-hours', type: 'number', min: '0', max: '720', step: '0.5', value: draft.hours, style: 'width:100px', oninput: (event) => { draft.hours = event.currentTarget.value; } });
-  const status = h('p', { class: `note${draft.error ? ' error' : ''}`, role: 'status' }, draft.error || draft.done || (draft.busy ? 'Uploading to Roblox…' : ''));
+  const status = h('p', { class: `note${draft.error ? ' error' : ''}`, role: 'status' }, draft.error || draft.done || (draft.busy ? (draft.image ? 'Uploading to Roblox…' : 'Saving…') : ''));
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true });
   const redraw = () => ctx.rerender();
+  const shown = draft.preview || (editing ? draft.current : null);
   const show = h('button', { class: 'icon-drop', type: 'button', onclick: () => file.click() },
-    draft.preview ? picture(draft.preview, 96, 'The new icon') : h('span', { class: 'icon-drop-empty' }, '+ Pick or drop an image'),
-    h('span', { class: 'note' }, draft.preview ? `${draft.note} · pick or drop another` : 'PNG or JPEG, square, 512×512 is best'));
+    shown ? picture(shown, 96, draft.preview ? 'The new image' : 'The current image') : h('span', { class: 'icon-drop-empty' }, '+ Pick or drop an image'),
+    h('span', { class: 'note' }, draft.preview
+      ? `${editing ? 'New image, ' : ''}${draft.note} · pick or drop another`
+      : editing ? 'The current image · pick or drop a new one to upload it again' : 'PNG or JPEG, square, 512×512 is best'));
   file.addEventListener('change', () => {
     const picked = file.files?.[0];
     file.value = '';
     if (picked) loadDraft(picked, ctx);
   });
-  const submit = h('button', { class: 'button primary', type: 'submit', 'aria-disabled': !data.ready || draft.busy ? 'true' : null }, draft.busy ? 'Uploading…' : 'Upload to Roblox and schedule');
+  const submit = h('button', { class: 'button primary', type: 'submit', 'aria-disabled': !data.ready || draft.busy ? 'true' : null },
+    draft.busy ? (draft.image ? 'Uploading…' : 'Saving…') : editing ? (draft.image ? 'Upload the new image and save' : 'Save changes') : 'Upload to Roblox and schedule');
+  const cancel = editing ? h('button', { class: 'button', type: 'button', 'aria-disabled': draft.busy ? 'true' : null, onclick: () => { if (!draft.busy) { Object.assign(draft, blank(draft.game)); redraw(); } } }, 'Cancel') : null;
+  const keepOld = editing && draft.image ? h('button', { class: 'button', type: 'button', 'aria-disabled': draft.busy ? 'true' : null, onclick: () => { if (!draft.busy) { Object.assign(draft, { image: null, preview: null, note: '' }); redraw(); } } }, 'Keep the current image') : null;
   const form = h('form', {
     class: 'icon-form',
     onsubmit: async (event) => {
       event.preventDefault();
       if (draft.busy || !data.ready) return;
-      if (!draft.image) {
+      if (!draft.image && !editing) {
         draft.error = 'Pick an image first.';
         return redraw();
       }
       const [kind, ...rest] = draft.target.split(':');
+      const settings = { name: draft.name, hours: Number(draft.hours), target: kind === 'all' ? { kind } : { kind, value: rest.join(':') } };
+      const upload = draft.image ? { image: draft.image, preview: draft.preview } : {};
+      const newImage = Boolean(draft.image);
       Object.assign(draft, { busy: true, error: '', done: '' });
       redraw();
       try {
-        await ctx.post(`${base}/add`, { name: draft.name, hours: Number(draft.hours), target: kind === 'all' ? { kind } : { kind, value: rest.join(':') }, image: draft.image, preview: draft.preview });
-        Object.assign(draft, { image: null, preview: null, note: '', name: '', busy: false, done: 'Uploaded. Roblox reviews new images first; the icon goes on at its time once it’s approved.' });
+        if (editing) {
+          const saved = await ctx.post(`${base}/edit`, { id: editing.id, ...settings, ...upload });
+          const after = saved?.icons?.find((icon) => icon.id === editing.id);
+          Object.assign(draft, blank(draft.game), {
+            done: !newImage ? `Saved “${settings.name || editing.name}”.`
+              : after?.replacement ? 'Saved. Roblox reviews the new image first; the old one stays in use until it’s approved.'
+                : 'Saved with the new image.',
+          });
+        } else {
+          await ctx.post(`${base}/add`, { ...settings, ...upload });
+          Object.assign(draft, { image: null, preview: null, note: '', name: '', busy: false, done: 'Uploaded. Roblox reviews new images first; the icon goes on at its time once it’s approved.' });
+        }
       } catch (error) {
         Object.assign(draft, { busy: false, error: error.message });
       }
@@ -310,8 +367,13 @@ function addForm(data, base, ctx) {
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'Name'), name),
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'Hours before the event starts'), hours),
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'For'), target),
-    h('div', { class: 'icon-actions' }, submit),
+    h('div', { class: 'icon-actions' }, submit, keepOld, cancel),
     status));
+  if (editing) {
+    return dropZone(card(`Edit “${editing.name}”`,
+      h('p', { class: 'card-sub' }, 'Change when it goes on or which events it’s for; its picture stays unless you pick or drop a new one, which is uploaded to Roblox again. Until Roblox approves a new image, the icon keeps its current one.'),
+      form), (picked) => loadDraft(picked, ctx));
+  }
   return dropZone(card('Add an event icon',
     h('p', { class: 'card-sub' }, 'The icon goes on the game this many hours before each matching event starts and stays until the event ends, then the primary icon comes back. With several icons for one event, the one closest to the start wins (24 h teaser, then a 1 h “starting soon”, then 0 for while it’s live). Anyone who can see this game can schedule its icons.'),
     form), (picked) => loadDraft(picked, ctx));
@@ -322,7 +384,7 @@ async function loadDraft(picked, ctx, scroll = false) {
   if (draft.busy) return;
   try {
     Object.assign(draft, await readImage(picked), { error: '', done: '' });
-    if (!draft.name) draft.name = picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60);
+    if (!draft.name && !draft.editing) draft.name = picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60);
   } catch (error) {
     Object.assign(draft, { image: null, preview: null, error: error.message, done: '' });
   }
@@ -330,5 +392,14 @@ async function loadDraft(picked, ctx, scroll = false) {
   if (scroll) document.querySelector('.icon-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-// While an upload runs or an image is picked, a refresh doesn't redraw the page
-export const iconsBusy = () => Boolean(draft && (draft.busy || draft.image));
+// An icon put in the form to edit, with a new image dropped on it or not
+async function startEdit(icon, ctx, picked = null) {
+  if (draft.busy) return;
+  Object.assign(draft, blank(draft.game), { editing: icon.id, current: icon.preview, name: icon.name, hours: String(icon.hours), target: targetValue(icon.target) });
+  if (picked) return loadDraft(picked, ctx, true);
+  await ctx.rerender();
+  document.querySelector('.icon-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// While an upload runs, an image is picked or an icon is being edited, a refresh doesn't redraw the page
+export const iconsBusy = () => Boolean(draft && (draft.busy || draft.image || draft.editing));

@@ -133,5 +133,49 @@ test('the scheduler keeps the icon on Roblox as primary, switches at the right t
   icons.removeIcon('g', icons.view('g').icons[0].id, { name: 'Tester' });
   await icons._internal.switchIcons();
   assert.deepEqual(set.at(-1), [42, '1']);
-  await assert.rejects(icons.addIcon('g', { name: 'x', hours: 1, target: { kind: 'event', value: 'nope' } }, { name: 'T' }), /isn't on Roblox/);
+  await assert.rejects(icons.addIcon('g', { name: 'x', hours: 1, target: { kind: 'event', value: 'nope' } }, { name: 'T' }), /isn't coming up on Roblox/);
+});
+
+test('editing an icon keeps its settings and picture; a new image waits for Roblox before replacing an approved one', async () => {
+  const kept = new Map();
+  const db = { promo: (game, key) => (kept.has(`${game}:${key}`) ? { value: structuredClone(kept.get(`${game}:${key}`)) } : null), putPromo: (game, key, value) => kept.set(`${game}:${key}`, structuredClone(value)) };
+  const clock = 50 * H;
+  let nextAsset = 700;
+  let verdict = 'Approved';
+  const reviewing = new Set();
+  const client = {
+    events: async () => [frost, { id: 'old', title: 'Old Week', start: 10 * H, end: 20 * H }],
+    upload: async () => {
+      const asset = String(nextAsset++);
+      if (verdict !== 'Approved') reviewing.add(asset);
+      return { asset, moderation: verdict };
+    },
+    moderation: async (asset) => (reviewing.has(asset) ? 'Reviewing' : 'Approved'),
+    icon: async () => '1',
+    setIcon: async () => {},
+  };
+  const fetchJson = async (url) => (url.includes('games.roblox.com') ? { data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] } : { data: [] });
+  const icons = createIcons({ games: [{ id: 'g', name: 'G', universeId: 1 }], db, log: () => {}, client, fetchJson, now: () => clock });
+  await icons.refresh('g');
+  const image = png(512, 512).toString('base64');
+  let view = await icons.addIcon('g', { name: 'Frost', hours: 24, target: { kind: 'event', value: 'e1' }, image, preview }, { name: 'A' });
+  assert.deepEqual(view.titles, ['Frost Week', 'Old Week'], 'past events are read for their names');
+  assert.deepEqual(view.past.map((event) => event.id), ['old']);
+  const id = view.icons[0].id;
+  // settings only: the picture stays
+  view = await icons.editIcon('g', { id, name: 'Frost 2', hours: 12, target: { kind: 'title', value: 'Frost Week' } }, { name: 'B' });
+  assert.deepEqual([view.icons[0].name, view.icons[0].hours, view.icons[0].target, view.icons[0].asset, view.icons[0].edited.by], ['Frost 2', 12, { kind: 'title', value: 'Frost Week' }, '700', 'B']);
+  // a new image Roblox still reviews: the approved one stays on until then
+  verdict = 'Reviewing';
+  view = await icons.editIcon('g', { id, name: 'Frost 2', hours: 12, target: { kind: 'title', value: 'Frost Week' }, image, preview }, { name: 'B' });
+  assert.equal(view.icons[0].asset, '700');
+  assert.equal(view.icons[0].replacement.asset, '701');
+  assert.equal(view.icons[0].waiting, false);
+  reviewing.clear();
+  await icons._internal.refreshModeration();
+  view = icons.view('g');
+  assert.equal(view.icons[0].asset, '701');
+  assert.equal(view.icons[0].replacement, undefined);
+  await assert.rejects(icons.editIcon('g', { id, name: 'x', hours: 1, target: { kind: 'event', value: 'old' } }, { name: 'B' }), /isn't coming up/);
+  await assert.rejects(icons.editIcon('g', { id: 'nope', name: 'x', hours: 1, target: { kind: 'all' } }, { name: 'B' }), /gone/);
 });

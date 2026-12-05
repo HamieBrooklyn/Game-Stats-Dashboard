@@ -217,7 +217,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         return send(response, 404, { error: 'not found' }, cors);
       }
       // Scheduled icons (icons.js): anyone who sees the game
-      const iconRoute = url.pathname.match(/^\/v1\/games\/([^/]+)\/icons(?:\/(add|primary|delete|refresh))?$/);
+      const iconRoute = url.pathname.match(/^\/v1\/games\/([^/]+)\/icons(?:\/(add|edit|primary|delete|refresh))?$/);
       if (iconRoute && icons) {
         const id = decodeURIComponent(iconRoute[1]);
         if (who.games && !who.games.includes(id)) return send(response, 404, { error: 'not found' }, cors);
@@ -238,6 +238,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
         try {
           if (iconRoute[2] === 'add') return send(response, 200, await icons.addIcon(id, body, who), cors);
+          if (iconRoute[2] === 'edit') return send(response, 200, await icons.editIcon(id, body, who), cors);
           if (iconRoute[2] === 'primary') return send(response, 200, await icons.setPrimary(id, body, who), cors);
           if (iconRoute[2] === 'delete') return send(response, 200, icons.removeIcon(id, String(body.id || ''), who), cors);
           return send(response, 200, await icons.refresh(id), cors);
