@@ -46,7 +46,7 @@ function picture(src, size, label = '') {
 // A picked file -> { image (base64), preview (small data: URL), note } or throws. Square images up to 4 MB go as
 // they are; others are cropped to the middle square and scaled to 512×512.
 async function readImage(file) {
-  if (!/^image\/(png|jpeg)$/.test(file.type)) throw new Error('Use a PNG or JPEG image.');
+  if (!/^image\/(png|jpeg)$/.test(file.type) && !(file.type === '' && /\.(png|jpe?g)$/i.test(file.name))) throw new Error('Use a PNG or JPEG image.');
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {
@@ -82,6 +82,54 @@ async function readImage(file) {
   }
 }
 
+// Lets an image file be dragged onto `element` from the computer; `onFile(file)` gets the first one.
+function dropZone(element, onFile, enabled = true) {
+  if (!enabled) return element;
+  let depth = 0;
+  const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes('Files');
+  element.classList.add('drop-zone');
+  element.addEventListener('dragenter', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    depth += 1;
+    element.classList.add('dragging');
+  });
+  element.addEventListener('dragover', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  });
+  element.addEventListener('dragleave', () => {
+    depth = Math.max(0, depth - 1);
+    if (!depth) element.classList.remove('dragging');
+  });
+  element.addEventListener('drop', (event) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    depth = 0;
+    element.classList.remove('dragging');
+    const file = event.dataTransfer.files?.[0];
+    if (file) onFile(file);
+  });
+  return element;
+}
+
+// A file dropped anywhere else on the page would make the browser open it and leave the dashboard
+let guarded = false;
+function guardPageDrops() {
+  if (guarded) return;
+  guarded = true;
+  const stop = (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes('Files') && !event.target.closest?.('.drop-zone')) {
+      event.preventDefault();
+      if (event.type === 'dragover') event.dataTransfer.dropEffect = 'none';
+    }
+  };
+  window.addEventListener('dragover', stop);
+  window.addEventListener('drop', stop);
+}
+
 const targetText = (target, events) => {
   if (target.kind === 'all') return 'every event';
   if (target.kind === 'title') return `every “${target.value}” event`;
@@ -97,6 +145,7 @@ export async function iconsPage(gameId, ctx) {
 }
 
 function draw(data, gameId, base, ctx) {
+  guardPageDrops();
   if (!draft || draft.game !== gameId) draft = { game: gameId, image: null, preview: null, note: '', name: '', hours: '24', target: 'all', busy: false, error: '', done: '' };
   const pictures = new Map([[data.primary?.asset, data.primary?.preview], ...data.icons.map((icon) => [icon.asset, icon.preview])]);
   const act = async (path, body, button) => {
@@ -125,7 +174,8 @@ function draw(data, gameId, base, ctx) {
   }
 
   // --- Now: what's on, the primary icon ---
-  const primaryPick = filePicker(async (file) => {
+  const pickPrimary = async (file) => {
+    if (!data.ready) return;
     try {
       const image = await readImage(file);
       if (!confirm(`Upload this as ${data.game.name}'s primary icon? It goes on the game whenever no event icon is on (${image.note}).`)) return;
@@ -133,7 +183,8 @@ function draw(data, gameId, base, ctx) {
     } catch (error) {
       alert(error.message);
     }
-  });
+  };
+  const primaryPick = filePicker(pickPrimary);
   const nowOn = data.now;
   const primary = data.primary;
   parts.push(card('Icon now',
@@ -145,7 +196,7 @@ function draw(data, gameId, base, ctx) {
           h('span', { class: 'note' }, data.applied
             ? `Put on ${timeAgo(data.applied.at)}${data.applied.asset !== nowOn?.asset ? ' · switching within a minute' : ''}`
             : nowOn ? 'Goes on within a minute' : 'Add an icon below and the game icon is managed from then on.'))),
-      h('div', { class: 'icon-slot' },
+      dropZone(h('div', { class: 'icon-slot', title: data.ready ? 'Drop an image here to make it the primary icon' : null },
         picture(primary?.preview, 96, 'Primary icon'),
         h('div', { class: 'icon-slot-text' },
           h('strong', {}, 'Primary icon'),
@@ -156,7 +207,7 @@ function draw(data, gameId, base, ctx) {
           h('div', { class: 'icon-actions' },
             h('button', { class: 'button small', type: 'button', onclick: () => primaryPick.click(), 'aria-disabled': data.ready ? null : 'true' }, 'Upload a new primary'),
             h('button', { class: 'button small', type: 'button', 'aria-disabled': data.ready ? null : 'true', title: "Makes the icon the game has on Roblox right now the primary one (when you've changed it on Roblox yourself)", onclick: (event) => confirm('Make the icon the game has on Roblox right now its primary icon?') && act('primary', { fromRoblox: true }, event.currentTarget) }, 'Use the icon on Roblox now'),
-            primaryPick)))),
+            primaryPick))), pickPrimary, data.ready)),
     data.eventsError ? h('p', { class: 'note error', style: 'margin-top:10px' }, `Reading the events from Roblox failed: ${data.eventsError}`) : null));
 
   // --- Coming up ---
@@ -169,7 +220,7 @@ function draw(data, gameId, base, ctx) {
       : h('p', { class: 'note' }, data.icons.length ? 'No switch in the next 45 days: no event on Roblox matches the icons, or they wait for Roblox to approve them.' : 'Nothing scheduled.')));
 
   // --- The icons ---
-  parts.push(card(`Event icons (${data.icons.length})`,
+  parts.push(dropZone(card(`Event icons (${data.icons.length})`,
     data.icons.length
       ? h('div', { class: 'icon-grid' }, [...data.icons].sort((a, b) => b.hours - a.hours).map((icon) => h('div', { class: 'icon-card' },
         picture(icon.preview, 64, icon.name),
@@ -179,7 +230,7 @@ function draw(data, gameId, base, ctx) {
           badge(icon.moderation),
           h('span', { class: 'note' }, `Added by ${icon.by} ${timeAgo(icon.at)}`)),
         h('button', { class: 'button small', type: 'button', 'aria-label': `Delete ${icon.name}`, title: 'Delete (the image stays on Roblox)', onclick: (event) => confirm(`Delete “${icon.name}”? If it's on the game now, the icon it should have goes back on.`) && act('delete', { id: icon.id }, event.currentTarget) }, 'Delete'))))
-      : h('p', { class: 'note' }, 'No event icons yet.')));
+      : h('p', { class: 'note' }, 'No event icons yet. Drop an image here to start one.')), (picked) => loadDraft(picked, ctx, true)));
 
   // --- Add one ---
   parts.push(addForm(data, base, ctx));
@@ -223,20 +274,14 @@ function addForm(data, base, ctx) {
   const hours = h('input', { class: 'input', id: 'icon-hours', type: 'number', min: '0', max: '720', step: '0.5', value: draft.hours, style: 'width:100px', oninput: (event) => { draft.hours = event.currentTarget.value; } });
   const status = h('p', { class: `note${draft.error ? ' error' : ''}`, role: 'status' }, draft.error || draft.done || (draft.busy ? 'Uploading to Roblox…' : ''));
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true });
-  const show = h('button', { class: 'icon-drop', type: 'button', onclick: () => file.click() },
-    draft.preview ? picture(draft.preview, 96, 'The new icon') : h('span', { class: 'icon-drop-empty' }, '+ Pick an image'),
-    h('span', { class: 'note' }, draft.preview ? `${draft.note} · pick another` : 'PNG or JPEG, square, 512×512 is best'));
   const redraw = () => ctx.rerender();
-  file.addEventListener('change', async () => {
+  const show = h('button', { class: 'icon-drop', type: 'button', onclick: () => file.click() },
+    draft.preview ? picture(draft.preview, 96, 'The new icon') : h('span', { class: 'icon-drop-empty' }, '+ Pick or drop an image'),
+    h('span', { class: 'note' }, draft.preview ? `${draft.note} · pick or drop another` : 'PNG or JPEG, square, 512×512 is best'));
+  file.addEventListener('change', () => {
     const picked = file.files?.[0];
-    if (!picked) return;
-    try {
-      Object.assign(draft, await readImage(picked), { error: '', done: '' });
-      if (!draft.name) draft.name = picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60);
-    } catch (error) {
-      Object.assign(draft, { image: null, preview: null, error: error.message, done: '' });
-    }
-    redraw();
+    file.value = '';
+    if (picked) loadDraft(picked, ctx);
   });
   const submit = h('button', { class: 'button primary', type: 'submit', 'aria-disabled': !data.ready || draft.busy ? 'true' : null }, draft.busy ? 'Uploading…' : 'Upload to Roblox and schedule');
   const form = h('form', {
@@ -267,9 +312,22 @@ function addForm(data, base, ctx) {
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'For'), target),
     h('div', { class: 'icon-actions' }, submit),
     status));
-  return card('Add an event icon',
+  return dropZone(card('Add an event icon',
     h('p', { class: 'card-sub' }, 'The icon goes on the game this many hours before each matching event starts and stays until the event ends, then the primary icon comes back. With several icons for one event, the one closest to the start wins (24 h teaser, then a 1 h “starting soon”, then 0 for while it’s live). Anyone who can see this game can schedule its icons.'),
-    form);
+    form), (picked) => loadDraft(picked, ctx));
+}
+
+// An image picked or dropped for a new event icon -> the form's draft
+async function loadDraft(picked, ctx, scroll = false) {
+  if (draft.busy) return;
+  try {
+    Object.assign(draft, await readImage(picked), { error: '', done: '' });
+    if (!draft.name) draft.name = picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60);
+  } catch (error) {
+    Object.assign(draft, { image: null, preview: null, error: error.message, done: '' });
+  }
+  await ctx.rerender();
+  if (scroll) document.querySelector('.icon-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // While an upload runs or an image is picked, a refresh doesn't redraw the page

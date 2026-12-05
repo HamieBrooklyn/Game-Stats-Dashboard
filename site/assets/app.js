@@ -473,7 +473,7 @@ async function iconsView(game, quiet, token) {
     api, post: apiPost,
     rerender: () => {
       const again = ++renderToken;
-      iconsView(game, false, again).catch((error) => show(message(error.message, 'error')));
+      return iconsView(game, false, again).catch((error) => show(message(error.message, 'error')));
     },
   });
   if (token !== renderToken) return;

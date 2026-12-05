@@ -148,7 +148,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .topbar h1 { font-size: 15px; font-weight: 600; margin: 0 8px 0 0; letter-spacing: -0.01em; }
 .spacer { flex: 1; }
-.content { padding: 20px 24px 40px; display: grid; gap: 16px; max-width: 1280px; width: 100%; }
+.content { padding: 20px 24px 40px; display: grid; gap: 16px; width: 100%; }
 
 /* Controls */
 .select, .button, .segmented {
@@ -894,27 +894,41 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .picker-card .picker-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .picker-meta { font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 
+/* A full-width band at the top of every page: the thumbnail fills it and fades down into the page */
 .banner {
-  position: relative; margin: 20px 24px 0; max-width: calc(1280px - 48px); height: 180px; border-radius: var(--radius);
-  overflow: hidden; background: #111; cursor: pointer; border: 1px solid var(--border); box-shadow: var(--shadow);
+  position: relative; height: clamp(220px, 26vw, 380px); margin-bottom: -28px;
+  overflow: hidden; cursor: pointer; isolation: isolate;
 }
 .banner[hidden] { display: none; }
-.banner-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .8s ease; }
-.banner-image.shown { opacity: 1; }
-.banner-shade { position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 0 0 / 72%), rgb(0 0 0 / 10%) 60%, transparent); pointer-events: none; }
-.banner-caption { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 12px; color: #fff; min-width: 0; }
-.banner-caption .game-icon { border-radius: 10px; box-shadow: 0 0 0 2px rgb(255 255 255 / 85%) !important; }
-.banner-text { min-width: 0; display: grid; gap: 2px; }
-.banner-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px rgb(0 0 0 / 50%); }
-.banner-meta { font-size: 12px; opacity: .9; display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.banner-image {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 35%;
+  opacity: 0; transform: scale(1.06); transition: opacity 1.2s ease, transform 7s ease-out;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 30%, rgb(0 0 0 / 55%) 62%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 30%, rgb(0 0 0 / 55%) 62%, transparent 100%);
+}
+.banner-image.shown { opacity: 1; transform: scale(1); }
+.banner-shade {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--background) 55%, transparent), transparent 55%),
+    linear-gradient(to top, var(--background) 0%, color-mix(in srgb, var(--background) 60%, transparent) 30%, transparent 65%);
+}
+.banner-caption { position: absolute; left: 24px; right: 24px; bottom: 40px; display: flex; align-items: center; gap: 14px; color: var(--foreground); min-width: 0; }
+.banner-caption .game-icon { border-radius: 12px; box-shadow: 0 0 0 2px var(--background), 0 6px 18px rgb(0 0 0 / 30%) !important; }
+.banner-text { min-width: 0; display: grid; gap: 3px; }
+.banner-title { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 0 12px var(--background), 0 1px 2px var(--background); }
+.banner-meta { font-size: 13px; color: var(--muted-foreground); display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; text-shadow: 0 0 8px var(--background); }
 .live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgb(34 197 94 / 30%); }
-.banner-dots { position: absolute; right: 12px; top: 10px; display: flex; gap: 4px; }
-.banner-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / 45%); cursor: pointer; }
-.banner-dot[aria-current="true"] { background: #fff; }
-@media (prefers-reduced-motion: reduce) { .banner-image { transition: none; } }
+.banner-dots { position: absolute; right: 24px; top: 14px; display: flex; gap: 5px; }
+.banner-dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / 45%); box-shadow: 0 0 0 1px rgb(0 0 0 / 15%); cursor: pointer; transition: width .3s ease; }
+.banner-dot[aria-current="true"] { background: #fff; width: 20px; border-radius: 999px; }
+.banner:not([hidden]) + .content { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .banner-image, .banner-dot { transition: none; } .banner-image { transform: none; } }
 @media (max-width: 760px) {
-  .banner { margin: 12px 12px 0; height: 132px; }
-  .banner-title { font-size: 15px; }
+  .banner { height: 170px; margin-bottom: -16px; }
+  .banner-caption { left: 12px; right: 12px; bottom: 24px; gap: 10px; }
+  .banner-dots { right: 12px; top: 10px; }
+  .banner-title { font-size: 17px; }
   .banner-caption .game-icon { width: 36px !important; height: 36px !important; }
   .banner-dot { width: 10px; height: 10px; }
   .picker-button { height: 44px; max-width: calc(100vw - 24px); }
@@ -951,3 +965,10 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
   .icon-drop { width: 100%; }
   .icon-card .button.small { height: 44px; }
 }
+
+/* Images dragged in from the computer (icons.js): the slot they'd land in lights up */
+.drop-zone { position: relative; transition: box-shadow .15s ease, background-color .15s ease; }
+.drop-zone.dragging { box-shadow: 0 0 0 2px var(--primary), var(--shadow) !important; background-color: color-mix(in srgb, var(--primary) 7%, var(--card)); border-radius: var(--radius); }
+.drop-zone.dragging .icon-drop { border-color: var(--primary); border-style: solid; background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.drop-zone.dragging * { pointer-events: none; }
+.icon-slot.drop-zone { padding: 6px; margin: -6px; border-radius: var(--radius); }
