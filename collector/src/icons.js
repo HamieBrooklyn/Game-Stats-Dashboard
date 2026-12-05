@@ -165,7 +165,12 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
       current = await request('GET', `/assets/user-auth/v1/${current.path}`);
     }
     if (!current.done) throw new Error('Roblox is still working on it. Try again in a minute.');
-    if (current.error) throw new Error(`Roblox: ${current.error.message || JSON.stringify(current.error)}`);
+    if (current.error) {
+      // Roblox's message is often only "check metadata for specifics": the specifics are in details / metadata
+      const extra = current.error.details || current.error.metadata || current.metadata;
+      const more = extra ? ` (${JSON.stringify(extra).slice(0, 300)})` : '';
+      throw new Error(`Roblox: ${current.error.message || JSON.stringify(current.error)}${more}`);
+    }
     return current.response || {};
   }
   const form = (request, file) => {
