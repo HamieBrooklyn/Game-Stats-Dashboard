@@ -6,6 +6,7 @@ import { lineChart, sparkline } from './charts.js';
 import { renderWidgets, card } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
+import { setGames, gameMark, gameLabel, createPicker, createBanner } from './games.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
@@ -36,7 +37,6 @@ const state = {
 };
 
 const content = document.getElementById('content');
-const gameSelect = document.getElementById('game');
 const rangeGroup = document.getElementById('range');
 const asOf = document.getElementById('as-of');
 const connection = document.getElementById('connection');
@@ -198,6 +198,24 @@ function rangeWords() {
   return { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', update: 'since each update' }[state.range] || 'last 7 days';
 }
 
+// The game picker (a card for every game, with its Roblox icon) and the banner of the games' thumbnails
+const gamePicker = createPicker(document.getElementById('game'), (id) => go(state.page, id));
+const banner = createBanner(document.getElementById('banner'), (id) => go(state.page === 'people' ? 'overview' : state.page, id));
+
+// The picker's and the banner's titles, icons and players stay fresh on the pages that don't load every game
+setInterval(async () => {
+  if (!me || document.hidden || (state.game === 'all' && ['overview', 'live'].includes(state.page))) return;
+  try {
+    const { data, changed } = await api('/v1/overview?range=24h');
+    if (changed && data?.games) {
+      state.games = data.games;
+      syncShell();
+    }
+  } catch {
+    // offline or signed out: the next try, or the page itself, says so
+  }
+}, 60 * 1000);
+
 // The dialog the date and "Last ..." pickers open in
 const picker = document.body.appendChild(h('dialog', { id: 'picker' }));
 
@@ -213,14 +231,15 @@ function syncShell() {
   document.querySelector('.nav-item[data-page="people"]').hidden = !owner;
   document.getElementById('who').textContent = me ? `${me.name}${me.username ? ` (@${me.username})` : ''}` : '';
   rangeGroup.hidden = ['live', 'feedback', 'people', 'home', 'ads', 'audience'].includes(state.page); // Home, Ads and Audience have their own windows
-  gameSelect.hidden = state.page === 'people';
   for (const button of rangeGroup.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
   // The picked ranges' buttons say what's picked
   rangeGroup.querySelector('[data-range="dates"]').textContent = state.range === 'dates' && state.dates ? rangeText(dayOfText(state.dates.from), dayOfText(state.dates.to)) : 'Dates';
   rangeGroup.querySelector('[data-range="last"]').textContent = state.range === 'last' && state.last ? `Last ${lastText(state.last)}` : 'Last…';
-  const options = [h('option', { value: 'all' }, 'All games'), ...state.games.map((game) => h('option', { value: game.id }, game.name))];
-  gameSelect.replaceChildren(...options);
-  gameSelect.value = state.games.some((game) => game.id === state.game) ? state.game : 'all';
+  setGames(state.games);
+  gamePicker.update(state.games, state.game);
+  gamePicker.hidden = state.page === 'people';
+  banner.update(state.game === 'all' ? state.games : state.games.filter((game) => game.id === state.game));
+  banner.hidden = state.page === 'people';
 }
 
 const gameColor = (game) => `var(--game-${game.slot || 1})`;
@@ -320,7 +339,7 @@ function onlineCard(online) {
         class: 'chip', type: 'button', 'aria-pressed': String(on),
         disabled: !on && state.shownGames.size >= MAX_GAME_LINES ? true : null,
         onclick: () => { on ? state.shownGames.delete(game.id) : state.shownGames.add(game.id); draw(); },
-      }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), game.name);
+      }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), gameMark(game, 16), game.name);
     }));
     host.replaceChildren(lineChart(series, { labels: online.labels, format: 'int', title: 'Players online' }));
   };
@@ -339,7 +358,7 @@ function gamesTable(games) {
     onclick: () => game.status.state !== 'unconfigured' && go('overview', game.id),
     onkeydown: (event) => { if (event.key === 'Enter' && game.status.state !== 'unconfigured') go('overview', game.id); },
   },
-  h('td', {}, h('span', { style: 'display:inline-flex;align-items:center;gap:8px' }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), game.name)),
+  h('td', {}, gameLabel(game, 20)),
   h('td', {}, statusBadge(game.status)),
   h('td', { class: 'n' }, format(game.online, 'int')),
   h('td', { class: 'n' }, format(game.players, 'int')),
@@ -362,7 +381,7 @@ async function gamePage(tab, withRange, quiet, token) {
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
   const head = h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' },
-    h('span', { class: 'game-dot', style: `background:${gameColor(game || { slot: 1 })}` }),
+    gameMark({ ...data.game, slot: data.game.slot || game?.slot }, 28),
     h('strong', {}, data.game.name), statusBadge(data.status),
     data.status.state !== 'ok' ? h('span', { class: 'note' }, data.status.detail) : null);
   const body = h('div', { style: 'display:grid;gap:16px' });
@@ -386,7 +405,7 @@ function pickGame(page) {
   show(card('Pick a game', h('p', { class: 'note', style: 'margin-bottom:10px' }, `${PAGES[page]} are per game.`),
     ready.length
       ? h('div', { class: 'filters' }, ready.map((game) => h('button', { class: 'chip', type: 'button', onclick: () => go(page, game.id) },
-        h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), game.name)))
+        gameMark(game, 18), game.name)))
       : h('p', { class: 'note' }, 'No game is reporting stats yet.')));
 }
 
@@ -431,7 +450,7 @@ async function liveAll(quiet, token) {
       class: 'tile row-link', tabindex: '0', title: `${game.name}: open its Live page`,
       onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id),
     },
-    h('div', { class: 'tile-label', style: 'display:flex;align-items:center;gap:6px' }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), h('span', { style: 'overflow:hidden;text-overflow:ellipsis' }, game.name)),
+    h('div', { class: 'tile-label' }, gameLabel(game, 18)),
     h('div', { class: 'tile-value' }, format(game.online, 'int')),
     h('div', { class: 'tile-foot' }, game.status.state !== 'ok' ? statusBadge(game.status)
       : `playing now${Number.isFinite(game.servers) ? ` · ${format(game.servers, 'int')} server${game.servers === 1 ? '' : 's'}` : ''}`)))) : null,
@@ -439,7 +458,7 @@ async function liveAll(quiet, token) {
     card('Right now', h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
       h('tbody', {}, rows.map((game) => h('tr', { class: 'row-link', tabindex: '0', onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id) },
-        h('td', {}, h('span', { style: 'display:inline-flex;align-items:center;gap:8px' }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), game.name)),
+        h('td', {}, gameLabel(game, 20)),
         h('td', {}, statusBadge(game.status)),
         h('td', { class: 'n' }, format(game.online, 'int')),
         h('td', { class: 'n', title: 'Players online now who played before' }, format(game.returning, 'int')),
@@ -463,7 +482,7 @@ async function feedbackPage(quiet, token) {
       const game = gameById(item.game);
       return h('article', { class: 'card feedback' },
         h('div', { class: 'feedback-head' },
-          game ? h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }) : null,
+          game ? gameMark(game, 16) : null,
           h('span', {}, item.gameName),
           h('span', {}, '·'),
           h('span', { title: `@${item.name}` }, item.displayName || item.name),
@@ -651,7 +670,6 @@ setInterval(checkMilestones, MILESTONE_CHECK * 1000);
 
 window.addEventListener('hashchange', () => { readHash(); if (state.page !== 'people') lastInvite = null; render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render({ quiet: true }); checkMilestones(); } else clearTimeout(timer); });
-gameSelect.addEventListener('change', () => go(state.page, gameSelect.value));
 function setRange(range) {
   state.range = range;
   localStorage.setItem('range', range);

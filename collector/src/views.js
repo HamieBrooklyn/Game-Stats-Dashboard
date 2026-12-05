@@ -111,7 +111,7 @@ function gameContext(game, games, db, sources, feed, at) {
   // Live servers only while fresh: an old count is never shown as "playing now"
   const liveEntry = db.entry(game.id, '$live');
   const servers = liveEntry && liveEntry.fetchedAt >= at - LIVE_STALE / 2 ? liveEntry.value : null;
-  const base = { game: { id: game.id, name: game.name, slot: game.slot }, status, at, utc: true };
+  const base = { game: { id: game.id, name: game.name, slot: game.slot, icon: game.icon || null, thumbs: game.thumbs || [] }, status, at, utc: true };
   const ctx = { game, read, status, base, servers };
   if (!game.universeId) return ctx;
   // Item history and suggestions use the 60 days of day buckets (the 30d range and the one before it), whatever
@@ -215,7 +215,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       const entry = totals.find((item) => item.game.id === row.game.id);
       const t = entry?.totals;
       return {
-        id: row.game.id, name: row.game.name, slot: row.game.slot, status: row.status,
+        id: row.game.id, name: row.game.name, slot: row.game.slot, icon: row.game.icon || null, thumbs: row.game.thumbs || [], status: row.status,
         online: row.online, servers: row.servers, returning: row.returning ?? null,
         players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
         avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,

@@ -3,6 +3,7 @@
 // widgets.js draws them like the panel's own.
 
 import { format, change, h, timeAgo, utcTime } from './format.js';
+import { gameMark } from './games.js';
 import { lineChart, sparkline } from './charts.js';
 
 const MAX_LINES = 3; // item lines on one chart (more stop being tellable apart)
@@ -46,7 +47,7 @@ export const moneyWidgets = {
     const items = widget.Items || [];
     const list = items.length
       ? h('ol', { class: 'sales-feed' }, items.map((sale) => h('li', { class: 'sale' },
-        widget.Multi ? dot(sale.Slot) : h('span', { class: 'sale-mark', 'aria-hidden': 'true' }),
+        widget.Multi ? gameMark({ id: sale.Game, name: sale.GameName, slot: sale.Slot }, 16) : h('span', { class: 'sale-mark', 'aria-hidden': 'true' }),
         h('span', { class: 'sale-item' }, h('strong', {}, sale.Item), sale.Count > 1 ? h('span', { class: 'muted' }, ` ×${sale.Count}`) : null,
           widget.Multi ? h('span', { class: 'muted' }, ` · ${sale.GameName}`) : null),
         h('span', { class: 'sale-robux' }, format(sale.Robux, 'robux')),
@@ -124,7 +125,7 @@ export const moneyWidgets = {
     const rows = [...(widget.Rows || [])];
     if (!rows.length) return card(widget.Title, h('p', { class: 'note' }, 'No prompts or purchases in this range.'));
     const columns = [
-      { key: 'Item', name: 'Item', text: true, cell: (row) => h('span', { class: 'item-name' }, dot(widget.Multi ? row.GameSlot : row.Slot), row.Item, widget.Multi ? h('span', { class: 'muted' }, ` · ${row.GameName}`) : null) },
+      { key: 'Item', name: 'Item', text: true, cell: (row) => h('span', { class: 'item-name' }, widget.Multi ? gameMark({ name: row.GameName, slot: row.GameSlot }, 16) : dot(row.Slot), row.Item, widget.Multi ? h('span', { class: 'muted' }, ` · ${row.GameName}`) : null) },
       { key: 'Price', name: 'Price now', format: 'robux', title: 'What its latest sales cost' },
       { key: 'Prompts', name: 'Prompts', format: 'int' },
       { key: 'Bought', name: 'Bought', format: 'int' },

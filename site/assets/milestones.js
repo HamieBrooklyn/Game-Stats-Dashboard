@@ -2,6 +2,7 @@
 // card (what each game reached, what's next). The collector's milestones.js says where the numbers come from.
 
 import { h, timeAgo, abbreviate } from './format.js';
+import { gameMark } from './games.js';
 import { sparkline } from './charts.js';
 import { celebrate } from './celebrate.js';
 
@@ -83,7 +84,7 @@ function counter(entry, { single, owner, saveEngaged }) {
         ? [' · ', h('span', { class: 'dot ok', style: 'display:inline-block;vertical-align:middle' }), ` live from Creator Hub, Roblox updated it ${timeAgo(entry.Live.UpdatedAt || entry.Live.At)}`]
         : ` · copied in ${timeAgo(entry.At)}`);
   return h('div', { class: `engaged-item${done ? ' done' : ''}${single ? ' single' : ''}` },
-    single ? null : h('div', { class: 'engaged-game' }, h('span', { class: 'game-dot', style: `background:var(--game-${entry.Slot})` }), entry.GameName),
+    single ? null : h('div', { class: 'engaged-game' }, gameMark({ id: entry.Game, name: entry.GameName, slot: entry.Slot }, 16), entry.GameName),
     h('div', { class: 'engaged-count' },
       number, h('span', { class: 'engaged-goal' }, `/ ${entry.Goal}`),
       done ? h('span', { class: 'engaged-badge' }, '🏆 Kids and Select') : null,
@@ -124,7 +125,7 @@ export function milestoneRow(item, { withGame } = {}) {
     h('span', { class: 'milestone-text' },
       h('strong', {}, item.Title),
       h('span', { class: 'muted' },
-        withGame ? [h('span', { class: 'game-dot', style: `background:var(--game-${item.Slot})` }), ` ${item.GameName} · `] : null,
+        withGame ? [gameMark({ id: item.Game, name: item.GameName, slot: item.Slot }, 14), ` ${item.GameName} · `] : null,
         item.Quiet ? `by ${day(item.At)}` : day(item.At))),
     h('button', { class: 'button small', type: 'button', title: 'Celebrate again', 'aria-label': `Celebrate ${item.Title} again`, onclick: () => celebrate({ ...item, Key: `${item.Key}:again:${Date.now()}` }) }, '🎉'));
 }

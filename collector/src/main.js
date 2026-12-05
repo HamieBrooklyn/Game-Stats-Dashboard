@@ -20,6 +20,7 @@ import { createHome } from './home.js';
 import { createIdeal } from './ideal.js';
 import { createPlayers } from './players.js';
 import { publicJson } from './peers.js';
+import { createLooks } from './looks.js';
 import * as S from './stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -114,6 +115,8 @@ export function main() {
     }, Math.max(0, 5000 - (Date.now() - lastBuild * 1000)));
   };
 
+  // Each game's Roblox title, icon and thumbnails (the title becomes game.name before the first build)
+  const looks = createLooks({ games, db, log, onChange: rebuild, fetchJson: publicJson });
   const poller = createPoller({ games, client, db, log, onChange: rebuild, minutes });
   // Other games in our games' Roblox genres, from Roblox's public data (the genre benchmark for playtime)
   const peers = createPeers({ games, db, log, onChange: rebuild });
@@ -205,6 +208,7 @@ export function main() {
   server.listen(port, '127.0.0.1', () => log(`collector listening on 127.0.0.1:${port}, ${games.length} games`));
 
   poller.start();
+  looks.start();
   peers.start();
   analytics.start();
   audience.start();
@@ -243,6 +247,7 @@ export function main() {
   const shutdown = (signal) => {
     log(`${signal}: stopping`);
     poller.stop();
+    looks.stop();
     peers.stop();
     analytics.stop();
     audience.stop();

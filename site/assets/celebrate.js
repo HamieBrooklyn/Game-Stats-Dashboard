@@ -3,6 +3,7 @@
 // confetti rain. With "reduce motion" on, only the banner shows. One at a time: the next waits for "Nice!".
 
 import { h, timeAgo } from './format.js';
+import { gameMark } from './games.js';
 
 const COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#8b5cf6', '#facc15', '#22d3ee', '#f43f5e'];
 const ICONS = { sales: '🛒', ccu: '🔥', engaged: '⭐', players: '🎮', robux: '💰' };
@@ -208,7 +209,7 @@ function showNext() {
     h('div', { class: 'celebration-icon', 'aria-hidden': 'true' }, ICONS[item.Kind] || '🎉'),
     h('div', { class: 'celebration-body' },
       h('div', { class: 'celebration-eyebrow' },
-        h('span', { class: 'game-dot', style: `background:var(--game-${item.Slot || 1})` }),
+        gameMark({ id: item.Game, name: item.GameName, slot: item.Slot }, 16),
         `${CHEERS[item.Level] || 'Milestone'} · ${item.GameName}`),
       h('div', { class: 'celebration-title' }, item.Title),
       h('div', { class: 'celebration-detail' }, item.Detail, old ? ` Reached ${timeAgo(item.At)}.` : '')),
