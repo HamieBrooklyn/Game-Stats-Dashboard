@@ -21,6 +21,7 @@ import { createIdeal } from './ideal.js';
 import { createPlayers } from './players.js';
 import { publicJson } from './peers.js';
 import { createLooks } from './looks.js';
+import { createIcons, createCreatorClient } from './icons.js';
 import * as S from './stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -137,6 +138,8 @@ export function main() {
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
   const audience = createAudience({ games, db, log, onChange: rebuild, client: cookie ? createAudienceClient(cookie) : null });
   if (!cookie) log('no ROBLOX_CREATOR_COOKIE: highly engaged players are copied in by hand');
+  // Scheduled icons: put on some hours before each Roblox event, the primary one back after (icons.js)
+  const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
   function health() {
     const at = S.now();
@@ -198,6 +201,7 @@ export function main() {
     games,
     saveBenchmarks,
     saveEngaged,
+    icons,
     allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
     siteDir: path.resolve(ROOT, '..', 'site'),
     getView,
@@ -209,6 +213,7 @@ export function main() {
 
   poller.start();
   looks.start();
+  icons.start();
   peers.start();
   analytics.start();
   audience.start();
@@ -248,6 +253,7 @@ export function main() {
     log(`${signal}: stopping`);
     poller.stop();
     looks.stop();
+    icons.stop();
     peers.stop();
     analytics.stop();
     audience.stop();

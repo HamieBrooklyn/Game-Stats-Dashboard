@@ -7,11 +7,12 @@ import { renderWidgets, card } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
 import { setGames, gameMark, gameLabel, createPicker, createBanner } from './games.js';
+import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', audience: 'Audience', live: 'Live', feedback: 'Feedback', people: 'People' };
-const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, feedback: 120, people: 120 }; // seconds
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People' };
+const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, people: 120 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const MAX_GAME_LINES = 3; // game lines on one chart (more stop being tellable apart)
 
@@ -230,7 +231,7 @@ function syncShell() {
   const owner = me?.role === 'owner';
   document.querySelector('.nav-item[data-page="people"]').hidden = !owner;
   document.getElementById('who').textContent = me ? `${me.name}${me.username ? ` (@${me.username})` : ''}` : '';
-  rangeGroup.hidden = ['live', 'feedback', 'people', 'home', 'ads', 'audience'].includes(state.page); // Home, Ads and Audience have their own windows
+  rangeGroup.hidden = ['live', 'icons', 'feedback', 'people', 'home', 'ads', 'audience'].includes(state.page); // Home, Ads and Audience have their own windows
   for (const button of rangeGroup.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
   // The picked ranges' buttons say what's picked
   rangeGroup.querySelector('[data-range="dates"]').textContent = state.range === 'dates' && state.dates ? rangeText(dayOfText(state.dates.from), dayOfText(state.dates.to)) : 'Dates';
@@ -465,6 +466,21 @@ async function liveAll(quiet, token) {
         h('td', { class: 'n' }, format(game.servers, 'int')))))))));
 }
 
+// Scheduled icons (icons.js). A refresh leaves the page alone while an image is picked or uploading.
+async function iconsView(game, quiet, token) {
+  if (quiet && iconsBusy()) return;
+  const parts = await iconsPage(game.id, {
+    api, post: apiPost,
+    rerender: () => {
+      const again = ++renderToken;
+      iconsView(game, false, again).catch((error) => show(message(error.message, 'error')));
+    },
+  });
+  if (token !== renderToken) return;
+  setAsOf(Math.floor(Date.now() / 1000));
+  show(h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, gameMark(game, 28), h('strong', {}, game.name)), ...parts);
+}
+
 async function feedbackPage(quiet, token) {
   const { data, changed } = await api('/v1/feedback');
   if (token !== renderToken || (quiet && !changed)) return;
@@ -642,6 +658,7 @@ async function render({ quiet = false } = {}) {
     else if (state.page === 'funnels') await (game ? gamePage('funnels', true, quiet, token) : pickGame('funnels'));
     else if (state.page === 'money') await (game ? gamePage('money', true, quiet, token) : moneyAll(quiet, token));
     else if (state.page === 'live') await (game ? gamePage('live', false, quiet, token) : liveAll(quiet, token));
+    else if (state.page === 'icons') await (game ? iconsView(game, quiet, token) : pickGame('icons'));
     else if (state.page === 'home' || state.page === 'ads' || state.page === 'audience') await (game ? gamePage(state.page, false, quiet, token) : promoAll(state.page, quiet, token));
     else await feedbackPage(quiet, token);
   } catch (error) {

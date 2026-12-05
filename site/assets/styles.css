@@ -920,3 +920,34 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
   .picker-button { height: 44px; max-width: calc(100vw - 24px); }
   .picker-card { min-height: 60px; }
 }
+
+/* Icons page (icons.js) */
+.icon-pic { border-radius: 12px; object-fit: cover; flex: none; background: var(--accent); border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center; color: var(--muted-foreground); font-weight: 600; }
+.icon-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.icon-slot { display: flex; gap: 14px; align-items: flex-start; min-width: 0; }
+.icon-slot-text, .icon-card-text { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+.icon-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.icon-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.icon-steps li { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.icon-steps .icon-pic { border-radius: 8px; }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.icon-card { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+.icon-card-text { flex: 1; }
+.icon-card .button { flex: none; }
+.icon-form { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.icon-drop { display: grid; justify-items: center; gap: 6px; padding: 12px; width: 150px; border: 1px dashed var(--input); border-radius: var(--radius); background: transparent; cursor: pointer; color: inherit; font: inherit; }
+.icon-drop:hover { background: var(--accent); }
+.icon-drop-empty { width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: var(--muted-foreground); }
+.icon-fields { display: grid; gap: 10px; flex: 1; min-width: 240px; max-width: 520px; }
+.icon-fields .field { display: grid; gap: 4px; }
+.icon-fields .select { max-width: 100%; }
+.icon-row { display: inline-flex; gap: 4px; }
+.icon-row .icon-pic, .icon-history .icon-pic { border-radius: 6px; }
+.icon-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.icon-history li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.icon-history li > span:nth-child(2) { flex: 1; min-width: 0; }
+.error-text { color: var(--error); }
+@media (max-width: 760px) {
+  .icon-drop { width: 100%; }
+  .icon-card .button.small { height: 44px; }
+}

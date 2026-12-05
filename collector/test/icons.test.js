@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { desiredIcon, timeline, parseEvents, imageSize, cleanImage, createCreatorClient, createIcons } from '../src/icons.js';
+
+const H = 3600;
+const primary = { asset: '1', moderation: 'Approved', from: 'roblox' };
+const icon = (id, hours, target, extra = {}) => ({ id, name: id, asset: `9${id.length}${hours}`, moderation: 'Approved', hours, target, ...extra });
+const frost = { id: 'e1', title: 'Frost Week', start: 100 * H, end: 110 * H };
+const mystery = { id: 'e2', title: '???', start: 200 * H, end: 201 * H };
+
+test('an icon is on from its hours before the event until the event ends, then the primary', () => {
+  const plan = { primary, icons: [icon('teaser', 24, { kind: 'all' })] };
+  assert.equal(desiredIcon(plan, [frost], 75 * H).label, 'Primary icon');
+  assert.equal(desiredIcon(plan, [frost], 76 * H).icon, 'teaser');
+  assert.equal(desiredIcon(plan, [frost], 109.9 * H).icon, 'teaser');
+  assert.equal(desiredIcon(plan, [frost], 110 * H).label, 'Primary icon');
+});
+
+test('several icons for one event: the one closest to the start wins; specific targets beat general ones', () => {
+  const plan = { primary, icons: [icon('day', 24, { kind: 'all' }), icon('soon', 2, { kind: 'title', value: 'Frost Week' }), icon('live', 0, { kind: 'event', value: 'e1' }), icon('other', 0, { kind: 'title', value: '???' })] };
+  assert.equal(desiredIcon(plan, [frost, mystery], 90 * H).icon, 'day');
+  assert.equal(desiredIcon(plan, [frost, mystery], 99 * H).icon, 'soon');
+  assert.equal(desiredIcon(plan, [frost, mystery], 100 * H).icon, 'live');
+  assert.equal(desiredIcon(plan, [frost, mystery], 200 * H).icon, 'other');
+  const tie = { primary, icons: [icon('a', 2, { kind: 'all' }), icon('b', 2, { kind: 'event', value: 'e1' })] };
+  assert.equal(desiredIcon(tie, [frost], 99 * H).icon, 'b');
+});
+
+test('icons Roblox has not approved are skipped, and so is a primary still in review', () => {
+  const plan = { primary, icons: [icon('new', 24, { kind: 'all' }, { moderation: 'Reviewing' }), icon('old', 48, { kind: 'all' })] };
+  assert.equal(desiredIcon(plan, [frost], 99 * H).icon, 'old');
+  assert.equal(desiredIcon({ primary: { asset: '5', moderation: 'Reviewing' }, icons: [] }, [], 0), null);
+});
+
+test('the timeline lists every switch in order', () => {
+  const plan = { primary, icons: [icon('day', 24, { kind: 'all' }), icon('soon', 2, { kind: 'all' })] };
+  const steps = timeline(plan, [frost, mystery], 0, 300 * H);
+  assert.deepEqual(steps.map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [76, 'day'], [98, 'soon'], [110, 'primary'], [176, 'day'], [198, 'soon'], [201, 'primary']]);
+});
+
+test('parseEvents reads Roblox v3 game events', () => {
+  const list = parseEvents({ gameEvents: [{ id: '8877405543680049733', title: '???', startTime: '2026-12-05T20:00:18.574+00:00', endTime: '2026-12-05T21:00:18.574+00:00', visibility: 'public' }, { id: 'bad', startTime: 'x' }] });
+  assert.deepEqual(list, [{ id: '8877405543680049733', title: '???', start: Date.parse('2026-12-05T20:00:18Z') / 1000, end: Date.parse('2026-12-05T21:00:18Z') / 1000, visibility: 'public' }]);
+});
+
+const png = (width, height) => {
+  const buffer = Buffer.alloc(33);
+  buffer.writeUInt32BE(0x89504e47, 0);
+  buffer.writeUInt32BE(width, 16);
+  buffer.writeUInt32BE(height, 20);
+  return buffer;
+};
+const preview = 'data:image/png;base64,iVBORw0KGgo=';
+
+test('images: PNG and JPEG sizes, square and big enough', () => {
+  assert.deepEqual(imageSize(png(512, 512)), { type: 'image/png', width: 512, height: 512 });
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0, 0, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x00, 0x02, 0x00, 0, 0, 0]);
+  assert.deepEqual(imageSize(jpeg), { type: 'image/jpeg', width: 512, height: 256 });
+  assert.equal(cleanImage({ image: png(512, 512).toString('base64'), preview }).type, 'image/png');
+  assert.throws(() => cleanImage({ image: png(512, 300).toString('base64'), preview }), /square/);
+  assert.throws(() => cleanImage({ image: png(64, 64).toString('base64'), preview }), /too small/);
+  assert.throws(() => cleanImage({ image: Buffer.from('hello').toString('base64'), preview }), /PNG or JPEG/);
+  assert.throws(() => cleanImage({ image: png(512, 512).toString('base64'), preview: 'javascript:1' }), /preview/);
+});
+
+test('the client gets a CSRF token, uploads to the group and sets the icon', async () => {
+  const calls = [];
+  const reply = (status, body, headers = {}) => ({ status, ok: status < 300, headers: { get: (name) => headers[name] ?? null }, text: async () => JSON.stringify(body) });
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, method: options.method, csrf: options.headers['X-CSRF-TOKEN'], body: options.body });
+    if (options.method !== 'GET' && !options.headers['X-CSRF-TOKEN']) return reply(403, {}, { 'x-csrf-token': 'tok' });
+    if (url.endsWith('/assets/user-auth/v1/assets')) return reply(200, { path: 'operations/op1', done: false });
+    if (url.endsWith('/operations/op1')) return reply(200, { path: 'operations/op1', done: true, response: { assetId: '777', moderationResult: { moderationState: 'Reviewing' } } });
+    if (url.includes('updateMask=icon')) return reply(200, { path: 'operations/op2', done: true, response: {} });
+    return reply(404, { errors: [{ message: 'nope' }] });
+  };
+  const client = createCreatorClient('cookie', { base: 'https://x', fetchImpl, wait: async () => {} });
+  assert.deepEqual(await client.upload({ groupId: 5 }, 'Frost icon', { buffer: png(512, 512), type: 'image/png' }), { asset: '777', moderation: 'Reviewing' });
+  const upload = calls.find((call) => call.csrf === 'tok' && call.url.endsWith('/assets'));
+  assert.equal(JSON.parse(upload.body.get('request')).creationContext.creator.groupId, '5');
+  assert.equal(upload.body.get('fileContent').type, 'image/png');
+  await client.setIcon(42, '777');
+  const patch = calls.find((call) => call.method === 'PATCH' && call.csrf === 'tok');
+  assert.deepEqual(JSON.parse(patch.body.get('request')), { assetId: '42', icon: 'assets/777' });
+  await assert.rejects(client.icon(1), /404: nope/);
+});
+
+test('the scheduler keeps the icon on Roblox as primary, switches at the right times and retries after a failure', async () => {
+  const kept = new Map();
+  const db = { promo: (game, key) => (kept.has(`${game}:${key}`) ? { value: structuredClone(kept.get(`${game}:${key}`)) } : null), putPromo: (game, key, value) => kept.set(`${game}:${key}`, structuredClone(value)) };
+  let clock = 50 * H;
+  let roblox = '1';
+  let fail = false;
+  const set = [];
+  const client = {
+    events: async () => [frost],
+    upload: async () => ({ asset: '700', moderation: 'Reviewing' }),
+    moderation: async () => 'Approved',
+    icon: async () => roblox,
+    setIcon: async (place, asset) => {
+      if (fail) throw new Error('Roblox answered 500');
+      set.push([place, asset]);
+      roblox = asset;
+    },
+  };
+  const fetchJson = async (url) => (url.includes('games.roblox.com') ? { data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] } : { data: [{ imageUrl: 'https://tr.rbxcdn.com/p' }] });
+  const icons = createIcons({ games: [{ id: 'g', name: 'G', universeId: 1 }], db, log: () => {}, client, fetchJson, now: () => clock });
+  await icons._internal.tick();
+  assert.deepEqual(set, [], 'nothing scheduled: left alone');
+  const view = await icons.addIcon('g', { name: 'Frost', hours: 24, target: { kind: 'title', value: 'Frost Week' }, image: png(512, 512).toString('base64'), preview }, { name: 'Tester' });
+  assert.equal(view.primary.asset, '1');
+  assert.equal(view.primary.preview, 'https://tr.rbxcdn.com/p');
+  assert.equal(view.icons[0].waiting, true);
+  clock = 80 * H; // inside the window, approved at the next moderation check
+  await icons._internal.tick();
+  assert.deepEqual(set.at(-1), [42, '700']);
+  assert.equal(icons.view('g').history[0].label, 'Frost (Frost Week)');
+  clock = 110 * H; // over: back to the primary, but Roblox fails once
+  fail = true;
+  await icons._internal.switchIcons();
+  assert.equal(icons.view('g').history[0].ok, false);
+  fail = false;
+  clock += 60;
+  await icons._internal.switchIcons();
+  assert.deepEqual(set.at(-1), [42, '700'], 'waits before trying again');
+  clock += 300;
+  await icons._internal.switchIcons();
+  assert.deepEqual(set.at(-1), [42, '1']);
+  // deleting the last icon while it's on puts the primary back
+  clock = 90 * H;
+  await icons._internal.switchIcons();
+  assert.deepEqual(set.at(-1), [42, '700']);
+  icons.removeIcon('g', icons.view('g').icons[0].id, { name: 'Tester' });
+  await icons._internal.switchIcons();
+  assert.deepEqual(set.at(-1), [42, '1']);
+  await assert.rejects(icons.addIcon('g', { name: 'x', hours: 1, target: { kind: 'event', value: 'nope' } }, { name: 'T' }), /isn't on Roblox/);
+});

@@ -59,7 +59,7 @@ function loadSite(siteDir) {
 // (Given only `secret`, it's the secret alone, with no Roblox sign-in: for tests and the demo.)
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
-export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged }) {
+export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, icons }) {
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
   const fails = new Map(); // address -> [times]
@@ -91,12 +91,12 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
     response.end();
   }
 
-  async function readBody(request) {
+  async function readBody(request, limit = 4096) {
     let size = 0;
     const chunks = [];
     for await (const chunk of request) {
       size += chunk.length;
-      if (size > 4096) throw new Error('too large');
+      if (size > limit) throw new Error('too large');
       chunks.push(chunk);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
@@ -215,6 +215,35 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
           return send(response, 400, { error: error.message }, cors);
         }
         return send(response, 404, { error: 'not found' }, cors);
+      }
+      // Scheduled icons (icons.js): anyone who sees the game
+      const iconRoute = url.pathname.match(/^\/v1\/games\/([^/]+)\/icons(?:\/(add|primary|delete|refresh))?$/);
+      if (iconRoute && icons) {
+        const id = decodeURIComponent(iconRoute[1]);
+        if (who.games && !who.games.includes(id)) return send(response, 404, { error: 'not found' }, cors);
+        if (!iconRoute[2] && request.method === 'GET') {
+          const view = icons.view(id);
+          if (!view) return send(response, 404, { error: 'not found' }, cors);
+          const json = JSON.stringify(view);
+          const etag = `"${crypto.createHash('sha1').update(json).digest('base64url')}"`;
+          if (request.headers['if-none-match'] === etag) return send(response, 304, undefined, { ...cors, ETag: etag });
+          return send(response, 200, json, { ...cors, ETag: etag, 'Access-Control-Expose-Headers': 'ETag' });
+        }
+        if (!iconRoute[2] || request.method !== 'POST' || !/^application\/json/.test(request.headers['content-type'] || '')) return send(response, 404, { error: 'not found' }, cors);
+        let body;
+        try {
+          body = await readBody(request, 7 * 1024 * 1024);
+        } catch {
+          return send(response, 413, { error: 'The image is too big (4 MB at most).' }, cors);
+        }
+        try {
+          if (iconRoute[2] === 'add') return send(response, 200, await icons.addIcon(id, body, who), cors);
+          if (iconRoute[2] === 'primary') return send(response, 200, await icons.setPrimary(id, body, who), cors);
+          if (iconRoute[2] === 'delete') return send(response, 200, icons.removeIcon(id, String(body.id || ''), who), cors);
+          return send(response, 200, await icons.refresh(id), cors);
+        } catch (error) {
+          return send(response, 400, { error: error.message }, cors);
+        }
       }
       if (request.method !== 'GET') return send(response, 404, { error: 'not found' }, cors);
       const view = getView(url.pathname, url.searchParams, who);
