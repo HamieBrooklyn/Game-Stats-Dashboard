@@ -6,6 +6,9 @@
 // - upload: POST apis.roblox.com/assets/user-auth/v1/assets (an Image owned by the game's group or user), then its
 //   operation until done; Roblox moderates the image ("Reviewing" -> "Approved" / "Rejected")
 // - the icon: GET/PATCH apis.roblox.com/assets/user-auth/v1/assets/{startPlace}?readMask|updateMask=icon
+// - Open Use: PATCH apis.roblox.com/asset-permissions-api/v1/assets/permissions (Use for All). Roblox only takes an
+//   image as a game icon once it's Open Use ("Icon asset ID … must be open use"); that can't be undone, and the
+//   icon is public anyway. Done right after each upload, and again when a switch fails for it.
 // The cookie's account must be allowed to upload to the game's group and edit its start place.
 //
 // Each game's plan is kept in the promo table ('iconPlan'):
@@ -135,9 +138,10 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
   let csrf = '';
   async function request(method, path, body) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      const json = body && !(body instanceof FormData);
       const response = await fetchImpl(`${base}${path}`, {
-        method, body,
-        headers: { Cookie: `.ROBLOSECURITY=${cookie}`, Accept: 'application/json', ...(csrf && method !== 'GET' ? { 'X-CSRF-TOKEN': csrf } : {}) },
+        method, body: json ? JSON.stringify(body) : body,
+        headers: { Cookie: `.ROBLOSECURITY=${cookie}`, Accept: 'application/json', ...(json ? { 'Content-Type': 'application/json' } : {}), ...(csrf && method !== 'GET' ? { 'X-CSRF-TOKEN': csrf } : {}) },
         signal: AbortSignal.timeout(30000),
       });
       const token = response.headers?.get?.('x-csrf-token');
@@ -167,9 +171,8 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
     if (!current.done) throw new Error('Roblox is still working on it. Try again in a minute.');
     if (current.error) {
       // Roblox's message is often only "check metadata for specifics": the specifics are in details / metadata
-      const extra = current.error.details || current.error.metadata || current.metadata;
-      const more = extra ? ` (${JSON.stringify(extra).slice(0, 300)})` : '';
-      throw new Error(`Roblox: ${current.error.message || JSON.stringify(current.error)}${more}`);
+      const specifics = (current.metadata?.errors || []).map((item) => item.error?.message).filter(Boolean);
+      throw new Error(`Roblox: ${specifics.length ? specifics.join('; ') : current.error.message || JSON.stringify(current.error)}`);
     }
     return current.response || {};
   }
@@ -179,7 +182,19 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
     if (file) body.append('fileContent', new Blob([file.buffer], { type: file.type }), file.type === 'image/png' ? 'icon.png' : 'icon.jpg');
     return body;
   };
+  // Images -> Open Use, so they can be a game icon
+  async function openUse(assets) {
+    const result = await request('PATCH', '/asset-permissions-api/v1/assets/permissions', { subjectType: 'All', subjectId: '', action: 'Use', requests: assets.map((asset) => ({ assetId: Number(asset) })) });
+    const failed = (result.errors || []).map((error) => `${error.assetId}: ${error.code}`);
+    if (failed.length) throw new Error(`Roblox didn't make the image Open Use (${failed.join(', ')})`);
+  }
+  async function setIcon(place, asset) {
+    const operation = await request('PATCH', `/assets/user-auth/v1/assets/${place}?updateMask=icon`, form({ assetId: String(place), icon: `assets/${asset}` }));
+    if (!operation.done && operation.path) await finish(operation);
+    else if (operation.error) await finish(operation);
+  }
   return {
+    openUse,
     async events(universe, since) {
       const list = [];
       let token = '';
@@ -200,7 +215,13 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
       }, file));
       const asset = await finish(operation);
       if (!assetOf(asset.assetId)) throw new Error('Roblox gave no asset id.');
-      return { asset: assetOf(asset.assetId), moderation: asset.moderationResult?.moderationState || 'Reviewing' };
+      let open = true;
+      try {
+        await openUse([assetOf(asset.assetId)]);
+      } catch {
+        open = false; // tried again when it's put on the game
+      }
+      return { asset: assetOf(asset.assetId), moderation: asset.moderationResult?.moderationState || 'Reviewing', open };
     },
     async moderation(asset) {
       return (await request('GET', `/assets/user-auth/v1/assets/${asset}?readMask=moderationResult`)).moderationResult?.moderationState || null;
@@ -209,8 +230,13 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
       return assetOf((await request('GET', `/assets/user-auth/v1/assets/${place}?readMask=icon`)).icon);
     },
     async setIcon(place, asset) {
-      const operation = await request('PATCH', `/assets/user-auth/v1/assets/${place}?updateMask=icon`, form({ assetId: String(place), icon: `assets/${asset}` }));
-      if (!operation.done && operation.path) await finish(operation);
+      try {
+        await setIcon(place, asset);
+      } catch (error) {
+        if (!/open use/i.test(error.message)) throw error;
+        await openUse([asset]);
+        await setIcon(place, asset);
+      }
     },
   };
 }
@@ -393,7 +419,8 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     const { creator } = await ownerOf(game);
     const uploaded = await client.upload(creator, `${label} icon`, image);
     log(`${game.id}: ${who.name} uploaded icon "${label}" (asset ${uploaded.asset}, ${uploaded.moderation})`);
-    return { ...uploaded, preview: image.preview };
+    if (!uploaded.open) log(`${game.id}: making asset ${uploaded.asset} Open Use failed; tried again when it goes on`);
+    return { asset: uploaded.asset, moderation: uploaded.moderation, preview: image.preview };
   }
 
   // body: { name, hours, target: { kind, value }, image, preview }

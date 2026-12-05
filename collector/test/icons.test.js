@@ -65,23 +65,40 @@ test('images: PNG and JPEG sizes, square and big enough', () => {
 
 test('the client gets a CSRF token, uploads to the group and sets the icon', async () => {
   const calls = [];
+  let opened = true;
   const reply = (status, body, headers = {}) => ({ status, ok: status < 300, headers: { get: (name) => headers[name] ?? null }, text: async () => JSON.stringify(body) });
   const fetchImpl = async (url, options) => {
     calls.push({ url, method: options.method, csrf: options.headers['X-CSRF-TOKEN'], body: options.body });
     if (options.method !== 'GET' && !options.headers['X-CSRF-TOKEN']) return reply(403, {}, { 'x-csrf-token': 'tok' });
     if (url.endsWith('/assets/user-auth/v1/assets')) return reply(200, { path: 'operations/op1', done: false });
     if (url.endsWith('/operations/op1')) return reply(200, { path: 'operations/op1', done: true, response: { assetId: '777', moderationResult: { moderationState: 'Reviewing' } } });
-    if (url.includes('updateMask=icon')) return reply(200, { path: 'operations/op2', done: true, response: {} });
+    if (url.includes('updateMask=icon')) {
+      if (!opened) return reply(200, { path: 'operations/op3', done: false });
+      return reply(200, { path: 'operations/op2', done: true, response: {} });
+    }
+    if (url.endsWith('/operations/op3')) return reply(200, { done: true, metadata: { errors: [{ error: { code: 'InvalidArgument', message: 'Icon asset ID 778 must be open use.' } }] }, error: { message: 'Error occured during operation, check metadata for specifics.' } });
+    if (url.endsWith('/asset-permissions-api/v1/assets/permissions')) {
+      const asked = JSON.parse(options.body);
+      if (asked.requests[0].assetId === 778) opened = true;
+      return reply(200, { successAssetIds: asked.requests.map((item) => item.assetId), errors: [] });
+    }
     return reply(404, { errors: [{ message: 'nope' }] });
   };
   const client = createCreatorClient('cookie', { base: 'https://x', fetchImpl, wait: async () => {} });
-  assert.deepEqual(await client.upload({ groupId: 5 }, 'Frost icon', { buffer: png(512, 512), type: 'image/png' }), { asset: '777', moderation: 'Reviewing' });
+  assert.deepEqual(await client.upload({ groupId: 5 }, 'Frost icon', { buffer: png(512, 512), type: 'image/png' }), { asset: '777', moderation: 'Reviewing', open: true });
+  const grant = calls.find((call) => call.url.endsWith('/permissions') && call.csrf === 'tok');
+  assert.deepEqual(JSON.parse(grant.body), { subjectType: 'All', subjectId: '', action: 'Use', requests: [{ assetId: 777 }] });
   const upload = calls.find((call) => call.csrf === 'tok' && call.url.endsWith('/assets'));
   assert.equal(JSON.parse(upload.body.get('request')).creationContext.creator.groupId, '5');
   assert.equal(upload.body.get('fileContent').type, 'image/png');
   await client.setIcon(42, '777');
-  const patch = calls.find((call) => call.method === 'PATCH' && call.csrf === 'tok');
+  const patch = calls.find((call) => call.url.includes('updateMask=icon') && call.csrf === 'tok');
   assert.deepEqual(JSON.parse(patch.body.get('request')), { assetId: '42', icon: 'assets/777' });
+  // an image that isn't Open Use yet: made Open Use, then put on again
+  opened = false;
+  await client.setIcon(42, '778');
+  assert.equal(opened, true);
+  assert.equal(calls.filter((call) => call.url.includes('updateMask=icon') && JSON.parse(call.body.get('request')).icon === 'assets/778').length, 2);
   await assert.rejects(client.icon(1), /404: nope/);
 });
 
