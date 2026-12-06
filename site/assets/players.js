@@ -250,21 +250,29 @@ export function serversWidget(widget, ctx = {}) {
           }))
           : h('p', { class: 'note' }, server.Players ? 'The server didn\'t list its players.' : 'Empty.'),
         focused ? h('div', { class: 'pl-focus' },
-          avatar(focused, 44),
-          h('div', { class: 'pl-focus-text' },
-            h('div', {}, h('strong', {}, focused.DisplayName || focused.Name), h('span', { class: 'muted' }, ` @${focused.Name}`)),
-            h('div', { class: 'muted' }, h('span', { class: `kind-dot ${focused.Kind}` }), `${KIND_TEXT[focused.Kind]} · ${kindLine(focused)}`),
-            focused.Source ? h('div', { class: 'muted' }, sourceLong(focused.Source)) : null,
-            focused.Kind !== 'unknown' && focused.Playtime !== undefined ? h('div', { class: 'pl-focus-facts' },
-              h('span', {}, `${format(focused.Playtime, 'dur')} played`),
-              h('span', {}, focused.Spent ? `${format(focused.Spent, 'robux')} spent` : 'Never bought'),
-              focused.FirstJoinAt ? h('span', {}, `first played ${dateText(focused.FirstJoinAt)}`) : null,
-              focused.Platform ? h('span', {}, focused.Platform) : null,
-              focused.Country ? h('span', {}, `${flag(focused.Country)} ${focused.Country}`) : null) : null),
+          // Who: picture, name and a close button on one row
+          h('div', { class: 'pl-focus-head' },
+            avatar(focused, 40),
+            h('div', { class: 'pl-focus-who' },
+              h('strong', {}, focused.DisplayName || focused.Name),
+              h('span', { class: 'muted' }, `@${focused.Name}`)),
+            h('button', { class: 'button small pl-focus-close', type: 'button', 'aria-label': 'Unfocus', onclick: () => { focus.player = null; draw(); } }, '✕')),
+          h('div', { class: 'pl-focus-kind' }, h('span', { class: `kind-dot ${focused.Kind}` }), `${KIND_TEXT[focused.Kind]}${focused.Kind === 'unknown' ? '' : ` · ${kindLine(focused)}`}`),
+          // The rest as short labelled facts, two to a row in a narrow card
+          h('dl', { class: 'pl-focus-facts' },
+            [
+              focused.Source ? ['Came from', focused.Source === 'PendingAttribution' ? 'Not known yet' : sourceShort(focused.Source), sourceLong(focused.Source)] : null,
+              ...(focused.Kind !== 'unknown' && focused.Playtime !== undefined ? [
+                ['Played', format(focused.Playtime, 'dur')],
+                ['Spent', focused.Spent ? format(focused.Spent, 'robux') : 'Never bought'],
+                focused.FirstJoinAt ? ['First played', dateText(focused.FirstJoinAt)] : null,
+                focused.Platform ? ['Device', focused.Platform] : null,
+                focused.Country ? ['Country', `${flag(focused.Country)} ${focused.Country}`] : null,
+              ] : []),
+            ].filter(Boolean).map(([label, value, title]) => h('div', { title: title || null }, h('dt', {}, label), h('dd', {}, value)))),
           h('div', { class: 'pl-focus-actions' },
             server.Place ? joinButton(server) : null,
-            h('button', { class: 'button small primary', type: 'button', onclick: () => openPlayer(game, focused, ctx) }, 'More'),
-            h('button', { class: 'button small', type: 'button', 'aria-label': 'Unfocus', onclick: () => { focus.player = null; draw(); } }, '✕'))) : null);
+            h('button', { class: 'button small primary', type: 'button', onclick: () => openPlayer(game, focused, ctx) }, 'Everything about them'))) : null);
     });
     root.replaceChildren(head,
       h('div', { class: 'legend servers-legend' },

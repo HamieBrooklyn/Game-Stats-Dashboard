@@ -689,12 +689,19 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .pl-src.src-PendingAttribution { background: none; font-style: italic; }
 .src-filters { align-items: center; flex-basis: 100%; }
 .src-filters-label { font-size: 12px; }
-.pl-focus { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: var(--radius-sm); background: var(--accent); min-width: 0; }
+.pl-focus { display: grid; gap: 8px; padding: 10px; border-radius: var(--radius-sm); background: var(--accent); min-width: 0; font-size: 12px; }
+.pl-focus-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pl-focus .pl-img { margin: 3px; }
-.pl-focus-text { display: grid; gap: 2px; font-size: 12px; min-width: 0; flex: 1; }
-.pl-focus-facts { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.pl-focus-actions { display: flex; gap: 6px; flex: none; align-self: start; }
-.pl-focus-actions .button.small { padding: 0 8px; }
+.pl-focus-who { display: grid; min-width: 0; flex: 1; }
+.pl-focus-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-focus-who strong { font-size: 14px; }
+.pl-focus-close { flex: none; align-self: start; padding: 0 8px; }
+.pl-focus-kind { color: var(--muted-foreground); line-height: 1.4; }
+.pl-focus-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px 12px; margin: 0; padding-top: 8px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.pl-focus-facts dt { color: var(--muted-foreground); font-size: 11px; }
+.pl-focus-facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-focus-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-focus-actions .button.small { padding: 0 10px; flex: 1 1 auto; justify-content: center; }
 
 .player-dialog { width: min(680px, calc(100vw - 32px)); max-height: min(86vh, 900px); overflow: auto; padding: 18px 20px; }
 .player-dialog[open] { display: grid; gap: 14px; }
@@ -727,7 +734,6 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .player-dialog .button { height: 32px; }
 @media (max-width: 760px) {
   .srv-grid { grid-template-columns: 1fr; }
-  .pl-focus { flex-wrap: wrap; }
   .pd-funnel summary { grid-template-columns: minmax(80px, 1fr) minmax(50px, .8fr) 56px; }
   .pd-funnel-last { display: none; }
   .player-dialog .button { height: 44px; }
