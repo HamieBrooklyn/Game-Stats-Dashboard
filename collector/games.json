@@ -52,8 +52,16 @@
   },
   {
     "id": "cut-the-chocolate",
-    "name": "Cut The Chocolate",
-    "universeId": null,
+    "name": "Cut Chocolate",
+    "universeId": 10547907413,
+    "playerSave": {
+      "store": "PlayerSave_v1",
+      "key": "Player_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "journeyFunnel": "Tutorial",
     "slot": 3
   },
   {
