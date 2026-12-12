@@ -88,7 +88,12 @@ const Draw = {
       color: index === 0 ? 'var(--primary)' : 'var(--series-prev)',
       dashed: index > 0 && /before/i.test(entry.Name),
     }));
-    return card(widget.Title, lineChart(series, { labels: widget.Labels, format: widget.Format, partial: widget.Partial, markers: widget.Markers, title: widget.Title }));
+    const plot = card(widget.Title, lineChart(series, {
+      labels: widget.Labels, format: widget.Format, partial: widget.Partial, markers: widget.Markers,
+      title: widget.Title, area: series.length === 1 || series.slice(1).every((entry) => entry.dashed),
+    }));
+    plot.classList.add('trend');
+    return plot;
   },
 
   Bars: (widget) => {

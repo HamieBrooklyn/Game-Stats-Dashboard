@@ -151,9 +151,9 @@ const site = http.createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/javascript' });
     return response.end(`window.STATS_API = 'http://127.0.0.1:${API_PORT}';`);
   }
-  const file = path.join(SITE, url.pathname === '/' ? 'index.html' : path.normalize(url.pathname));
+  const file = path.join(SITE, ({ '/': 'index.html', '/privacy': 'privacy.html', '/terms': 'terms.html' })[url.pathname] || path.normalize(url.pathname));
   if (!file.startsWith(SITE) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { response.writeHead(404); return response.end(); }
-  const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+  const types = { '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
   response.writeHead(200, { 'Content-Type': `${types[path.extname(file)] || 'application/octet-stream'}; charset=utf-8` });
   fs.createReadStream(file).pipe(response);
 });

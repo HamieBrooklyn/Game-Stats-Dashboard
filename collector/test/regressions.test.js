@@ -177,6 +177,9 @@ test('the Mac serves the site itself, and only the site', async () => {
   fs.mkdirSync(path.join(siteDir, 'assets'));
   fs.writeFileSync(path.join(siteDir, 'index.html'), '<title>x</title><script type="module" src="assets/app.js"></script>');
   fs.writeFileSync(path.join(siteDir, 'assets', 'app.js'), 'ok()');
+  const styles = { 'mark.svg': 'image/svg+xml', 'jakarta.woff2': 'font/woff2', 'islands.webp': 'image/webp' };
+  for (const name of Object.keys(styles)) fs.writeFileSync(path.join(siteDir, 'assets', name), 'asset');
+  for (const name of ['privacy', 'terms']) fs.writeFileSync(path.join(siteDir, name + '.html'), name);
   fs.writeFileSync(path.join(siteDir, 'secret.txt'), 'no');
   const server = createServer({ secret: 'a-long-enough-secret-for-tests-123', allowedOrigins: [], getView: () => null, health: () => ({ ok: true }), log: () => {}, siteDir });
   const base = await listen(server);
@@ -192,6 +195,15 @@ test('the Mac serves the site itself, and only the site', async () => {
     assert.ok(versioned, 'versioned asset path in the page');
     const asset = await fetch(`${base}/assets-${versioned[1]}/app.js`);
     assert.equal(asset.status, 200);
+    for (const [file, type] of Object.entries(styles)) {
+      const response = await fetch(`${base}/assets-${versioned[1]}/${file}`);
+      assert.equal(response.headers.get('content-type'), type);
+      assert.equal(await response.text(), 'asset');
+    }
+    for (const name of ['privacy', 'terms']) {
+      assert.equal(await (await fetch(`${base}/${name}.html`)).text(), name);
+      assert.equal(await (await fetch(`${base}/${name}`)).text(), name);
+    }
     assert.match(asset.headers.get('cache-control'), /immutable/);
     assert.equal((await fetch(`${base}/assets-0000000000/app.js`)).status, 404, 'only the current version');
     for (const route of ['/secret.txt', '/assets/../secret.txt', '/assets/%2e%2e/secret.txt', '/.env', '/assets/']) {

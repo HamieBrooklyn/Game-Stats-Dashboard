@@ -23,9 +23,9 @@ const MAX_FAILS = 5; // wrong secrets per address per FAIL_WINDOW
 const FAIL_WINDOW = 15 * 60 * 1000;
 const MAX_FAILS_TOTAL = 50; // wrong secrets from everyone per FAIL_WINDOW
 const MAX_TRACKED = 1000; // addresses remembered
-const SITE_TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webm': 'video/webm' };
+const SITE_TYPES = { '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webm': 'video/webm' };
 // Pages beside the dashboard (for the Roblox OAuth app's listing): /privacy, /terms, /demo.webm
-const EXTRA_PAGES = { '/privacy': 'privacy.html', '/terms': 'terms.html', '/demo.webm': 'demo.webm' };
+const EXTRA_PAGES = { '/privacy': 'privacy.html', '/privacy.html': 'privacy.html', '/terms': 'terms.html', '/terms.html': 'terms.html', '/demo.webm': 'demo.webm' };
 // On the Mac the API is the page's own origin, so this replaces site/config.js (which is for a separately hosted site)
 const LOCAL_CONFIG = 'window.STATS_API = location.origin;\n';
 

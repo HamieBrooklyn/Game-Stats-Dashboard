@@ -3,6 +3,7 @@
 
 import { format, h } from './format.js';
 
+let chartCount = 0;
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => {
   const element = document.createElementNS(NS, tag);
@@ -36,6 +37,7 @@ export function sparkline(values, color = 'currentColor') {
 // series: [{ name, values, color, dashed?, muted? }] (values may hold null = no data)
 // options: { labels, format, partial (last slot still in progress), markers: [{ At, Text, Kind }], height }
 export function lineChart(series, options) {
+  const areaId = `area-${++chartCount}`;
   const labels = options.labels || [];
   const count = labels.length;
   const height = options.height || 180;
@@ -44,7 +46,8 @@ export function lineChart(series, options) {
   const tooltip = h('div', { class: 'tooltip', hidden: true, role: 'status' });
   root.append(tooltip);
   const all = series.flatMap((entry) => entry.values).filter((value) => typeof value === 'number');
-  const top = niceCeil(Math.max(0, ...all));
+  const limit = niceCeil(Math.max(0, ...all));
+  const top = options.format === 'int' ? Math.ceil(limit) : limit;
   let pinned = null;
 
   function draw() {
@@ -56,20 +59,21 @@ export function lineChart(series, options) {
     const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, height, role: 'img', 'aria-label': options.title || 'chart' });
 
     const axis = svg('g', { class: 'axis' });
-    for (let tick = 0; tick <= 3; tick++) {
-      const value = (top / 3) * tick;
+    const ticks = options.format === 'int' ? (top < 5 ? top : top % 4 === 0 ? 4 : 5) : 4;
+    for (let tick = 0; tick <= ticks; tick++) {
+      const value = (top / ticks) * tick;
       axis.append(svg('line', { class: 'gridline', x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value) }));
       const text = svg('text', { x: pad.left - 6, y: y(value) + 4, 'text-anchor': 'end' });
       text.textContent = format(value, ['pct', 'dur', 'usd'].includes(options.format) ? options.format : 'big');
       axis.append(text);
     }
-    const every = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotW / 64))));
-    labels.forEach((label, index) => {
-      if (index % every !== 0 && index !== count - 1) return;
+    const intervals = Math.min(count - 1, Math.max(1, Math.floor(plotW / 68)));
+    for (let tick = 0; tick <= intervals; tick++) {
+      const index = intervals ? Math.round(tick * (count - 1) / intervals) : 0;
       const text = svg('text', { x: x(index), y: height - 6, 'text-anchor': index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle' });
-      text.textContent = label;
+      text.textContent = labels[index];
       axis.append(text);
-    });
+    }
     chart.append(axis);
 
     for (const marker of options.markers || []) {
@@ -87,6 +91,21 @@ export function lineChart(series, options) {
         if (!point || index > solidEnd) return;
         d += `${d && points[index - 1] && index - 1 <= solidEnd ? 'L' : 'M'}${point[0].toFixed(1)},${point[1].toFixed(1)}`;
       });
+      if (options.area && entry === series[0]) {
+        const fade = svg('linearGradient', { id: areaId, x1: 0, x2: 0, y1: 0, y2: 1 });
+        fade.append(svg('stop', { offset: 0, 'stop-color': color, 'stop-opacity': .22 }),
+          svg('stop', { offset: 1, 'stop-color': color, 'stop-opacity': .015 }));
+        chart.append(fade);
+        // Close each stretch against the baseline separately so gaps stay empty.
+        let area = '';
+        points.forEach((point, index) => {
+          if (!point || index > solidEnd) return;
+          if (!points[index - 1]) area += `M${point[0]},${y(0)}`;
+          area += `L${point[0]},${point[1]}`;
+          if (!points[index + 1] || index === solidEnd) area += `L${point[0]},${y(0)}Z`;
+        });
+        chart.append(svg('path', { d: area, fill: `url(#${areaId})` }));
+      }
       const attrs = { fill: 'none', stroke: color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
       if (entry.dashed) attrs['stroke-dasharray'] = '4 4';
       chart.append(svg('path', { d, ...attrs }));
@@ -134,7 +153,8 @@ export function lineChart(series, options) {
           entry.name, h('span', { class: 'v' }, format(value ?? null, options.format))));
       });
       tooltip.hidden = false;
-      const left = Math.min(Math.max(px, 80), width - 80);
+      const half = tooltip.offsetWidth / 2;
+      const left = Math.min(Math.max(px, half), width - half);
       tooltip.style.left = `${(left / width) * 100}%`;
       tooltip.style.top = `${pad.top}px`;
     }

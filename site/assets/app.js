@@ -86,12 +86,12 @@ function signIn() {
   const secretBox = document.getElementById('secret-box');
   if (invite) {
     document.getElementById('sign-in-title').textContent = "You're invited";
-    document.getElementById('sign-in-note').textContent = "Sign in with Roblox. Roblox will ask which of your experiences to share: pick the games you work on, and you'll see their stats here.";
+    document.getElementById('sign-in-note').textContent = "Sign in with Roblox and choose the games you work on to see their stats.";
   }
   roblox.hidden = !options.roblox;
   roblox.href = `${API}/auth/roblox${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
   secretBox.open = !options.roblox;
-  if (!options.roblox) document.getElementById('sign-in-note').textContent = 'Roblox sign-in isn’t set up yet. The owner can use the dashboard secret.';
+  if (!options.roblox) document.getElementById('sign-in-note').textContent = 'Use your dashboard secret to view your Roblox game stats.';
   if (authError) {
     error.textContent = AUTH_ERRORS[authError] || 'Sign-in failed. Try again.';
     error.hidden = false;
@@ -201,7 +201,7 @@ function rangeWords() {
 
 // The game picker (a card for every game, with its Roblox icon) and the banner of the games' thumbnails
 const gamePicker = createPicker(document.getElementById('game'), (id) => go(state.page, id));
-const banner = createBanner(document.getElementById('banner'), (id) => go(state.page === 'people' ? 'overview' : state.page, id));
+const banner = createBanner(document.getElementById('banner'));
 
 // The picker's and the banner's titles, icons and players stay fresh on the pages that don't load every game
 setInterval(async () => {
@@ -220,8 +220,27 @@ setInterval(async () => {
 // The dialog the date and "Last ..." pickers open in
 const picker = document.body.appendChild(h('dialog', { id: 'picker' }));
 
+// Keep one navigation tree. On narrow screens the modal supplies focus trapping and Escape.
+const drawer = document.getElementById('drawer');
+const sidebar = document.querySelector('.sidebar');
+const narrow = matchMedia('(max-width: 860px)');
+function placeNavigation() {
+  drawer.close();
+  if (narrow.matches) drawer.append(sidebar);
+  else drawer.before(sidebar);
+}
+placeNavigation();
+narrow.addEventListener('change', placeNavigation);
+document.getElementById('open-nav').addEventListener('click', () => drawer.showModal());
+document.getElementById('close-nav').addEventListener('click', () => drawer.close());
+drawer.addEventListener('click', (event) => {
+  if (event.target === drawer || event.target.closest('a')) drawer.close();
+});
+
 function syncShell() {
   document.getElementById('page-title').textContent = PAGES[state.page];
+  document.title = `${PAGES[state.page]} · Game Stats`;
+  document.getElementById('initial').textContent = me?.name?.slice(0, 1).toUpperCase() || '';
   for (const link of document.querySelectorAll('.nav-item[data-page]')) {
     const page = link.dataset.page;
     link.href = `#/${page}${state.game !== 'all' ? `?game=${encodeURIComponent(state.game)}` : ''}`;
@@ -239,8 +258,8 @@ function syncShell() {
   setGames(state.games);
   gamePicker.update(state.games, state.game);
   gamePicker.hidden = state.page === 'people';
-  banner.update(state.game === 'all' ? state.games : state.games.filter((game) => game.id === state.game));
-  banner.hidden = state.page === 'people';
+  banner.hidden = state.page !== 'overview';
+  if (state.page === 'overview') banner.update(state.game === 'all' ? state.games : state.games.filter((game) => game.id === state.game));
 }
 
 const gameColor = (game) => `var(--game-${game.slot || 1})`;
@@ -271,6 +290,24 @@ function skeleton() {
 }
 
 // --- Pages ---
+const metricPaths = [
+  'M15 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 7M18 14a5 5 0 0 1 4 5v1',
+  'M15 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 10h6m-3-3v6',
+  'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
+  'M12 2 21 7v10l-9 5-9-5V7ZM9.5 9.5h5v5h-5z',
+  'M5 19 19 5M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+  'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
+];
+function metricIcon(index) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', metricPaths[index]);
+  icon.append(path);
+  return icon;
+}
+
 async function overviewAll(quiet, token) {
   const { data, changed } = await api(`/v1/overview?${rangeQuery()}`);
   if (token !== renderToken || (quiet && !changed)) return;
@@ -280,23 +317,34 @@ async function overviewAll(quiet, token) {
   const k = data.kpis;
   const rangeLabel = rangeWords();
   const tiles = h('div', { class: 'tiles' }, [
-    ['Playing now', k.online, 'int', 'Every server of every game, right now'],
     ['Players', k.playersSummed, 'int', 'Each game counts its players once; a person in two games counts twice'],
     ['New players', k.newPlayers, 'int'],
     ['Avg session', k.avgSession, 'dur'],
     ['Robux spent', k.robux, 'robux', 'Robux players spent (you keep about 70%)'],
     ['Payer conversion', k.conversion, 'pct', 'Paying player-days ÷ player-days'],
     ['D1 retention', k.d1, 'pct', 'New players back the next day, of the days old enough to know'],
-  ].map(([label, value, kind, hint]) => h('div', { class: 'tile', title: hint || '' },
+  ].map(([label, value, kind, hint], i) => h('div', { class: 'tile', title: hint || '' },
+    metricIcon(i),
     h('div', { class: 'tile-label' }, label), h('div', { class: 'tile-value' }, format(value, kind)),
-    h('div', { class: 'tile-foot' }, label === 'Players' ? 'summed across games' : label === 'Playing now' ? 'live' : rangeLabel))));
+    h('div', { class: 'tile-foot' }, label === 'Players' ? 'Sum across games' : rangeLabel))));
   const coverage = data.coverage.reporting < data.coverage.total
-    ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting; totals only include those.`)
+    ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting. Totals include only those games.`)
     : null;
   const since = state.range === 'update'
     ? h('p', { class: 'note' }, "Each game counts from its own latest update (the Games table says which), compared with the same time just before it.")
     : null;
-  show(engagedCard(data.engaged, engagedContext()), tiles, since, coverage, onlineCard(data.online), gamesTable(data.games), recentMilestones(data.milestones));
+  tiles.classList.add('overview-metrics');
+  const reporting = data.games.filter((game) => game.status.state !== 'unconfigured');
+  const count = reporting.length && reporting.every((game) => Number.isFinite(game.servers))
+    ? reporting.reduce((total, game) => total + game.servers, 0)
+    : null;
+  const now = h('section', { class: 'now' },
+    h('h2', {}, Number.isFinite(k.online) ? h('span', { class: 'live-dot' }) : null, 'Playing now'),
+    h('strong', {}, k.online?.toLocaleString() ?? '—'),
+    count !== null ? h('span', {}, `${count.toLocaleString()} active server${count === 1 ? '' : 's'}`) : null,
+    h('a', { href: '#/live' }, 'View live', h('span', { 'aria-hidden': 'true' }, '↗')));
+  show(h('div', { class: 'overview-live' }, onlineCard(data.online), now),
+    tiles, since, gamesTable(data.games, coverage), engagedCard(data.engaged, engagedContext()), recentMilestones(data.milestones));
 }
 
 // The latest milestones of every game (each game's Overview has them all, and what's next)
@@ -325,13 +373,22 @@ function engagedContext() {
 // Players online over 24 hours: the total, plus up to MAX_GAME_LINES games picked with the chips
 function onlineCard(online) {
   const host = h('div');
-  const chips = h('div', { class: 'filters', style: 'margin-bottom:8px' });
+  const chips = h('div', { class: 'compare-options' });
+  const toggle = h('summary');
+  const compare = h('details', { class: 'compare' }, toggle, chips);
+  compare.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !compare.contains(event.relatedTarget)) compare.open = false;
+  });
+  compare.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { compare.open = false; toggle.focus(); }
+  });
   const draw = () => {
     const series = [{ name: 'All games', values: online.total, color: 'var(--primary)' }];
     for (const entry of online.series) {
       const game = state.games.find((item) => item.name === entry.Name);
       if (game && state.shownGames.has(game.id)) series.push({ name: entry.Name, values: entry.Values, color: gameColor(game) });
     }
+    toggle.textContent = series.length > 1 ? `Compare (${series.length - 1})` : 'Compare games';
     chips.replaceChildren(...online.series.map((entry) => {
       const game = state.games.find((item) => item.name === entry.Name);
       if (!game) return null;
@@ -339,19 +396,28 @@ function onlineCard(online) {
       return h('button', {
         class: 'chip', type: 'button', 'aria-pressed': String(on),
         disabled: !on && state.shownGames.size >= MAX_GAME_LINES ? true : null,
-        onclick: () => { on ? state.shownGames.delete(game.id) : state.shownGames.add(game.id); draw(); },
-      }, h('span', { class: 'game-dot', style: `background:${gameColor(game)}` }), gameMark(game, 16), game.name);
+        onclick: (event) => {
+          const index = [...chips.children].indexOf(event.currentTarget);
+          if (on) state.shownGames.delete(game.id);
+          else state.shownGames.add(game.id);
+          draw();
+          chips.children[index]?.focus({ preventScroll: true });
+        },
+      }, gameMark(game, 20), game.name);
     }));
-    host.replaceChildren(lineChart(series, { labels: online.labels, format: 'int', title: 'Players online' }));
+    host.replaceChildren(lineChart(series, { labels: online.labels, format: 'int', title: 'Players online', area: true, height: 190 }));
   };
   draw();
   const hasSamples = online.total.some((value) => value !== null);
-  return card(null,
-    h('h3', { class: 'card-title' }, 'Players online', h('span', { class: 'meta' }, '5-minute averages, last 24 h, UTC · gaps = collector was off')),
-    hasSamples ? [chips, host] : h('p', { class: 'note' }, 'No samples yet: the collector takes one every 15 seconds.'));
+  return h('section', { class: 'card activity' },
+    h('div', { class: 'activity-head' },
+      h('div', {}, h('h2', { class: 'card-title' }, 'Players online'),
+        h('p', { class: 'note', title: 'Gaps indicate the collector was offline.' }, 'Last 24 hours · 5-minute averages in UTC')),
+      hasSamples && online.series.length ? compare : null),
+    hasSamples ? host : h('p', { class: 'note' }, 'No samples yet: the collector takes one every 15 seconds.'));
 }
 
-function gamesTable(games) {
+function gamesTable(games, coverage) {
   const withSince = state.range === 'update';
   const rows = games.map((game) => h('tr', {
     class: game.status.state === 'unconfigured' ? '' : 'row-link',
@@ -359,7 +425,7 @@ function gamesTable(games) {
     onclick: () => game.status.state !== 'unconfigured' && go('overview', game.id),
     onkeydown: (event) => { if (event.key === 'Enter' && game.status.state !== 'unconfigured') go('overview', game.id); },
   },
-  h('td', {}, gameLabel(game, 20)),
+  h('td', {}, gameLabel(game, 28)),
   h('td', {}, statusBadge(game.status)),
   h('td', { class: 'n' }, format(game.online, 'int')),
   h('td', { class: 'n' }, format(game.players, 'int')),
@@ -370,9 +436,14 @@ function gamesTable(games) {
   h('td', { class: 'n', title: game.released !== null ? `Released ${new Date(game.released * 86400000).toISOString().slice(0, 10)} (UTC)` : 'Not released yet' }, game.daysLive === null ? '—' : `${game.daysLive} d`),
   h('td', {}, game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : ''),
   withSince ? h('td', { title: game.since ? `${game.since.text} went live ${new Date(game.since.at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'No update recorded yet: the last 30 days' }, game.since ? `${game.since.text}, ${timeAgo(game.since.at)}` : '—') : null));
-  return card('Games', h('div', { class: 'table-wrap' }, h('table', {},
+  return card(null, h('div', { class: 'games-title' }, h('h2', { class: 'card-title' }, 'Games'), coverage),
+    h('div', { class: 'table-wrap' }, h('table', {},
     h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Players', 'New', 'Avg session', 'Robux', 'D1', 'Live', 'Trend', ...(withSince ? ['Since'] : [])].map((name, index) => h('th', { class: index >= 2 && index <= 8 ? 'n' : '' }, name)))),
     h('tbody', {}, rows))));
+}
+
+function overviewOrder(widget) {
+  return { Text: 0, Tiles: 1, Line: 2 }[widget.Type] ?? 3;
 }
 
 async function gamePage(tab, withRange, quiet, token) {
@@ -381,12 +452,18 @@ async function gamePage(tab, withRange, quiet, token) {
   const { data, changed } = await api(path);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
-  const head = h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' },
+  const head = h('div', { class: 'game-head' },
     gameMark({ ...data.game, slot: data.game.slot || game?.slot }, 28),
     h('strong', {}, data.game.name), statusBadge(data.status),
     data.status.state !== 'ok' ? h('span', { class: 'note' }, data.status.detail) : null);
-  const body = h('div', { style: 'display:grid;gap:16px' });
-  renderWidgets(data.widgets, body, {
+  const body = h('div', { class: 'widget-stack' });
+  // Keep the range notes, totals and trends together before the lifetime information.
+  const overview = tab === 'overview';
+  const widgets = overview
+    ? [...data.widgets].sort((a, b) => overviewOrder(a) - overviewOrder(b))
+    : data.widgets;
+  if (overview) body.classList.add('game-overview');
+  renderWidgets(widgets, body, {
     ...engagedContext(),
     owner: me?.role === 'owner',
     // A player's details on the Live page (only kept while they're online)
@@ -405,8 +482,8 @@ function pickGame(page) {
   const ready = state.games.filter((game) => game.status.state !== 'unconfigured' && game.status.state !== 'empty');
   show(card('Pick a game', h('p', { class: 'note', style: 'margin-bottom:10px' }, `${PAGES[page]} are per game.`),
     ready.length
-      ? h('div', { class: 'filters' }, ready.map((game) => h('button', { class: 'chip', type: 'button', onclick: () => go(page, game.id) },
-        gameMark(game, 18), game.name)))
+      ? h('div', { class: 'game-choices' }, ready.map((game) => h('button', { class: 'chip', type: 'button', onclick: () => go(page, game.id) },
+        gameMark(game, 40), game.name)))
       : h('p', { class: 'note' }, 'No game is reporting stats yet.')));
 }
 
@@ -415,10 +492,10 @@ async function moneyAll(quiet, token) {
   const { data, changed } = await api(`/v1/money?${rangeQuery()}`);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
-  const body = h('div', { style: 'display:grid;gap:16px' });
+  const body = h('div', { class: 'widget-stack' });
   renderWidgets(data.widgets, body);
   const coverage = data.coverage.reporting < data.coverage.total
-    ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting; totals only include those.`)
+    ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting. Totals include only those games.`)
     : null;
   show(coverage, body);
 }
@@ -428,7 +505,7 @@ async function promoAll(page, quiet, token) {
   const { data, changed } = await api(`/v1/${page}`);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
-  const body = h('div', { style: 'display:grid;gap:16px' });
+  const body = h('div', { class: 'widget-stack' });
   renderWidgets(data.widgets, body);
   show(body);
 }
@@ -459,7 +536,7 @@ async function liveAll(quiet, token) {
     card('Right now', h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
       h('tbody', {}, rows.map((game) => h('tr', { class: 'row-link', tabindex: '0', onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id) },
-        h('td', {}, gameLabel(game, 20)),
+        h('td', {}, gameLabel(game, 28)),
         h('td', {}, statusBadge(game.status)),
         h('td', { class: 'n' }, format(game.online, 'int')),
         h('td', { class: 'n', title: 'Players online now who played before' }, format(game.returning, 'int')),
@@ -478,7 +555,7 @@ async function iconsView(game, quiet, token) {
   });
   if (token !== renderToken) return;
   setAsOf(Math.floor(Date.now() / 1000));
-  show(h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, gameMark(game, 28), h('strong', {}, game.name)), ...parts);
+  show(h('div', { class: 'game-head' }, gameMark(game, 28), h('strong', {}, game.name)), ...parts);
 }
 
 async function feedbackPage(quiet, token) {
@@ -685,7 +762,11 @@ async function checkMilestones() {
 }
 setInterval(checkMilestones, MILESTONE_CHECK * 1000);
 
-window.addEventListener('hashchange', () => { readHash(); if (state.page !== 'people') lastInvite = null; render(); });
+window.addEventListener('hashchange', () => { readHash(); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; render(); });
+document.addEventListener('click', (event) => {
+  const compare = content.querySelector('.compare[open]');
+  if (compare && !compare.contains(event.target)) compare.open = false;
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render({ quiet: true }); checkMilestones(); } else clearTimeout(timer); });
 function setRange(range) {
   state.range = range;
@@ -729,14 +810,12 @@ rangeGroup.addEventListener('click', async (event) => {
   if (range !== state.range) setRange(range);
 });
 document.getElementById('refresh').addEventListener('click', () => { cache.clear(); render(); });
-for (const id of ['sign-out', 'sign-out-top']) {
-  document.getElementById(id)?.addEventListener('click', async () => {
-    await fetch(`${API}/auth/logout`, { method: 'POST' }).catch(() => {});
-    sessionStorage.removeItem('session');
-    cache.clear();
-    location.reload();
-  });
-}
+document.getElementById('sign-out').addEventListener('click', async () => {
+  await fetch(`${API}/auth/logout`, { method: 'POST' }).catch(() => {});
+  sessionStorage.removeItem('session');
+  cache.clear();
+  location.reload();
+});
 
 // Theme: system -> light -> dark
 const themeButton = document.getElementById('theme');

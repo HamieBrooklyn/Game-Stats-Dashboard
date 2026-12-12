@@ -100,25 +100,21 @@ export function createPicker(host, pick) {
 }
 
 // --- The banner: the games' Roblox thumbnails, one after another, with the game's icon, title and players ---
-// go(id) opens a game.
 const SHOW_FOR = 6000;
-export function createBanner(host, go) {
+export function createBanner(host) {
   let slides = []; // [{ game, url }]
   let at = 0;
   let timer = null;
   let key = '';
-  let away = false; // hidden by the page (People)
+  let away = false; // visible only on Overview
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const frames = [h('img', { class: 'banner-image', alt: '', referrerpolicy: 'no-referrer' }), h('img', { class: 'banner-image', alt: '', referrerpolicy: 'no-referrer' })];
-  const caption = h('div', { class: 'banner-caption' });
+  const caption = h('a', { class: 'banner-caption' });
   const dots = h('div', { class: 'banner-dots' });
   let front = 0;
   host.replaceChildren(...frames, h('div', { class: 'banner-shade' }), caption, dots);
-  host.addEventListener('click', (event) => {
-    if (event.target.closest('.banner-dots')) return;
-    const slide = slides[at];
-    if (slide) go(slide.game.id);
-  });
+  host.addEventListener('focusin', () => clearInterval(timer));
+  host.addEventListener('focusout', () => restart());
   host.addEventListener('mouseenter', () => clearInterval(timer));
   host.addEventListener('mouseleave', () => restart());
 
@@ -147,6 +143,7 @@ export function createBanner(host, go) {
   function drawCaption() {
     const game = slides[at]?.game;
     if (!game) return;
+    caption.href = `#/overview?game=${encodeURIComponent(game.id)}`;
     caption.replaceChildren(
       gameMark(game, 44),
       h('div', { class: 'banner-text' },
@@ -157,7 +154,7 @@ export function createBanner(host, go) {
 
   function restart() {
     clearInterval(timer);
-    if (slides.length > 1 && !still.matches) timer = setInterval(() => showSlide(at + 1), SHOW_FOR);
+    if (!away && slides.length > 1 && !still.matches && !host.matches(':hover, :focus-within')) timer = setInterval(() => showSlide(at + 1), SHOW_FOR);
   }
 
   return {
@@ -188,7 +185,9 @@ export function createBanner(host, go) {
       } else clearInterval(timer);
     },
     set hidden(value) {
+      if (value === away) return;
       away = value;
+      restart();
       host.hidden = away || !slides.length;
     },
   };
