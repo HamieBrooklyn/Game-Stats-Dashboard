@@ -2,6 +2,8 @@
 // whether they're back (returning) or new, with how they first found the game (Roblox's acquisition source: Home,
 // ads, friends, search...) under their name and as a filter. Click a player to focus them (a short summary under their server),
 // click again or "More" for everything their save says (a dialog). Click a server's name to see only it.
+// Who's AFK (no input for 2 minutes) or tabbed out (Roblox's window not focused) is dimmed, with a tag saying
+// for how long, and is a filter too (games on a Spotlight Admin copy that sends it).
 // The focus survives the page's 15-second refreshes. "Join server" (on a server, or a focused player) opens Roblox
 // in that very server. Below it, "Your players also like" (tasteWidget): the games
 // and genres they favorited on Roblox, for everyone, returning or new players, online now or over 7 days.
@@ -11,6 +13,7 @@ import { format, h, timeAgo } from './format.js';
 const focus = { game: null, server: null, player: null }; // player: user id (or name, when it has none)
 let filter = 'all'; // 'all' | 'returning' | 'new'
 let sourceFilter = 'all'; // 'all' or a source name (Ads, HomeRecommendation...)
+let awayFilter = 'all'; // 'all' | 'active' | 'Idle' | 'Tabbed'
 
 const KIND_TEXT = { returning: 'Returning', new: 'New', unknown: 'Not read yet' };
 
@@ -27,6 +30,16 @@ const SOURCES = {
   Other: ['Links', 'a share link, chat or a notification'],
   PendingAttribution: ['Pending', "not known yet (Roblox hasn't worked it out)"],
 };
+// Away (the heartbeat's presence): the tag on the avatar, and the longer words
+const AWAY = { Idle: ['AFK', 'AFK (no input)'], Tabbed: ['Tab', 'Tabbed out'] };
+function shortFor(since) {
+  const seconds = Math.max(0, Math.round(Date.now() / 1000 - since));
+  return seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m` : `${Math.floor(seconds / 3600)}h`;
+}
+const awayLong = (away) => (away ? `${AWAY[away.Kind][1]} for ${timeAgo(away.Since).replace(' ago', '')}` : null);
+const awayTag = (away) => (away ? h('span', { class: `pl-away ${away.Kind}` }, `${AWAY[away.Kind][0]} ${shortFor(away.Since)}`) : null);
+const awayMatch = (person) => awayFilter === 'all' || (awayFilter === 'active' ? !person.Away : person.Away?.Kind === awayFilter);
+
 const sourceShort = (source) => SOURCES[source]?.[0] || source;
 const sourceLong = (source) => (source ? `First came from ${SOURCES[source]?.[1] || source}` : null);
 
@@ -207,6 +220,19 @@ export function serversWidget(widget, ctx = {}) {
         sourceChip('all', 'Anywhere', widget.Online, 'Everyone online'),
         sources.map(([source, count]) => sourceChip(source, sourceShort(source), count, sourceLong(source))))
       : null;
+    // AFK and tabbed out: only for games that send it
+    const presence = Boolean(widget.Presence);
+    if (!presence) awayFilter = 'all';
+    const awayChip = (id, label, count, title) => h('button', { class: 'chip', type: 'button', title, 'aria-pressed': String(awayFilter === id), onclick: () => { awayFilter = id; draw(); } },
+      id === 'Idle' || id === 'Tabbed' ? h('span', { class: `away-dot ${id}`, 'aria-hidden': 'true' }) : null, label, h('span', { class: 'muted' }, format(count, 'int')));
+    const awayRow = presence
+      ? h('div', { class: 'filters src-filters', role: 'group', 'aria-label': 'Active or away' },
+        h('span', { class: 'src-filters-label muted' }, 'Right now'),
+        awayChip('all', 'Everyone', widget.Online, 'Everyone online'),
+        awayChip('active', 'Active', Math.max(0, widget.Online - widget.Idle - widget.Tabbed), 'Playing: not AFK or tabbed out'),
+        awayChip('Idle', 'AFK', widget.Idle, 'No input for 2 minutes or more'),
+        awayChip('Tabbed', 'Tabbed out', widget.Tabbed, "Roblox's window isn't focused (another app, or the app in the background)"))
+      : null;
     const head = h('div', { class: 'servers-head' },
       h('h3', { class: 'card-title' }, focus.server ? `Server ${focus.server.slice(0, 8)}` : 'Servers',
         h('span', { class: 'meta' }, widget.Known ? `${format(widget.Returning, 'int')} of ${format(widget.Known, 'int')} players are back` : 'Reading who they are…')),
@@ -216,6 +242,7 @@ export function serversWidget(widget, ctx = {}) {
         chip('new', 'New', widget.New),
         focus.server ? h('button', { class: 'button small', type: 'button', onclick: () => { focus.server = null; draw(); } }, '← All servers') : null));
     if (!servers.length) return root.replaceChildren(head, h('p', { class: 'note' }, 'No servers running right now.'));
+    if (awayRow) head.append(awayRow);
     if (sourceRow) head.append(sourceRow);
     const cards = shown.map((server) => {
       const people = [...server.People].sort((a, b) => (b.Kind === 'returning') - (a.Kind === 'returning') || (b.Session || 0) - (a.Session || 0));
@@ -231,21 +258,23 @@ export function serversWidget(widget, ctx = {}) {
           h('span', { class: 'srv-count' }, `${format(server.Players, 'int')} player${server.Players === 1 ? '' : 's'}`)),
         h('div', { class: 'srv-meta' },
           h('span', {}, `v${server.Version}`), h('span', {}, `up ${format(server.Uptime, 'dur')}`), h('span', {}, `${format(server.Fps, 'int')} FPS`),
+          server.Idle + server.Tabbed ? h('span', { class: 'srv-away', title: [server.Idle ? `${server.Idle} AFK` : null, server.Tabbed ? `${server.Tabbed} tabbed out` : null].filter(Boolean).join(' · ') },
+            h('span', { class: 'away-dot Idle', 'aria-hidden': 'true' }), `${server.Idle + server.Tabbed} away`) : null,
           share !== null ? h('span', { class: 'srv-back' }, h('span', { class: 'srv-back-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${share * 100}%` })), `${server.Returning} back · ${server.New} new`) : null,
           joinButton(server)),
         people.length
           ? h('div', { class: 'srv-people' }, people.map((person) => {
             const key = keyOf(person);
-            const match = (filter === 'all' || person.Kind === filter) && (sourceFilter === 'all' || person.Source === sourceFilter);
+            const match = (filter === 'all' || person.Kind === filter) && (sourceFilter === 'all' || person.Source === sourceFilter) && awayMatch(person);
             return h('button', {
-              class: `pl${match ? '' : ' dim'}`, type: 'button', 'aria-pressed': String(key === focus.player),
-              title: [`${person.DisplayName || person.Name} (@${person.Name})`, KIND_TEXT[person.Kind], sourceLong(person.Source)].filter(Boolean).join(' · '),
+              class: `pl${match ? '' : ' dim'}${person.Away ? ` away ${person.Away.Kind}` : ''}`, type: 'button', 'aria-pressed': String(key === focus.player),
+              title: [`${person.DisplayName || person.Name} (@${person.Name})`, awayLong(person.Away), KIND_TEXT[person.Kind], sourceLong(person.Source)].filter(Boolean).join(' · '),
               onclick: () => {
                 if (focus.player === key) return openPlayer(game, person, ctx); // a second click: everything about them
                 focus.player = key;
                 draw();
               },
-            }, h('span', { class: 'pl-pic' }, avatar(person, 52), badge(person)), h('span', { class: 'pl-name' }, person.DisplayName || person.Name),
+            }, h('span', { class: 'pl-pic' }, avatar(person, 52), awayTag(person.Away), badge(person)), h('span', { class: 'pl-name' }, person.DisplayName || person.Name),
               person.Source ? h('span', { class: `pl-src src-${person.Source}` }, sourceShort(person.Source)) : null);
           }))
           : h('p', { class: 'note' }, server.Players ? 'The server didn\'t list its players.' : 'Empty.'),
@@ -261,6 +290,7 @@ export function serversWidget(widget, ctx = {}) {
           // The rest as short labelled facts, two to a row in a narrow card
           h('dl', { class: 'pl-focus-facts' },
             [
+              presence ? ['Right now', focused.Away ? awayLong(focused.Away) : 'Active'] : null,
               focused.Source ? ['Came from', focused.Source === 'PendingAttribution' ? 'Not known yet' : sourceShort(focused.Source), sourceLong(focused.Source)] : null,
               ...(focused.Kind !== 'unknown' && focused.Playtime !== undefined ? [
                 ['Played', format(focused.Playtime, 'dur')],
@@ -279,6 +309,8 @@ export function serversWidget(widget, ctx = {}) {
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot returning' }), 'Returning (×visits; + played before stats)'),
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot new' }), 'New'),
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot unknown' }), 'Not read yet'),
+        presence ? h('span', { class: 'legend-item', title: 'No input (keys, mouse, touch, gamepad) for 2 minutes or more' }, h('span', { class: 'pl-away Idle static' }, 'AFK'), 'no input for 2+ min') : null,
+        presence ? h('span', { class: 'legend-item', title: "Roblox's window isn't focused: another app or tab, or the app in the background" }, h('span', { class: 'pl-away Tabbed static' }, 'Tab'), 'tabbed out') : null,
         h('span', { class: 'note' }, 'Click a player to focus them, again for everything about them.'),
         sources.length ? h('span', { class: 'note' }, "Under each name: how they first found the game, as Roblox counts it (their first visit's way in, not today's).") : null),
       h('div', { class: `srv-grid${focus.server ? ' one' : ''}` }, cards));

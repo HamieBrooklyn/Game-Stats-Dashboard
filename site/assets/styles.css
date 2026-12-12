@@ -753,6 +753,14 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .pl-badge { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 999px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--primary-foreground); }
 .pl-badge.returning { background: var(--primary); }
 .pl-badge.new { background: var(--success); color: #fff; }
+/* AFK (no input) and tabbed out: the avatar fades, a tag over it says which and for how long */
+.pl.away .pl-img img, .pl.away .pl-initial { filter: grayscale(.85); opacity: .5; }
+.pl-away { position: absolute; left: 50%; top: -3px; transform: translateX(-50%); z-index: 1; font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 999px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--card); }
+.pl-away.static { position: static; transform: none; box-shadow: none; margin-right: 6px; }
+.pl-away.Idle, .away-dot.Idle { background: var(--warning); color: var(--card); }
+.pl-away.Tabbed, .away-dot.Tabbed { background: var(--foreground); color: var(--card); }
+.away-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; margin-right: 6px; }
+.srv-away { display: inline-flex; align-items: center; color: var(--warning); font-weight: 600; }
 .pl-name { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
 .pl[aria-pressed="true"] .pl-name { color: var(--foreground); font-weight: 600; }
 /* How they first found the game (Roblox's acquisition source) */

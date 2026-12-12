@@ -534,12 +534,13 @@ async function liveAll(quiet, token) {
       : `playing now${Number.isFinite(game.servers) ? ` · ${format(game.servers, 'int')} server${game.servers === 1 ? '' : 's'}` : ''}`)))) : null,
     onlineCard(data.online),
     card('Right now', h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
+      h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Away', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
       h('tbody', {}, rows.map((game) => h('tr', { class: 'row-link', tabindex: '0', onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id) },
         h('td', {}, gameLabel(game, 28)),
         h('td', {}, statusBadge(game.status)),
         h('td', { class: 'n' }, format(game.online, 'int')),
         h('td', { class: 'n', title: 'Players online now who played before' }, format(game.returning, 'int')),
+        h('td', { class: 'n', title: "AFK (no input for 2+ minutes) or tabbed out; — for a game whose Spotlight Admin doesn't send it yet" }, format(game.away, 'int')),
         h('td', { class: 'n' }, format(game.servers, 'int')))))))));
 }
 

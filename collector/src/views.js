@@ -216,7 +216,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       const t = entry?.totals;
       return {
         id: row.game.id, name: row.game.name, slot: row.game.slot, icon: row.game.icon || null, thumbs: row.game.thumbs || [], status: row.status,
-        online: row.online, servers: row.servers, returning: row.returning ?? null,
+        online: row.online, servers: row.servers, returning: row.returning ?? null, away: row.away ?? null,
         players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
         avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
         d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
@@ -239,7 +239,7 @@ function prepare(games, db, at) {
   const ids = new Set(games.map((game) => game.id));
   const feed = db.salesSince(at - 86400).filter((sale) => ids.has(sale.game)); // the sales feed: the last 24 hours
   const contexts = games.map((game) => gameContext(game, games, db, sources, feed, at));
-  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, launch: ctx.launch || null }));
+  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, away: ctx.live ? ctx.live.away : null, launch: ctx.launch || null }));
   const configured = games.filter((game) => game.universeId);
   const shared = {
     feed,

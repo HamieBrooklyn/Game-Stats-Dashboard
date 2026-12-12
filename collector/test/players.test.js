@@ -8,7 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from '../src/db.js';
 import { createPlayers, findBlock, summarizeSave, personOf, sourceName } from '../src/players.js';
-import { liveTab } from '../src/query.js';
+import { awayOf, liveTab } from '../src/query.js';
 import { buildViews } from '../src/views.js';
 import * as S from '../src/stats.js';
 
@@ -93,6 +93,33 @@ test('where each player first came from: the heartbeat first, else their save; c
   assert.deepEqual(widget.Sources, { Ads: 2, Friends: 1, PendingAttribution: 1, Search: 1 });
   assert.deepEqual(widget.Servers.find((row) => row.Id === 'srv-2').Sources, { Ads: 1 });
 
+});
+
+test('AFK and tabbed out: from the heartbeat\'s Away, counted per server and in all; nothing for games that don\'t send it', () => {
+  const at = 200000;
+  const base = { Players: 3, Version: 1, Uptime: 60, Fps: 60, Private: false, At: at };
+  const server = { ...base, Id: 'job-a', Names: ['Alpha', 'Beta', 'Gamma'],
+    Away: { Alpha: { Kind: 'Idle', Since: at - 300 }, Beta: { Kind: 'Tabbed', Since: at + 20 }, Nobody: { Kind: 'Idle', Since: at } } };
+  assert.deepEqual(awayOf(server, 'Alpha', at), { Kind: 'Idle', Since: at - 300 });
+  assert.deepEqual(awayOf(server, 'Beta', at), { Kind: 'Tabbed', Since: at }, 'a game server clock ahead of ours');
+  assert.equal(awayOf(server, 'Gamma', at), null, 'active');
+  assert.equal(awayOf({ Away: { A: { Kind: 'Sleeping', Since: at } } }, 'A', at), null);
+  assert.equal(awayOf({ Away: { A: { Kind: 'Idle' } } }, 'A', at), null);
+  assert.equal(awayOf({ Away: [] }, 'A', at), null, 'an empty Away comes as an array');
+  assert.equal(awayOf({}, 'A', at), null);
+
+  const other = { ...base, Id: 'job-b', Players: 1, Names: ['Delta'], Away: [] };
+  const live = liveTab({ id: 'g' }, () => null, [server, other], at);
+  const widget = live.widgets.find((entry) => entry.Type === 'Servers');
+  assert.deepEqual([widget.Presence, widget.Idle, widget.Tabbed, live.away], [true, 1, 1, 2]);
+  assert.deepEqual(widget.Servers.map((row) => [row.Id, row.Idle, row.Tabbed]), [['job-a', 1, 1], ['job-b', 0, 0]]);
+  assert.deepEqual(widget.Servers[0].People.map((person) => person.Away?.Kind ?? null), ['Idle', 'Tabbed', null]);
+  assert.ok(live.widgets[0].Items.some((item) => item.Label.startsWith('Away') && item.Value === 2));
+
+  const old = liveTab({ id: 'g' }, () => null, [{ ...base, Id: 'job-c', Names: ['Alpha'] }], at);
+  const oldWidget = old.widgets.find((entry) => entry.Type === 'Servers');
+  assert.deepEqual([oldWidget.Presence, old.away], [false, null]);
+  assert.ok(!old.widgets[0].Items.some((item) => item.Label.startsWith('Away')), 'no Away tile');
 });
 
 test('join server: the place the server runs in, else the game\'s start place; none for private or Studio servers', () => {
