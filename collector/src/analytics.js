@@ -106,14 +106,14 @@ export function createAnalyticsClient(apiKey, { base = API, fetchImpl = fetch, p
           body: body ? JSON.stringify(body) : undefined,
         });
       } catch (error) {
-        if (attempt >= 3) throw new Error(`network: ${error.message}`);
+        if (method === 'PATCH' || attempt >= 3) throw new Error(`network: ${error.message}`);
         await sleep(2000 * attempt);
         continue;
       }
       const text = await response.text();
       let json = null;
       try { json = JSON.parse(text); } catch {}
-      if ((response.status === 429 || response.status >= 500) && attempt < 3) {
+      if (method !== 'PATCH' && (response.status === 429 || response.status >= 500) && attempt < 3) {
         const retryAfter = Number(response.headers.get('retry-after'));
         await sleep(retryAfter > 0 ? retryAfter * 1000 : 3000 * attempt);
         continue;

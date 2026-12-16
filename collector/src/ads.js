@@ -1,4 +1,4 @@
-// Ads Manager, live: every campaign of the account (Open Cloud's Ads API, the same key: it needs ad.campaign:read)
+// Ads Manager, live: campaigns across accounts for our games (Open Cloud's Ads API, the same key: ad.campaign:read, plus ad.campaign:write for owner actions)
 // and Roblox's hourly sponsored-ad numbers per ad (the Analytics Query API: SponsoredAdsImpressions,
 // SponsoredAdsClicks, SponsoredAdsSpendUsd at OneHour, by AdId), every 5 minutes. Roblox fills the current hour
 // as it goes (about 5 minutes behind), so the last hours are read again each time.
@@ -16,6 +16,7 @@ import { wilson } from './money.js';
 
 const ADS_API = '/ads-management/v1';
 const EVERY = 5 * 60 * 1000;
+const STALE = 3 * EVERY / 1000; // three missed polls, in seconds
 const FIRST_DELAY = 30 * 1000;
 const REREAD_HOURS = 6; // hours read again every time (Roblox can still add to them)
 const BACKFILL_DAYS = 7; // read once per game, in BACKFILL_CHUNK-hour pieces (Roblox limits a query's data points)
@@ -27,7 +28,7 @@ const RATIO_DAYS = 7;
 const IMAGE_MAX_AGE = 86400; // image addresses expire: asked again daily
 const METRICS = { impressions: 'SponsoredAdsImpressions', clicks: 'SponsoredAdsClicks', spend: 'SponsoredAdsSpendUsd' };
 
-const micros = (value) => (Number.isFinite(Number(value)) ? Number(value) / 1e6 : null);
+const micros = (value) => (value != null && Number.isFinite(Number(value)) ? Number(value) / 1e6 : null);
 
 // A campaign as the dashboard keeps it
 export function campaignOf(raw, ads = []) {
@@ -43,6 +44,17 @@ export function campaignOf(raw, ads = []) {
     updateTime: raw.updateTime || null,
     ads: ads.map((ad) => ({ id: String(ad.id), asset: ad.creativeAssetId ? String(ad.creativeAssetId) : null, status: ad.status || null, review: ad.reviewStatus || null, delivery: ad.deliveryStatus || null })),
   };
+}
+
+// ACTIVE can outlast the schedule. A cached ad can even say SERVING after the campaign ended.
+function editable(campaign, at) {
+  return ['ACTIVE', 'PAUSED'].includes(campaign.status) && (!campaign.end || campaign.end > at)
+    && !campaign.reasons.some((reason) => ['COMPLETED', 'EXPIRED', 'CANCELLED', 'QPP_AUTO_PAUSED'].includes(reason));
+}
+
+function serving(campaign, at) {
+  return editable(campaign, at) && campaign.status === 'ACTIVE' && campaign.delivery === 'SERVING'
+    && (!campaign.start || campaign.start <= at);
 }
 
 // The three hourly series (seriesOf, by AdId) as ad_hours rows
@@ -84,38 +96,114 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
   let timer = null, running = false, daysAt = 0, refused = false;
   const byUniverse = () => new Map(games.filter((game) => game.universeId).map((game) => [String(game.universeId), game]));
 
-  async function listCampaigns() {
-    const list = [];
-    let token = '';
-    for (let page = 0; page < 20; page++) {
-      const answer = await client.call('GET', `${base}${ADS_API}/campaigns?maxPageSize=100${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`);
-      list.push(...(answer?.campaigns || []));
-      token = answer?.nextPageToken;
-      if (!token) break;
-    }
-    return list;
+  // A poll that started before a change must never overwrite its result.
+  let pending = Promise.resolve();
+  function serial(task) {
+    const next = pending.then(task);
+    pending = next.catch(() => {});
+    return next;
   }
 
-  // Every campaign with its ads (a campaign's ads are asked again only when it changed)
+  const campaignUrl = (id) => `${base}${ADS_API}/campaigns/${encodeURIComponent(id)}`;
+  async function list(url, field, filters = '') {
+    const items = [];
+    let token = '';
+    do {
+      const answer = await client.call('GET', `${url}?maxPageSize=100${filters}${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`);
+      items.push(...(answer[field] || []));
+      token = answer.nextPageToken;
+    } while (token);
+    return items;
+  }
+  const listAds = (id) => list(`${campaignUrl(id)}/ads`, 'ads');
+
+  // Delivery, review and individual ad status can change without a campaign edit.
   async function readCampaigns(at) {
     const saved = new Map((db.promo('$ads', 'campaigns')?.value || []).map((campaign) => [campaign.id, campaign]));
     const campaigns = [];
-    for (const raw of await listCampaigns()) {
-      const old = saved.get(String(raw.id));
-      if (old?.adsRead && old.updateTime === raw.updateTime) {
-        campaigns.push({ ...campaignOf(raw), ads: old.ads, adsRead: true });
+    const ours = byUniverse();
+    // Without targetUniverseIds Roblox only lists the personal account, missing group campaigns.
+    const ids = [...ours.keys()];
+    const found = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const filters = ids.slice(i, i + 10).map((id) => '&targetUniverseIds=' + encodeURIComponent(id)).join('');
+      found.push(...await list(`${base}${ADS_API}/campaigns`, 'campaigns', filters));
+    }
+    for (const raw of found) {
+      const campaign = campaignOf(raw);
+      const old = saved.get(campaign.id);
+      const active = ours.has(campaign.universe) && campaign.status === 'ACTIVE' && editable(campaign, at);
+      if (!active && old?.adsRead && old.updateTime === raw.updateTime) {
+        campaigns.push({ ...campaign, ads: old.ads, adsRead: true });
         continue;
       }
       try {
-        const ads = (await client.call('GET', `${base}${ADS_API}/campaigns/${encodeURIComponent(raw.id)}/ads?maxPageSize=100`))?.ads || [];
-        campaigns.push({ ...campaignOf(raw, ads), adsRead: true });
+        campaigns.push({ ...campaignOf(raw, await listAds(raw.id)), adsRead: true });
       } catch (error) {
         log(`ads: reading campaign ${raw.id}'s ads failed: ${error.message}`);
-        campaigns.push({ ...campaignOf(raw), ads: old?.ads || [] }); // asked again next time
+        campaigns.push({ ...campaign, ads: old?.ads || [], adsRead: false });
       }
     }
     db.putPromo('$ads', 'campaigns', campaigns, at);
     return campaigns;
+  }
+
+  // Only an explicit status change for a known campaign or one of its ads. Never forward a client body.
+  async function setStatus(input, who, onSaved) {
+    const { game, campaign, target, ad, status } = input || {};
+    const single = target === 'ad';
+    if (!['ACTIVE', 'PAUSED'].includes(status) || !['campaign', 'ad'].includes(target)
+      || (single ? typeof ad !== 'string' || !ad : ad !== undefined)) throw new Error('Choose an ad or campaign to pause or resume.');
+    const saved = db.promo('$ads', 'campaigns');
+    const index = saved?.value.findIndex((item) => item.id === campaign);
+    const old = saved?.value[index];
+    if (!old || byUniverse().get(old.universe)?.id !== game || !game || (single && !old.ads.some((item) => item.id === ad))) {
+      throw new Error('This ad or campaign is not in this game.');
+    }
+    const url = campaignUrl(old.id);
+    const read = async () => {
+      const raw = await client.call('GET', url);
+      if (String(raw?.id) !== campaign || String(raw.targetUniverseId) !== old.universe) throw new Error('Campaign mismatch');
+      return { ...campaignOf(raw, await listAds(campaign)), adsRead: true };
+    };
+    const save = (current) => {
+      saved.value[index] = current;
+      db.putPromo('$ads', 'campaigns', saved.value, saved.at); // other campaigns were not refreshed
+      onSaved?.();
+    };
+    const select = (current) => single ? current.ads.find((item) => item.id === ad) : current;
+    let current;
+    try {
+      current = await read();
+    } catch {
+      throw new Error('Could not verify this campaign with Roblox. Refresh and try again.');
+    }
+    const item = select(current);
+    if (!editable(current, S.now()) || (single && current.status !== 'ACTIVE') || !item
+      || item.status !== (status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE')
+      || (status === 'ACTIVE' && (!Number.isFinite(current.budget?.usd) || current.budget.usd !== input.budget?.usd || current.budget.type !== input.budget?.type))) {
+      save(current);
+      throw new Error('The status or budget changed, or delivery ended. Review the latest campaign before trying again.');
+    }
+    log(`ads: ${who.id} requested ${status} for ${game}/${campaign}${single ? '/' + ad : ''}`);
+    try {
+      await client.call('PATCH', single ? `${url}/ads/${encodeURIComponent(item.id)}` : url, { status });
+    } catch (error) {
+      if ([401, 403].includes(error.status)) throw new Error('Roblox denied this change. Check the collector key’s ad.campaign:write permission and account access.');
+      if ([400, 404, 409].includes(error.status)) throw new Error('Roblox declined the change. Check the campaign in Ads Manager.');
+      // The request may have succeeded even if the connection failed. Read it back before reporting success.
+    }
+    let updated;
+    try {
+      updated = await read();
+    } catch {
+      save({ ...current, adsRead: false });
+      throw new Error('Could not confirm the change. Check Ads Manager before trying again.');
+    }
+    save(updated);
+    if (select(updated)?.status !== status) throw new Error('Roblox has not confirmed the change. Check Ads Manager before trying again.');
+    log(`ads: confirmed ${status} for ${game}/${campaign}${single ? '/' + ad : ''}`);
+    return { ok: true, status };
   }
 
   async function readHours(game, from, to) {
@@ -151,11 +239,12 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
       const at = S.now();
       let campaigns;
       try {
-        campaigns = await readCampaigns(at);
+        campaigns = await serial(() => readCampaigns(at));
         refused = false;
         db.sourceOk('$ads', 'campaigns', at);
       } catch (error) {
         db.sourceFailed('$ads', 'campaigns', error.message, at);
+        changed = true;
         if (error.status === 401 || error.status === 403) {
           if (!refused) log(`ads: Roblox refused the key for Ads Manager: give it ad.campaign:read (${error.message})`);
           refused = true;
@@ -206,6 +295,7 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
 
   return {
     refresh,
+    setStatus: (input, who, onSaved = onChange) => serial(() => setStatus(input, who, onSaved)),
     start() {
       const loop = async () => {
         await refresh();
@@ -254,16 +344,17 @@ function windowSum(rows, fromHour, toHour, partialHour = null, fraction = 1) {
   return out;
 }
 
-// One game's (or every game's) ad numbers: { rows, campaigns, days, ratio }
+// One game's ad numbers and the time Ads Manager was last checked.
 export function adsData(game, db, at = S.now()) {
-  const campaigns = (db.promo('$ads', 'campaigns')?.value || []).filter((campaign) => campaign.universe === String(game.universeId));
+  const snapshot = db.promo('$ads', 'campaigns');
+  const campaigns = (snapshot?.value || []).filter((campaign) => campaign.universe === String(game.universeId));
   const rows = db.adHours(game.id, S.hourOf(at) - 40 * 24);
   const days = db.promo(game.id, 'adDays')?.value || {};
-  return { game, campaigns, rows, days };
+  return { game, campaigns, rows, days, checked: snapshot?.at };
 }
 
 // The Ads page's widgets for one game (list of one) or several (the all-games page): tiles for today so far,
-// clicks and spend per hour, every campaign, each ad image (one game), and Roblox's days
+// clicks and spend per hour, every campaign, live ads grouped by campaign, and Roblox's days
 export function adsWidgets(list, db, at, { perGame = false } = {}) {
   const hour = S.hourOf(at), today = S.dayOf(at);
   const fraction = (at - hour * 3600) / 3600;
@@ -296,6 +387,7 @@ export function adsWidgets(list, db, at, { perGame = false } = {}) {
       { Label: 'Clicks', Value: now.clicks, Prev: before.clicks, Format: 'int' },
       { Label: 'Click rate', Value: div(now.clicks, now.impressions), Prev: div(before.clicks, before.impressions), Format: 'pct' },
       { Label: 'Cost per click', Value: div(now.spend, now.clicks), Prev: div(before.spend, before.clicks), Format: 'usd', Good: 'down' },
+      { Label: 'Cost per 1K impressions', Value: div(now.spend * 1000, now.impressions), Prev: div(before.spend * 1000, before.impressions), Format: 'usd', Good: 'down' },
       { Label: 'Plays (estimated)', Value: estimated ? plays : null, Prev: estimated ? playsBefore : null, Format: 'int' },
       { Label: 'Cost per play (est.)', Value: estimated ? div(spend, plays) : null, Prev: estimated ? div(spendBefore, playsBefore) : null, Format: 'usd', Good: 'down' },
     ],
@@ -314,11 +406,11 @@ export function adsWidgets(list, db, at, { perGame = false } = {}) {
     Type: 'Line', Title: title, Format: format, Partial: true, Labels: hours.map(hourLabel),
     Series: [{ Name: 'Last 24 hours', Values: perHour(field) }, { Name: '24 hours before', Values: perHour(field, 24) }],
   });
-  const widgets = [note, tiles, line('Ad clicks per hour', 'clicks', 'int'), line('Spend per hour (USD)', 'spend', 'usd')];
-  widgets.push(campaignTable(campaigns, all, at, perGame));
-  if (!perGame && list.length === 1) widgets.push(adImages(campaigns, list[0].rows, db, at));
-  widgets.push(robloxDays(list, today));
-  return widgets;
+  return [
+    note, tiles, adImages(campaigns, all, db, at, list[0]?.checked),
+    line('Ad clicks per hour', 'clicks', 'int'), line('Spend per hour (USD)', 'spend', 'usd'),
+    campaignTable(campaigns, all, at, perGame), robloxDays(list, today),
+  ];
 }
 
 // Every campaign that ran in the last 7 days or is on, most spent first
@@ -335,8 +427,8 @@ function campaignTable(campaigns, rows, at, perGame) {
     if (row.hour > hour - 7 * 24) entry.week += row.spend;
     totals.set(id, entry);
   }
-  const shown = campaigns.filter((campaign) => campaign.status === 'ACTIVE' || totals.get(campaign.id)?.week > 0)
-    .sort((a, b) => (b.status === 'ACTIVE') - (a.status === 'ACTIVE') || (totals.get(b.id)?.week || 0) - (totals.get(a.id)?.week || 0));
+  const shown = campaigns.filter((campaign) => (campaign.status === 'ACTIVE' && editable(campaign, at)) || totals.get(campaign.id)?.week > 0)
+    .sort((a, b) => Number(serving(b, at)) - Number(serving(a, at)) || (totals.get(b.id)?.week || 0) - (totals.get(a.id)?.week || 0));
   const statusText = (campaign) => {
     if (campaign.status !== 'ACTIVE') return campaign.status ? campaign.status[0] + campaign.status.slice(1).toLowerCase() : '—';
     const reasons = (campaign.reasons || []).filter((reason) => reason !== 'PAUSED').map((reason) => reason.toLowerCase().replace(/_/g, ' '));
@@ -357,50 +449,75 @@ function campaignTable(campaigns, rows, at, perGame) {
   };
 }
 
-// Each ad image of the campaigns on now (or that ran in the last 24 hours): its click rate over the last 24 hours
-// against its campaign's, "clearly" meaning beyond a 90% interval
-export function adImages(campaigns, rows, db, at) {
+// A short projection at the campaign's recent pace. Ignore the partial launch and current hours,
+// include quiet hours in the denominator, and stop at the scheduled end.
+function forecast(campaign, rows, at) {
+  const hour = S.hourOf(at);
+  const from = Math.max(hour - 6, Math.ceil((campaign.start || 0) / 3600));
+  const history = rows.filter((row) => row.hour >= from && row.hour < hour);
+  const delivered = new Set(history.filter((row) => row.impressions > 0).map((row) => row.hour));
+  if (delivered.size < 2 || sumOf(history, 'impressions') < 100) return null;
+  const seconds = Math.min(6 * 3600, campaign.end ? campaign.end - at : Infinity);
+  const scale = seconds / 3600 / (hour - from);
+  return { Hours: hour - from, Seconds: seconds, Spend: sumOf(history, 'spend') * scale,
+    Clicks: Math.round(sumOf(history, 'clicks') * scale), Impressions: Math.round(sumOf(history, 'impressions') * scale) };
+}
+
+// Keep the full campaign as the comparison baseline, including impressions from ads paused mid-day.
+export function adImages(campaigns, rows, db, at, checked) {
   const hour = S.hourOf(at);
   const images = db.promo('$images', 'images')?.value || {};
+  const sources = db.sources();
+  const failed = sources.some((row) => row.game === '$ads' && row.source === 'campaigns' && row.error_at > checked);
+  const stale = failed || !checked || at - checked > STALE;
   const recent = new Map();
   for (const row of rows) {
-    if (row.hour <= hour - 24) continue;
-    const entry = recent.get(String(row.ad)) || { impressions: 0, clicks: 0, spend: 0, last6: { impressions: 0, clicks: 0 } };
-    entry.impressions += row.impressions;
-    entry.clicks += row.clicks;
-    entry.spend += row.spend;
-    if (row.hour > hour - 6) {
-      entry.last6.impressions += row.impressions;
-      entry.last6.clicks += row.clicks;
-    }
-    recent.set(String(row.ad), entry);
+    if (row.hour <= hour - 24 || row.hour > hour) continue;
+    const id = String(row.ad);
+    if (!recent.has(id)) recent.set(id, []);
+    recent.get(id).push(row);
   }
   const groups = [];
   for (const campaign of campaigns) {
-    const ads = campaign.ads.map((ad) => ({ ad, numbers: recent.get(ad.id) })).filter(({ ad, numbers }) => numbers?.impressions > 0 || (campaign.status === 'ACTIVE' && ad.status === 'ACTIVE'));
-    if (!ads.length) continue;
-    const pooledImpressions = ads.reduce((total, { numbers }) => total + (numbers?.impressions || 0), 0);
-    const pooledClicks = ads.reduce((total, { numbers }) => total + (numbers?.clicks || 0), 0);
-    const pooled = div(pooledClicks, pooledImpressions);
+    const canEdit = editable(campaign, at);
+    const active = campaign.status === 'ACTIVE' && canEdit;
+    const hours = campaign.ads.flatMap((ad) => recent.get(ad.id) || []);
+    if (!canEdit && !hours.length) continue;
+    const impressions = sumOf(hours, 'impressions'), clicks = sumOf(hours, 'clicks');
+    const pooled = div(clicks, impressions);
+    const unknown = stale || campaign.adsRead === false;
+    const source = sources.find((row) => row.game === campaign.game.id && row.source === 'ads');
+    const delayed = !source?.ok_at || at - source.ok_at > STALE || source.error_at > source.ok_at;
+    const ads = campaign.ads.filter((ad) => active || recent.has(ad.id)).map((ad) => {
+      const data = recent.get(ad.id) || [];
+      const n = windowSum(data, hour - 23, hour);
+      const last6 = windowSum(data, hour - 5, hour);
+      const live = !unknown && serving(campaign, at) && ad.status === 'ACTIVE' && ad.delivery === 'SERVING'
+        && (!ad.review || ad.review === 'APPROVED');
+      let verdict = null;
+      if (pooled !== null && n.impressions >= 200 && impressions > n.impressions) {
+        const [low, high] = wilson(n.clicks, n.impressions);
+        if (low > pooled) verdict = 'better';
+        else if (high < pooled) verdict = 'worse';
+      }
+      return {
+        Id: ad.id, Asset: ad.asset, Image: ad.asset ? images[ad.asset]?.url || null : null, Status: ad.status, Review: ad.review, Delivery: ad.delivery,
+        Live: live, Reported: data.length > 0, Impressions: n.impressions, Clicks: n.clicks, Spend: n.spend,
+        ClickRate: div(n.clicks, n.impressions), Share: div(n.impressions, impressions),
+        Last6: div(last6.clicks, last6.impressions), CostPerClick: div(n.spend, n.clicks), Verdict: verdict,
+      };
+    }).sort((a, b) => Number(b.Live) - Number(a.Live) || b.Impressions - a.Impressions);
+    const live = ads.filter((ad) => ad.Live).length;
     groups.push({
-      Campaign: campaign.name, Status: campaign.status, ClickRate: pooled, Impressions: pooledImpressions,
-      Ads: ads.map(({ ad, numbers }) => {
-        const n = numbers || { impressions: 0, clicks: 0, spend: 0, last6: { impressions: 0, clicks: 0 } };
-        let verdict = null;
-        if (pooled !== null && n.impressions >= 200 && ads.length > 1) {
-          const [low, high] = wilson(n.clicks, n.impressions);
-          if (low > pooled) verdict = 'better';
-          else if (high < pooled) verdict = 'worse';
-        }
-        return {
-          Id: ad.id, Asset: ad.asset, Image: ad.asset ? images[ad.asset]?.url || null : null, Status: ad.status, Review: ad.review, Delivery: ad.delivery,
-          Impressions: n.impressions, Clicks: n.clicks, Spend: n.spend, ClickRate: div(n.clicks, n.impressions), Share: div(n.impressions, pooledImpressions),
-          Last6: div(n.last6.clicks, n.last6.impressions), CostPerClick: div(n.spend, n.clicks), Verdict: verdict,
-        };
-      }).sort((a, b) => (b.Impressions || 0) - (a.Impressions || 0)),
+      Id: campaign.id, Campaign: campaign.name, Game: campaign.game.id, GameName: campaign.game.name,
+      Status: campaign.status, Delivery: campaign.delivery, Reasons: campaign.reasons, Objective: campaign.objective,
+      Budget: campaign.budget, Start: campaign.start, End: campaign.end, Editable: canEdit && !unknown,
+      Unknown: unknown, Delayed: delayed, Live: live, Ads: ads, ClickRate: pooled, Impressions: impressions,
+      Clicks: clicks, Spend: sumOf(hours, 'spend'), Forecast: live && !delayed ? forecast(campaign, hours, at) : null,
     });
   }
-  return { Type: 'AdImages', Title: 'Ad images, last 24 hours', Groups: groups };
+  groups.sort((a, b) => Number(!!b.Live) - Number(!!a.Live) || b.Spend - a.Spend);
+  return { Type: 'AdImages', Title: 'Live ads', Checked: checked, Stale: stale, Groups: groups };
 }
 
 // Roblox's own days (about 2 days late): spend, clicks, plays, cost per play, estimated return

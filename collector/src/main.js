@@ -181,26 +181,27 @@ export function main() {
     }
     return scoped.get(key);
   }, customViews);
-  // The owner's copy of Roblox's benchmarks: saved, then every view rebuilt at once so the page shows it
-  const saveBenchmarks = (gameId, value) => {
-    db.putBenchmarks(gameId, value, S.now());
+  // Owner actions need fresh views before the response, without the background rebuild delay.
+  const rebuildNow = () => {
     views = buildViews(games, db);
     scoped = new Map();
     lastBuild = S.now();
   };
-  // The owner's copy of Roblox's highly engaged players: saved, milestones checked, every view rebuilt
+  const saveBenchmarks = (gameId, value) => {
+    db.putBenchmarks(gameId, value, S.now());
+    rebuildNow();
+  };
   const saveEngaged = (gameId, count) => {
     db.addEngaged(gameId, count, S.now());
     checkMilestones();
-    views = buildViews(games, db);
-    scoped = new Map();
-    lastBuild = S.now();
+    rebuildNow();
   };
   const server = createServer({
     auth,
     games,
     saveBenchmarks,
     saveEngaged,
+    setAdStatus: (body, who) => ads.setStatus(body, who, rebuildNow),
     icons,
     allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
     siteDir: path.resolve(ROOT, '..', 'site'),

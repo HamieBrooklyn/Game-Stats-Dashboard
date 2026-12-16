@@ -10,6 +10,7 @@ import { createAds, adsData, adsWidgets, hourRows, playsPerClick, campaignOf } f
 import { createHome, homeData, homeWidgets, pushOf, thumbsOf } from '../src/home.js';
 import { seriesOf } from '../src/analytics.js';
 import { buildViews } from '../src/views.js';
+import { createServer } from '../src/server.js';
 
 const GAME = { id: 'g1', name: 'Game One', universeId: 42, slot: 1, shards: 1 };
 const HOUR = 500000; // a UTC hour (day 20833)
@@ -89,10 +90,12 @@ test('ads: campaigns, hourly numbers and Roblox\'s days are read and shown', asy
   const images2 = db.promo('$images', 'images').value;
   assert.equal(images2['111'].url, 'https://tr.rbxcdn.com/abc/768/432/Image/Png');
   assert.equal(images2['222'], undefined, 'only Roblox\'s image addresses are kept');
-  // Again: the campaign didn't change, so its ads aren't asked again; only the last hours are read
+  // Delivery can change without updateTime moving. Only refresh ads in our active campaign.
   calls.length = 0;
   await withNow(AT + 300, () => ads.refresh());
-  assert.ok(!calls.some((call) => /\/ads\?/.test(call)));
+  assert.ok(calls.some((call) => call.includes('targetUniverseIds=42')));
+  assert.equal(calls.filter((call) => call.includes('/c1/ads?')).length, 1);
+  assert.ok(!calls.some((call) => call.includes('/other/ads?')));
 
   const widgets = adsWidgets([adsData(GAME, db, AT)], db, AT);
   const tiles = widgets.find((widget) => widget.Type === 'Tiles').Items;
@@ -100,6 +103,7 @@ test('ads: campaigns, hourly numbers and Roblox\'s days are read and shown', asy
   assert.equal(get('Clicks').Value, 20 + 200, 'today: the hour before and this one');
   assert.equal(get('Clicks').Prev, 200 + 200 * 0.5, 'yesterday up to the same time: the hour before and half of that hour');
   assert.ok(Math.abs(get('Spent today').Value - 2.25) < 1e-9);
+  assert.equal(get('Cost per 1K impressions').Value, 2250 / 10800);
   const ratio = 300 / (200 * 2); // Roblox's plays of yesterday ÷ its clicks (two hours of 200)
   assert.ok(Math.abs(get('Plays (estimated)').Value - 220 * ratio) < 1e-9);
   const table = widgets.find((widget) => widget.Title === 'Campaigns');
@@ -166,4 +170,137 @@ test('home: thumbnails, the test, hourly impressions and how hard Home pushes', 
   const row = all.find((widget) => widget.Title === 'Games').Rows[0];
   assert.equal(row[2], 1, 'twice the impressions of a day before: +100%');
   assert.deepEqual(thumbsOf({}, null), { thumbnails: [], test: null });
+});
+
+test('ads: live creatives and forecasts are scoped, separate from recently served and unverified ads', (t) => {
+  const db = tempDb(t);
+  const two = { ...GAME, id: 'g2', universeId: 43, name: 'Two' };
+  const main = campaignOf(CAMPAIGN, [ADS[0], { ...ADS[1], status: 'PAUSED' },
+    { ...ADS[0], id: 'review', reviewStatus: 'IN_REVIEW' }, { ...ADS[0], id: 'off', deliveryStatus: 'NOT_SERVING' }]);
+  main.end = AT + 3 * 3600;
+  const campaigns = [main, ...[
+    { id: 'done', reasons: ['COMPLETED'] }, { id: 'ended', end: AT }, { id: 'future', start: AT + 60 },
+    { id: 'paused', status: 'PAUSED' }, { id: 'blocked', delivery: 'NOT_SERVING' }, { id: 'failed', adsRead: false },
+    { id: 'other', universe: '43' },
+  ].map((change) => ({ ...main, ...change, ads: [{ ...main.ads[0], id: change.id }] }))];
+  db.putPromo('$ads', 'campaigns', campaigns, AT);
+  db.sourceOk(GAME.id, 'ads', AT);
+  db.sourceOk(two.id, 'ads', AT);
+  db.putAdHours(GAME.id, [
+    ...[1, 2, 3, 4, 5, 6].map((h) => ({ ad: 'a1', hour: HOUR - h, impressions: 100, clicks: 4, spend: 0.5 })),
+    { ad: 'a1', hour: HOUR, impressions: 400, clicks: 16, spend: 2 },
+    { ad: 'a1', hour: HOUR - 24, impressions: 5000, clicks: 500, spend: 200 },
+    { ad: 'a2', hour: HOUR - 12, impressions: 1000, clicks: 2, spend: 1 },
+    { ad: 'done', hour: HOUR, impressions: 100, clicks: 3, spend: 1 },
+  ]);
+  const views = buildViews([GAME, two], db, AT);
+  const widget = (path) => JSON.parse(views.get(path).json).widgets.find((w) => w.Type === 'AdImages');
+  const all = widget('/v1/ads').Groups;
+  assert.deepEqual(all.filter((group) => group.Live).map((group) => group.Game), ['g1', 'g2']);
+  assert.equal(all.find((group) => group.Id === 'other').Forecast, null);
+  const groups = widget('/v1/games/g1/ads').Groups;
+  assert.ok(!groups.some((group) => group.Game === 'g2'));
+  assert.equal(groups.find((group) => group.Id === 'done').Editable, false);
+  assert.equal(groups.find((group) => group.Id === 'failed').Unknown, true);
+  assert.equal(groups.find((group) => group.Id === 'paused').Editable, true, 'paused campaigns remain reachable');
+  assert.equal(groups.reduce((sum, group) => sum + group.Live, 0), 1);
+  const group = groups[0];
+  assert.deepEqual(group.Forecast, { Hours: 6, Seconds: 10800, Spend: 1.5, Clicks: 12, Impressions: 300 });
+  const ad = group.Ads[0];
+  assert.equal(ad.Id, 'a1');
+  assert.equal(ad.Impressions, 1000);
+  assert.equal(ad.Spend, 5);
+  assert.equal(ad.ClickRate, 0.04);
+  assert.equal(ad.CostPerClick, 0.125);
+  assert.equal(ad.Share, 0.5);
+  db.sourceFailed('$ads', 'campaigns', 'unavailable', AT + 10);
+  const failed = adsWidgets([adsData(GAME, db, AT)], db, AT + 10).find((w) => w.Type === 'AdImages');
+  assert.ok(failed.Stale && failed.Groups.every((group) => !group.Live));
+  db.sourceOk('$ads', 'campaigns', AT + 11);
+  const later = AT + 901;
+  const stale = adsWidgets([adsData(GAME, db, later)], db, later).find((w) => w.Type === 'AdImages');
+  assert.ok(stale.Stale && stale.Groups.every((group) => !group.Live && !group.Editable && !group.Forecast));
+});
+
+test('ads: pagination includes empty pages and fresh ad delivery replaces cached delivery', async (t) => {
+  const db = tempDb(t);
+  let serving = true;
+  const client = {
+    async call(method, url) {
+      const query = new URL(url).searchParams;
+      if (url.includes('/campaigns?')) {
+        assert.deepEqual(query.getAll('targetUniverseIds'), ['42', '43']);
+        return query.get('pageToken') === 'a+b' ? { campaigns: [CAMPAIGN] } : { nextPageToken: 'a+b' };
+      }
+      return query.has('pageToken') ? { ads: [ADS[1]] } :
+        { ads: [{ ...ADS[0], deliveryStatus: serving ? 'SERVING' : 'NOT_SERVING' }], nextPageToken: 'last' };
+    },
+    async series() { return []; },
+  };
+  const ads = createAds({ games: [GAME, { id: 'g2', universeId: 43 }], db, log: () => {}, client, fetchJson: async () => ({}) });
+  await withNow(AT, () => ads.refresh());
+  serving = false;
+  await withNow(AT + 300, () => ads.refresh());
+  assert.deepEqual(adsData(GAME, db, AT).campaigns[0].ads.map((ad) => ad.delivery), ['NOT_SERVING', 'SERVING']);
+});
+
+test('ads: owner status actions are scoped to this game, read back, and never write budgets', async (t) => {
+  const db = tempDb(t);
+  const campaign = structuredClone(CAMPAIGN), ads = structuredClone(ADS);
+  const saved = campaignOf(campaign, ads);
+  db.putPromo('$ads', 'campaigns', [saved], AT);
+  const writes = [];
+  let deny = false, apply = true;
+  const client = {
+    async call(method, url, body) {
+      if (method === 'GET') return url.endsWith('/c1') ? campaign : { ads };
+      assert.equal(method, 'PATCH');
+      if (deny) throw Object.assign(new Error('private upstream details'), { status: 403 });
+      writes.push([new URL(url).pathname, body]);
+      if (apply) (url.endsWith('a1') ? ads[0] : campaign).status = body.status;
+    },
+  };
+  const service = createAds({ games: [GAME], db, client, log: () => {} });
+  const owner = { id: 'owner' };
+  const action = { game: GAME.id, campaign: 'c1', target: 'ad', ad: 'a1', status: 'PAUSED', budget: saved.budget };
+  for (const bad of [{ status: 'CANCELLED' }, { game: 'g2' }, { ad: 'no' }, { target: 'campaign' }, { campaign: 'bad' }, { ad: '' }]) {
+    await assert.rejects(service.setStatus({ ...action, ...bad }, owner));
+  }
+  assert.equal(writes.length, 0);
+  await service.setStatus({ ...action, amountMicros: 10 }, owner);
+  assert.equal(db.promo('$ads', 'campaigns').value[0].ads[0].status, 'PAUSED');
+  await assert.rejects(service.setStatus({ ...action, status: 'ACTIVE', budget: { usd: 12 } }, owner), /budget changed/);
+  await service.setStatus({ ...action, status: 'ACTIVE' }, owner);
+  const whole = { ...action, ad: undefined, target: 'campaign' };
+  await service.setStatus(whole, owner);
+  await assert.rejects(service.setStatus(action, owner), /status or budget/);
+  await service.setStatus({ ...whole, status: 'ACTIVE' }, owner);
+  const path = '/ads-management/v1/campaigns/c1';
+  assert.deepEqual(writes, [[path + '/ads/a1', { status: 'PAUSED' }], [path + '/ads/a1', { status: 'ACTIVE' }],
+    [path, { status: 'PAUSED' }], [path, { status: 'ACTIVE' }]]);
+  deny = true;
+  await assert.rejects(service.setStatus(action, owner), /ad.campaign:write/);
+  deny = false;
+  apply = false;
+  await assert.rejects(service.setStatus(action, owner), /not confirmed/);
+  assert.equal(db.promo('$ads', 'campaigns').value[0].ads[0].status, 'ACTIVE');
+});
+
+test('ads: the HTTP endpoint refuses anonymous, non-owner and cross-origin changes', async (t) => {
+  const calls = [];
+  const server = createServer({
+    auth: { principal: (req) => req.headers.authorization ? { role: req.headers.authorization } : null },
+    allowedOrigins: ['https://stats.example'], log: () => {},
+    setAdStatus: async (body, who) => { calls.push(who.role); return { ok: true }; },
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const post = (role, origin = 'https://stats.example') => fetch(`http://127.0.0.1:${server.address().port}/v1/admin/ads/status`, {
+    method: 'POST', headers: { authorization: role, origin, 'content-type': 'application/json' }, body: '{}',
+  });
+  assert.equal((await post('')).status, 401);
+  assert.equal((await post('member')).status, 403);
+  assert.equal((await post('owner', 'https://other.example')).status, 403);
+  assert.equal((await post('owner')).status, 200);
+  assert.deepEqual(calls, ['owner']);
 });

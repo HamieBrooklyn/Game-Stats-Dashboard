@@ -465,6 +465,7 @@ async function gamePage(tab, withRange, quiet, token) {
   if (overview) body.classList.add('game-overview');
   renderWidgets(widgets, body, {
     ...engagedContext(),
+    ...adControls(),
     owner: me?.role === 'owner',
     // A player's details on the Live page (only kept while they're online)
     loadPlayer: async (gameId, userId) => (await api(`/v1/games/${encodeURIComponent(gameId)}/players/${encodeURIComponent(userId)}`)).data,
@@ -500,13 +501,28 @@ async function moneyAll(quiet, token) {
   show(coverage, body);
 }
 
-// Home and Ads across every game (each game's own page has its thumbnails and ad images)
+function adControls() {
+  if (me?.role !== 'owner' || state.page !== 'ads') return {};
+  return {
+    async changeAdStatus(body) {
+      try {
+        await apiPost('/v1/admin/ads/status', body);
+      } finally {
+        cache.delete('/v1/ads');
+        cache.delete(`/v1/games/${encodeURIComponent(body.game)}/ads`);
+        if (state.page === 'ads') await render({ quiet: true });
+      }
+    },
+  };
+}
+
+// Home, Ads and Audience across every game
 async function promoAll(page, quiet, token) {
   const { data, changed } = await api(`/v1/${page}`);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
   const body = h('div', { class: 'widget-stack' });
-  renderWidgets(data.widgets, body);
+  renderWidgets(data.widgets, body, { allGames: true, ...adControls() });
   show(body);
 }
 
