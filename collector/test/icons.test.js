@@ -16,6 +16,15 @@ test('an icon is on from its hours before the event until the event ends, then t
   assert.equal(desiredIcon(plan, [frost], 110 * H).label, 'Primary icon');
 });
 
+test('a live icon works without a countdown and follows the event end time', () => {
+  const plan = { primary, icons: [icon('live', 0, { kind: 'event', value: frost.id })] };
+  assert.equal(desiredIcon(plan, [frost], frost.start - 1).asset, primary.asset);
+  assert.equal(desiredIcon(plan, [frost], frost.start).icon, 'live');
+  const extended = { ...frost, end: frost.end + 600 };
+  assert.equal(desiredIcon(plan, [extended], frost.end).icon, 'live');
+  assert.equal(desiredIcon(plan, [extended], extended.end).asset, primary.asset);
+});
+
 test('several icons for one event: the one closest to the start wins; specific targets beat general ones', () => {
   const plan = { primary, icons: [icon('day', 24, { kind: 'all' }), icon('soon', 2, { kind: 'title', value: 'Frost Week' }), icon('live', 0, { kind: 'event', value: 'e1' }), icon('other', 0, { kind: 'title', value: '???' })] };
   assert.equal(desiredIcon(plan, [frost, mystery], 90 * H).icon, 'day');
@@ -102,6 +111,44 @@ test('the client gets a CSRF token, uploads to the group and sets the icon', asy
   await assert.rejects(client.icon(1), /404: nope/);
 });
 
+test('minute countdowns lead into the live icon and restore the primary at the event end', async () => {
+  const kept = new Map();
+  const db = {
+    promo: (game, key) => ({ value: structuredClone(kept.get(key)) }),
+    putPromo: (game, key, value) => kept.set(key, structuredClone(value)),
+  };
+  let clock = frost.start - 901;
+  let next = 700;
+  const switches = [];
+  const client = {
+    events: async () => [frost],
+    icon: async () => '1',
+    upload: async () => ({ asset: String(next++), moderation: 'Approved', open: true }),
+    setIcon: async (place, asset) => switches.push([clock, asset]),
+  };
+  const fetchJson = async () => ({ data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] });
+  const icons = createIcons({ games: [{ id: 'g', universeId: 1 }], db, log: () => {}, client, fetchJson, now: () => clock });
+  const who = { name: 'Tester' };
+  const target = { kind: 'event', value: frost.id };
+  const add = (name, minutes) => icons.addIcon('g', { name, hours: minutes / 60, target, image: png(512, 512).toString('base64'), preview }, who);
+  await icons.refresh('g');
+  await add('Teaser', 15);
+  const soon = await add('Soon', 5);
+  assert.equal(soon.icons[1].hours, 5 / 60);
+  const view = await add('Live', 0);
+  const expected = [[frost.start - 900, '700'], [frost.start - 300, '701'], [frost.start, '702'], [frost.end, '1']];
+  assert.deepEqual(view.steps.map(({ at, asset }) => [at, asset]), expected);
+  assert.equal(view.now.asset, '1');
+  for (const [at, asset] of expected) {
+    clock = at - 1;
+    assert.notEqual(icons.view('g').now.asset, asset);
+    clock = at;
+    await icons._internal.tick();
+    assert.equal(icons.view('g').now.asset, asset);
+  }
+  assert.deepEqual(switches, expected);
+});
+
 test('the scheduler keeps the icon on Roblox as primary, switches at the right times and retries after a failure', async () => {
   const kept = new Map();
   const db = { promo: (game, key) => (kept.has(`${game}:${key}`) ? { value: structuredClone(kept.get(`${game}:${key}`)) } : null), putPromo: (game, key, value) => kept.set(`${game}:${key}`, structuredClone(value)) };
@@ -182,6 +229,8 @@ test('editing an icon keeps its settings and picture; a new image waits for Robl
   // settings only: the picture stays
   view = await icons.editIcon('g', { id, name: 'Frost 2', hours: 12, target: { kind: 'title', value: 'Frost Week' } }, { name: 'B' });
   assert.deepEqual([view.icons[0].name, view.icons[0].hours, view.icons[0].target, view.icons[0].asset, view.icons[0].edited.by], ['Frost 2', 12, { kind: 'title', value: 'Frost Week' }, '700', 'B']);
+  view = await icons.editIcon('g', { id, name: 'Soon', hours: 5 / 60, target: { kind: 'all' } }, { name: 'B' });
+  assert.equal(view.steps[0].at, frost.start - 300, 'editing keeps the full five minutes');
   // a new image Roblox still reviews: the approved one stays on until then
   verdict = 'Reviewing';
   view = await icons.editIcon('g', { id, name: 'Frost 2', hours: 12, target: { kind: 'title', value: 'Frost Week' }, image, preview }, { name: 'B' });

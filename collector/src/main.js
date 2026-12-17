@@ -138,7 +138,7 @@ export function main() {
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
   const audience = createAudience({ games, db, log, onChange: rebuild, client: cookie ? createAudienceClient(cookie) : null });
   if (!cookie) log('no ROBLOX_CREATOR_COOKIE: highly engaged players are copied in by hand');
-  // Scheduled icons: put on some hours before each Roblox event, the primary one back after (icons.js)
+  // Scheduled icons: put on before or during each Roblox event, the primary one back after (icons.js)
   const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
   function health() {

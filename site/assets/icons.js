@@ -1,4 +1,4 @@
-// The Icons page: a game's icons scheduled some hours before its Roblox events, its primary icon (back on after
+// The Icons page: a game's icons scheduled before or during Roblox events, its primary icon (back on after
 // each event), what switches when, and what was switched. The collector does the switching (collector/src/icons.js).
 
 import { h, timeAgo } from './format.js';
@@ -12,10 +12,11 @@ const MODERATION = {
   Rejected: ['error', 'Rejected by Roblox'],
 };
 
-// The form's state, kept across refreshes: { game, editing (an icon's id, or null for a new one), current (the
-// edited icon's picture), image, preview, note, name, hours, target, busy, error, done }
+// Keep the draft and the last countdown choice across refreshes and switches to "During event".
 let draft = null;
-const blank = (game) => ({ game, editing: null, current: null, image: null, preview: null, note: '', name: '', hours: '24', target: 'all', busy: false, error: '', done: '' });
+const DAY = 24 * 60;
+const presets = [1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, DAY, 2 * DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY];
+const blank = (game) => ({ game, editing: null, current: null, image: null, preview: null, note: '', name: '', during: false, minutes: DAY, custom: false, target: 'all', busy: false, error: '', done: '' });
 const targetValue = (target) => (target.kind === 'all' ? 'all' : `${target.kind}:${target.value}`);
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -33,7 +34,11 @@ function fromNow(at) {
   return `in ${Math.round(seconds / 86400)} days`;
 }
 const local = (at) => new Date(at * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const hoursText = (hours) => (hours === 0 ? 'when the event starts' : `${hours < 1 ? `${Math.round(hours * 60)} min` : `${hours} h`} before`);
+function durationText(minutes) {
+  const part = (n, unit) => n ? `${n} ${unit}${n === 1 ? '' : 's'}` : '';
+  return [part(Math.floor(minutes / DAY), 'day'), part(Math.floor(minutes % DAY / 60), 'hour'), part(minutes % 60, 'minute')].filter(Boolean).join(' ');
+}
+const timingText = (hours) => hours === 0 ? 'During' : `${durationText(Math.round(hours * 60))} before`;
 
 function badge(state) {
   const [tone, text] = MODERATION[state] || ['pending', state || 'Unknown'];
@@ -235,7 +240,7 @@ function draw(data, gameId, base, ctx) {
       picture(icon.preview, 64, icon.name),
       h('div', { class: 'icon-card-text' },
         h('strong', {}, icon.name),
-        h('span', { class: 'note' }, `${hoursText(icon.hours)} ${targetText(icon.target, allEvents)}`),
+        h('span', { class: 'note' }, `${timingText(icon.hours)} ${targetText(icon.target, allEvents)}`),
         badge(icon.moderation),
         next ? h('span', { class: 'icon-next' },
           picture(next.preview, 28, 'The new image'),
@@ -272,7 +277,7 @@ function draw(data, gameId, base, ctx) {
           h('td', {}, event.title, event.start <= data.at ? h('span', { class: 'status', style: 'margin-left:8px' }, h('span', { class: 'dot ok' }), 'live') : null),
           h('td', { title: local(event.start) }, `${when(event.start)} · ${fromNow(event.start)}`),
           h('td', { title: local(event.end) }, when(event.end)),
-          h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${hoursText(icon.hours)}`))) : h('span', { class: 'muted' }, 'none')))))))
+          h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${timingText(icon.hours)} the event`))) : h('span', { class: 'muted' }, 'none')))))))
       : h('p', { class: 'note' }, 'No upcoming events on Roblox.'),
     data.past?.length ? h('details', { class: 'icon-past' },
       h('summary', {}, `Past events (${data.past.length}, last 90 days)`),
@@ -288,6 +293,58 @@ function draw(data, gameId, base, ctx) {
         h('span', { class: 'note', title: `${when(entry.at)} (${local(entry.at)})` }, timeAgo(entry.at)))))));
   }
   return parts;
+}
+
+function timingPicker() {
+  const before = h('button', { type: 'button', onclick: () => setMode(false) }, 'Before event');
+  const during = h('button', { type: 'button', onclick: () => setMode(true) }, 'During event');
+  const offset = h('select', { class: 'select', id: 'icon-offset', 'aria-label': 'Time before event' },
+    presets.map((minutes) => h('option', { value: minutes }, `${durationText(minutes)} before`)),
+    h('option', { value: 'custom' }, 'Custom time before…'));
+  offset.value = draft.custom ? 'custom' : String(draft.minutes);
+
+  const unit = (max) => h('select', { class: 'select', onchange: updateCustom },
+    Array.from({ length: max + 1 }, (_, n) => h('option', { value: n }, n)));
+  const days = unit(30);
+  const hours = unit(23);
+  const minutes = unit(59);
+  const field = (label, select) => h('label', { class: 'field' }, h('span', { class: 'fact-label' }, label), select);
+  const custom = h('div', { class: 'icon-offset' }, field('Days', days), field('Hours', hours), field('Minutes', minutes));
+  const hint = h('p', { class: 'note', 'aria-live': 'polite' });
+
+  function updateCustom() {
+    hours.disabled = minutes.disabled = days.value === '30';
+    if (hours.disabled) hours.value = minutes.value = '0';
+    draft.minutes = Number(days.value) * DAY + Number(hours.value) * 60 + Number(minutes.value);
+    days.setCustomValidity(draft.minutes ? '' : 'Choose at least 1 minute or select During event.');
+  }
+  function setMode(live) {
+    draft.during = live;
+    before.setAttribute('aria-pressed', String(!live));
+    during.setAttribute('aria-pressed', String(live));
+    offset.hidden = live;
+    custom.hidden = live || !draft.custom;
+    days.disabled = custom.hidden;
+    if (!custom.hidden) {
+      days.value = String(Math.floor(draft.minutes / DAY));
+      hours.value = String(Math.floor(draft.minutes % DAY / 60));
+      minutes.value = String(draft.minutes % 60);
+      updateCustom();
+    }
+    hint.textContent = live
+      ? 'Shows from the event start until it ends, then the primary icon returns.'
+      : 'Stays until the next scheduled icon takes over or the event ends.';
+  }
+  offset.addEventListener('change', () => {
+    draft.custom = offset.value === 'custom';
+    if (!draft.custom) draft.minutes = Number(offset.value);
+    setMode(false);
+  });
+  setMode(draft.during);
+  return h('div', { class: 'field' },
+    h('span', { class: 'fact-label' }, 'Show icon'),
+    h('div', { class: 'segmented icon-timing', role: 'group', 'aria-label': 'Show icon' }, before, during),
+    offset, custom, hint);
 }
 
 function addForm(data, base, ctx) {
@@ -309,7 +366,6 @@ function addForm(data, base, ctx) {
   target.value = [...target.options].some((option) => option.value === draft.target && !option.disabled) ? draft.target : 'all';
   draft.target = target.value;
   const name = h('input', { class: 'input', id: 'icon-name', maxlength: '60', placeholder: 'Frost Week teaser', value: draft.name, oninput: (event) => { draft.name = event.currentTarget.value; } });
-  const hours = h('input', { class: 'input', id: 'icon-hours', type: 'number', min: '0', max: '720', step: '0.5', value: draft.hours, style: 'width:100px', oninput: (event) => { draft.hours = event.currentTarget.value; } });
   const status = h('p', { class: `note${draft.error ? ' error' : ''}`, role: 'status' }, draft.error || draft.done || (draft.busy ? (draft.image ? 'Uploading to Roblox…' : 'Saving…') : ''));
   const file = h('input', { type: 'file', accept: 'image/png,image/jpeg', hidden: true });
   const redraw = () => ctx.rerender();
@@ -338,7 +394,7 @@ function addForm(data, base, ctx) {
         return redraw();
       }
       const [kind, ...rest] = draft.target.split(':');
-      const settings = { name: draft.name, hours: Number(draft.hours), target: kind === 'all' ? { kind } : { kind, value: rest.join(':') } };
+      const settings = { name: draft.name, hours: draft.during ? 0 : draft.minutes / 60, target: kind === 'all' ? { kind } : { kind, value: rest.join(':') } };
       const upload = draft.image ? { image: draft.image, preview: draft.preview } : {};
       const newImage = Boolean(draft.image);
       Object.assign(draft, { busy: true, error: '', done: '' });
@@ -365,17 +421,17 @@ function addForm(data, base, ctx) {
   show, file,
   h('div', { class: 'icon-fields' },
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'Name'), name),
-    h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'Hours before the event starts'), hours),
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'For'), target),
+    timingPicker(),
     h('div', { class: 'icon-actions' }, submit, keepOld, cancel),
     status));
   if (editing) {
     return dropZone(card(`Edit “${editing.name}”`,
-      h('p', { class: 'card-sub' }, 'Change when it goes on or which events it’s for; its picture stays unless you pick or drop a new one, which is uploaded to Roblox again. Until Roblox approves a new image, the icon keeps its current one.'),
+      h('p', { class: 'card-sub' }, 'Change the schedule or drop a new image here. The current image stays in use until Roblox approves its replacement.'),
       form), (picked) => loadDraft(picked, ctx));
   }
   return dropZone(card('Add an event icon',
-    h('p', { class: 'card-sub' }, 'The icon goes on the game this many hours before each matching event starts and stays until the event ends, then the primary icon comes back. With several icons for one event, the one closest to the start wins (24 h teaser, then a 1 h “starting soon”, then 0 for while it’s live). Anyone who can see this game can schedule its icons.'),
+    h('p', { class: 'card-sub' }, 'Schedule a countdown, a live icon, or both. Add each image separately. The primary icon returns when the event ends.'),
     form), (picked) => loadDraft(picked, ctx));
 }
 
@@ -395,11 +451,15 @@ async function loadDraft(picked, ctx, scroll = false) {
 // An icon put in the form to edit, with a new image dropped on it or not
 async function startEdit(icon, ctx, picked = null) {
   if (draft.busy) return;
-  Object.assign(draft, blank(draft.game), { editing: icon.id, current: icon.preview, name: icon.name, hours: String(icon.hours), target: targetValue(icon.target) });
+  const minutes = Math.round(icon.hours * 60) || DAY;
+  Object.assign(draft, blank(draft.game), {
+    editing: icon.id, current: icon.preview, name: icon.name, target: targetValue(icon.target),
+    during: icon.hours === 0, minutes, custom: !presets.includes(minutes),
+  });
   if (picked) return loadDraft(picked, ctx, true);
   await ctx.rerender();
   document.querySelector('.icon-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
-// While an upload runs, an image is picked or an icon is being edited, a refresh doesn't redraw the page
-export const iconsBusy = () => Boolean(draft && (draft.busy || draft.image || draft.editing));
+// Keep a refresh from closing the time picker or interrupting an edit or upload.
+export const iconsBusy = () => Boolean(draft && (draft.busy || draft.image || draft.editing || document.activeElement?.closest('.icon-form')));

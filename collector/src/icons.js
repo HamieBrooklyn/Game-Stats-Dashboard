@@ -1,4 +1,4 @@
-// Scheduled game icons: icons uploaded on the dashboard go on a game some hours before its Roblox events
+// Scheduled game icons: icons uploaded on the dashboard go on a game before or during Roblox events
 // (Creator Hub's game events), and the game's primary icon comes back when the event is over.
 //
 // Everything goes through the Roblox account cookie (ROBLOX_CREATOR_COOKIE), the same calls Creator Hub makes:
@@ -80,6 +80,15 @@ const matches = (icon, event) => icon.target?.kind === 'all'
 const SPECIFIC = { event: 2, title: 1, all: 0 };
 const usable = (icon) => icon.asset && icon.moderation === 'Approved';
 
+// Keep the existing hours field for saved plans and older dashboards. Round only to the event
+// clock's precision (seconds), since 5 minutes can't be represented in hundredths of an hour.
+function cleanHours(value) {
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || hours < 0 || hours > 24 * 30) throw new Error('Choose a time up to 30 days before the event.');
+  return Math.round(hours * 3600) / 3600;
+}
+const startsAt = (event, icon) => event.start - Math.round(icon.hours * 3600);
+
 // What the game should show at `now`: { asset, label, icon?, event? }, or null (no primary, nothing on).
 // For every event not over yet, an icon is on from `hours` before its start until its end; of those that are
 // on, the one closest to the event's start wins (then the most specific target), and the event that's live (or
@@ -90,7 +99,7 @@ export function desiredIcon(plan, events, now) {
     if (!(event.end > now)) continue;
     for (const icon of plan?.icons || []) {
       if (!usable(icon) || !matches(icon, event)) continue;
-      if (now < event.start - icon.hours * 3600) continue;
+      if (now < startsAt(event, icon)) continue;
       const rank = [event.start, icon.hours, -SPECIFIC[icon.target.kind]];
       if (!best || rank[0] < best.rank[0] || (rank[0] === best.rank[0] && (rank[1] < best.rank[1] || (rank[1] === best.rank[1] && rank[2] < best.rank[2])))) {
         best = { rank, icon, event };
@@ -109,7 +118,7 @@ export function timeline(plan, events, from, to) {
     if (!(event.end > from)) continue;
     if (event.end <= to) times.add(event.end);
     for (const icon of plan?.icons || []) {
-      const on = event.start - icon.hours * 3600;
+      const on = startsAt(event, icon);
       if (matches(icon, event) && on > from && on <= to) times.add(on);
     }
   }
@@ -428,8 +437,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     const game = gameOf(id);
     if (!game) throw new Error('Unknown game.');
     const name = String(body?.name || '').trim().slice(0, 60) || 'Event icon';
-    const hours = Number(body?.hours);
-    if (!Number.isFinite(hours) || hours < 0 || hours > 24 * 30) throw new Error('Hours before: 0 to 720.');
+    const hours = cleanHours(body?.hours);
     const target = cleanTarget(body?.target, id);
     if (planOf(id).icons.length >= MAX_ICONS) throw new Error(`${MAX_ICONS} icons at most: delete some first.`);
     const uploaded = await uploadFor(game, name, body, who);
@@ -439,7 +447,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     } catch (error) {
       log(`${game.id}: reading the current icon failed: ${error.message}`);
     }
-    plan.icons.push({ id: crypto.randomUUID().slice(0, 8), name, asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation, hours: Math.round(hours * 100) / 100, target, by: who.name, at: now() });
+    plan.icons.push({ id: crypto.randomUUID().slice(0, 8), name, asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation, hours, target, by: who.name, at: now() });
     savePlan(id, plan);
     onChange?.();
     return view(id);
@@ -454,14 +462,13 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     const before = planOf(id).icons.find((item) => item.id === iconId);
     if (!before) throw new Error('That icon is gone.');
     const name = String(body?.name || '').trim().slice(0, 60) || before.name;
-    const hours = Number(body?.hours);
-    if (!Number.isFinite(hours) || hours < 0 || hours > 24 * 30) throw new Error('Hours before: 0 to 720.');
+    const hours = cleanHours(body?.hours);
     const target = cleanTarget(body?.target, id, before.target);
     const uploaded = body?.image ? await uploadFor(game, name, body, who) : null;
     const plan = planOf(id); // read again: the upload took a while
     const icon = plan.icons.find((item) => item.id === iconId);
     if (!icon) throw new Error('That icon was deleted meanwhile.');
-    Object.assign(icon, { name, hours: Math.round(hours * 100) / 100, target, edited: { by: who.name, at: now() } });
+    Object.assign(icon, { name, hours, target, edited: { by: who.name, at: now() } });
     if (uploaded) {
       const picture = { asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation };
       if (icon.moderation === 'Approved' && uploaded.moderation !== 'Approved') icon.replacement = { ...picture, by: who.name, at: now() };
