@@ -35,6 +35,49 @@ test('several icons for one event: the one closest to the start wins; specific t
   assert.equal(desiredIcon(tie, [frost], 99 * H).icon, 'b');
 });
 
+test('a during icon with its own time goes off mid-event, or stays on after the event', () => {
+  const live = (until) => icon('live', 0, { kind: 'all' }, { until });
+  // 2 hours from the start of a 10 hour event: the countdown before it doesn't come back
+  const short = { primary, icons: [icon('soon', 2, { kind: 'all' }), live({ from: 'start', seconds: 2 * H })] };
+  assert.equal(desiredIcon(short, [frost], 99 * H).icon, 'soon');
+  assert.equal(desiredIcon(short, [frost], 100 * H).icon, 'live');
+  assert.equal(desiredIcon(short, [frost], 102 * H - 1).icon, 'live');
+  assert.equal(desiredIcon(short, [frost], 102 * H).label, 'Primary icon');
+  assert.equal(desiredIcon(short, [frost], 109 * H).label, 'Primary icon');
+  // counted from the start it can outlast a short event too
+  assert.equal(desiredIcon(short, [mystery], 201.5 * H).icon, 'live');
+  assert.equal(desiredIcon(short, [mystery], 202 * H).label, 'Primary icon');
+  // 3 hours after the event's end
+  const after = { primary, icons: [icon('soon', 2, { kind: 'all' }), live({ from: 'end', seconds: 3 * H })] };
+  assert.equal(desiredIcon(after, [frost], 105 * H).icon, 'live');
+  assert.equal(desiredIcon(after, [frost], 110 * H).icon, 'live');
+  assert.equal(desiredIcon(after, [frost], 113 * H - 1).icon, 'live');
+  assert.equal(desiredIcon(after, [frost], 113 * H).label, 'Primary icon');
+  // `until` only counts on a during icon
+  const countdown = { primary, icons: [icon('soon', 2, { kind: 'all' }, { until: { from: 'end', seconds: 3 * H } })] };
+  assert.equal(desiredIcon(countdown, [frost], 110 * H).label, 'Primary icon');
+  assert.deepEqual(timeline(short, [frost], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [98, 'soon'], [100, 'live'], [102, 'primary']]);
+  assert.deepEqual(timeline(after, [frost], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [98, 'soon'], [100, 'live'], [113, 'primary']]);
+});
+
+test('during icons of one event follow each other, and an icon kept on after an event gives way to a live one', () => {
+  // an opening icon for the first hour, then the one for the rest of the event (whatever their order)
+  const opening = icon('opening', 0, { kind: 'all' }, { until: { from: 'start', seconds: H } });
+  const rest = icon('rest', 0, { kind: 'all' });
+  for (const icons of [[opening, rest], [rest, opening]]) {
+    const steps = timeline({ primary, icons }, [frost], 0, 150 * H);
+    assert.deepEqual(steps.map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [100, 'opening'], [101, 'rest'], [110, 'primary']]);
+  }
+  // kept on for 5 hours after Frost Week, with the next event 2 hours after it: its countdown waits for the
+  // icon that's kept on, but the event itself doesn't
+  const next = { id: 'e3', title: 'Thaw', start: 112 * H, end: 120 * H };
+  const kept = { primary, icons: [icon('frost', 0, { kind: 'event', value: 'e1' }, { until: { from: 'end', seconds: 5 * H } }), icon('thaw soon', 24, { kind: 'event', value: 'e3' })] };
+  assert.deepEqual(timeline(kept, [frost, next], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [88, 'thaw soon'], [100, 'frost'], [112, 'thaw soon'], [120, 'primary']]);
+  kept.icons[1] = icon('thaw soon', 1, { kind: 'event', value: 'e3' });
+  kept.icons.push(icon('thaw', 0, { kind: 'event', value: 'e3' }, { until: { from: 'start', seconds: H } }));
+  assert.deepEqual(timeline(kept, [frost, next], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [100, 'frost'], [112, 'thaw'], [113, 'frost'], [115, 'primary']]);
+});
+
 test('icons Roblox has not approved are skipped, and so is a primary still in review', () => {
   const plan = { primary, icons: [icon('new', 24, { kind: 'all' }, { moderation: 'Reviewing' }), icon('old', 48, { kind: 'all' })] };
   assert.equal(desiredIcon(plan, [frost], 99 * H).icon, 'old');
@@ -242,6 +285,24 @@ test('editing an icon keeps its settings and picture; a new image waits for Robl
   view = icons.view('g');
   assert.equal(view.icons[0].asset, '701');
   assert.equal(view.icons[0].replacement, undefined);
+  // how long a during icon stays on: saved, kept by an edit that doesn't say, dropped with null or a countdown
+  const all = { kind: 'all' };
+  view = await icons.editIcon('g', { id, name: 'Live', hours: 0, target: all, until: { from: 'end', seconds: 90 * 60 } }, { name: 'B' });
+  assert.deepEqual(view.icons[0].until, { from: 'end', seconds: 5400 });
+  assert.deepEqual(view.steps.map((step) => step.at), [frost.start, frost.end + 5400]);
+  view = await icons.editIcon('g', { id, name: 'Live', hours: 0, target: all }, { name: 'B' });
+  assert.deepEqual(view.icons[0].until, { from: 'end', seconds: 5400 });
+  view = await icons.editIcon('g', { id, name: 'Live', hours: 0, target: all, until: { from: 'start', seconds: 600 } }, { name: 'B' });
+  assert.deepEqual(view.steps.map((step) => step.at), [frost.start, frost.start + 600]);
+  await assert.rejects(icons.editIcon('g', { id, name: 'Live', hours: 0, target: all, until: { from: 'start', seconds: 5 } }, { name: 'B' }), /1 minute to 30 days/);
+  await assert.rejects(icons.editIcon('g', { id, name: 'Live', hours: 0, target: all, until: { from: 'middle', seconds: 600 } }, { name: 'B' }), /1 minute to 30 days/);
+  view = await icons.editIcon('g', { id, name: 'Live', hours: 0, target: all, until: null }, { name: 'B' });
+  assert.equal(view.icons[0].until, undefined);
+  view = await icons.editIcon('g', { id, name: 'Soon', hours: 1, target: all, until: { from: 'end', seconds: 600 } }, { name: 'B' });
+  assert.equal(view.icons[0].until, undefined);
+  view = await icons.addIcon('g', { name: 'Opening', hours: 0, target: all, until: { from: 'start', seconds: 1800 }, image, preview }, { name: 'A' });
+  assert.deepEqual(view.icons[1].until, { from: 'start', seconds: 1800 });
+  icons.removeIcon('g', view.icons[1].id, { name: 'A' });
   await assert.rejects(icons.editIcon('g', { id, name: 'x', hours: 1, target: { kind: 'event', value: 'old' } }, { name: 'B' }), /isn't coming up/);
   await assert.rejects(icons.editIcon('g', { id: 'nope', name: 'x', hours: 1, target: { kind: 'all' } }, { name: 'B' }), /gone/);
 });

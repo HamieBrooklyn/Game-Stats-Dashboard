@@ -1,5 +1,6 @@
-// The Icons page: a game's icons scheduled before or during Roblox events, its primary icon (back on after
-// each event), what switches when, and what was switched. The collector does the switching (collector/src/icons.js).
+// The Icons page: a game's icons scheduled before or during Roblox events (a during icon for the whole event, a
+// set time from its start, or a set time after it), its primary icon (back on after each event), what switches
+// when, and what was switched. The collector does the switching (collector/src/icons.js).
 
 import { h, timeAgo } from './format.js';
 import { card } from './widgets.js';
@@ -12,11 +13,12 @@ const MODERATION = {
   Rejected: ['error', 'Rejected by Roblox'],
 };
 
-// Keep the draft and the last countdown choice across refreshes and switches to "During event".
+// Keep the draft and the last countdown choice across refreshes and switches to "During event". `stay` is how
+// long a during icon is on: 'event' (the whole event), or `stayMinutes` from its 'start' or after its 'end'.
 let draft = null;
 const DAY = 24 * 60;
 const presets = [1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, DAY, 2 * DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY];
-const blank = (game) => ({ game, editing: null, current: null, image: null, preview: null, note: '', name: '', during: false, minutes: DAY, custom: false, target: 'all', busy: false, error: '', done: '' });
+const blank = (game) => ({ game, editing: null, current: null, image: null, preview: null, note: '', name: '', during: false, minutes: DAY, custom: false, stay: 'event', stayMinutes: 60, target: 'all', busy: false, error: '', done: '' });
 const targetValue = (target) => (target.kind === 'all' ? 'all' : `${target.kind}:${target.value}`);
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -39,6 +41,12 @@ function durationText(minutes) {
   return [part(Math.floor(minutes / DAY), 'day'), part(Math.floor(minutes % DAY / 60), 'hour'), part(minutes % 60, 'minute')].filter(Boolean).join(' ');
 }
 const timingText = (hours) => hours === 0 ? 'During' : `${durationText(Math.round(hours * 60))} before`;
+// A during icon's own time, after "During every event": ", for the first 2 hours" / ", and 1 hour after it ends"
+function stayText(icon) {
+  if (icon.hours !== 0 || !icon.until) return '';
+  const time = durationText(Math.round(icon.until.seconds / 60));
+  return icon.until.from === 'end' ? `, and ${time} after it ends` : `, for the first ${time}`;
+}
 
 function badge(state) {
   const [tone, text] = MODERATION[state] || ['pending', state || 'Unknown'];
@@ -240,7 +248,7 @@ function draw(data, gameId, base, ctx) {
       picture(icon.preview, 64, icon.name),
       h('div', { class: 'icon-card-text' },
         h('strong', {}, icon.name),
-        h('span', { class: 'note' }, `${timingText(icon.hours)} ${targetText(icon.target, allEvents)}`),
+        h('span', { class: 'note' }, `${timingText(icon.hours)} ${targetText(icon.target, allEvents)}${stayText(icon)}`),
         badge(icon.moderation),
         next ? h('span', { class: 'icon-next' },
           picture(next.preview, 28, 'The new image'),
@@ -277,7 +285,7 @@ function draw(data, gameId, base, ctx) {
           h('td', {}, event.title, event.start <= data.at ? h('span', { class: 'status', style: 'margin-left:8px' }, h('span', { class: 'dot ok' }), 'live') : null),
           h('td', { title: local(event.start) }, `${when(event.start)} · ${fromNow(event.start)}`),
           h('td', { title: local(event.end) }, when(event.end)),
-          h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${timingText(icon.hours)} the event`))) : h('span', { class: 'muted' }, 'none')))))))
+          h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${timingText(icon.hours)} the event${stayText(icon)}`))) : h('span', { class: 'muted' }, 'none')))))))
       : h('p', { class: 'note' }, 'No upcoming events on Roblox.'),
     data.past?.length ? h('details', { class: 'icon-past' },
       h('summary', {}, `Past events (${data.past.length}, last 90 days)`),
@@ -295,6 +303,36 @@ function draw(data, gameId, base, ctx) {
   return parts;
 }
 
+// Days, hours and minutes (30 days at most) for one of the draft's times, draft[key] in minutes
+function durationFields(key, empty, onChange) {
+  const unit = (max) => h('select', { class: 'select', onchange: read },
+    Array.from({ length: max + 1 }, (_, n) => h('option', { value: n }, n)));
+  const days = unit(30);
+  const hours = unit(23);
+  const minutes = unit(59);
+  const field = (label, select) => h('label', { class: 'field' }, h('span', { class: 'fact-label' }, label), select);
+  const element = h('div', { class: 'icon-offset' }, field('Days', days), field('Hours', hours), field('Minutes', minutes));
+
+  function read() {
+    hours.disabled = minutes.disabled = days.value === '30';
+    if (hours.disabled) hours.value = minutes.value = '0';
+    draft[key] = Number(days.value) * DAY + Number(hours.value) * 60 + Number(minutes.value);
+    days.setCustomValidity(draft[key] ? '' : empty);
+    onChange?.();
+  }
+  // Shown with the draft's time, or hidden and left out of the form's check
+  function show(visible) {
+    element.hidden = !visible;
+    days.disabled = !visible;
+    if (!visible) return;
+    days.value = String(Math.floor(draft[key] / DAY));
+    hours.value = String(Math.floor(draft[key] % DAY / 60));
+    minutes.value = String(draft[key] % 60);
+    read();
+  }
+  return { element, show };
+}
+
 function timingPicker() {
   const before = h('button', { type: 'button', onclick: () => setMode(false) }, 'Before event');
   const during = h('button', { type: 'button', onclick: () => setMode(true) }, 'During event');
@@ -302,49 +340,46 @@ function timingPicker() {
     presets.map((minutes) => h('option', { value: minutes }, `${durationText(minutes)} before`)),
     h('option', { value: 'custom' }, 'Custom time before…'));
   offset.value = draft.custom ? 'custom' : String(draft.minutes);
-
-  const unit = (max) => h('select', { class: 'select', onchange: updateCustom },
-    Array.from({ length: max + 1 }, (_, n) => h('option', { value: n }, n)));
-  const days = unit(30);
-  const hours = unit(23);
-  const minutes = unit(59);
-  const field = (label, select) => h('label', { class: 'field' }, h('span', { class: 'fact-label' }, label), select);
-  const custom = h('div', { class: 'icon-offset' }, field('Days', days), field('Hours', hours), field('Minutes', minutes));
+  const stay = h('select', { class: 'select', id: 'icon-stay', 'aria-label': 'How long the icon stays on' },
+    h('option', { value: 'event' }, 'For the whole event'),
+    h('option', { value: 'start' }, 'For a set time from the event start…'),
+    h('option', { value: 'end' }, 'For the whole event and a set time after…'));
+  stay.value = draft.stay;
   const hint = h('p', { class: 'note', 'aria-live': 'polite' });
+  const custom = durationFields('minutes', 'Choose at least 1 minute or select During event.');
+  const stayTime = durationFields('stayMinutes', 'Choose at least 1 minute or select For the whole event.', describe);
 
-  function updateCustom() {
-    hours.disabled = minutes.disabled = days.value === '30';
-    if (hours.disabled) hours.value = minutes.value = '0';
-    draft.minutes = Number(days.value) * DAY + Number(hours.value) * 60 + Number(minutes.value);
-    days.setCustomValidity(draft.minutes ? '' : 'Choose at least 1 minute or select During event.');
+  function describe() {
+    const time = durationText(draft.stayMinutes) || 'the time you set';
+    hint.textContent = !draft.during ? 'Stays until the next scheduled icon takes over or the event ends.'
+      : draft.stay === 'start' ? `Shows from the event start for ${time}, even when the event is longer or shorter, then the primary icon returns.`
+        : draft.stay === 'end' ? `Shows from the event start until ${time} after it ends, then the primary icon returns.`
+          : 'Shows from the event start until it ends, then the primary icon returns.';
   }
   function setMode(live) {
     draft.during = live;
     before.setAttribute('aria-pressed', String(!live));
     during.setAttribute('aria-pressed', String(live));
     offset.hidden = live;
-    custom.hidden = live || !draft.custom;
-    days.disabled = custom.hidden;
-    if (!custom.hidden) {
-      days.value = String(Math.floor(draft.minutes / DAY));
-      hours.value = String(Math.floor(draft.minutes % DAY / 60));
-      minutes.value = String(draft.minutes % 60);
-      updateCustom();
-    }
-    hint.textContent = live
-      ? 'Shows from the event start until it ends, then the primary icon returns.'
-      : 'Stays until the next scheduled icon takes over or the event ends.';
+    custom.show(!live && draft.custom);
+    stay.hidden = !live;
+    stayTime.show(live && draft.stay !== 'event');
+    describe();
   }
   offset.addEventListener('change', () => {
     draft.custom = offset.value === 'custom';
     if (!draft.custom) draft.minutes = Number(offset.value);
     setMode(false);
   });
+  stay.addEventListener('change', () => {
+    draft.stay = stay.value;
+    setMode(true);
+  });
   setMode(draft.during);
   return h('div', { class: 'field' },
     h('span', { class: 'fact-label' }, 'Show icon'),
     h('div', { class: 'segmented icon-timing', role: 'group', 'aria-label': 'Show icon' }, before, during),
-    offset, custom, hint);
+    offset, custom.element, stay, stayTime.element, hint);
 }
 
 function addForm(data, base, ctx) {
@@ -394,7 +429,8 @@ function addForm(data, base, ctx) {
         return redraw();
       }
       const [kind, ...rest] = draft.target.split(':');
-      const settings = { name: draft.name, hours: draft.during ? 0 : draft.minutes / 60, target: kind === 'all' ? { kind } : { kind, value: rest.join(':') } };
+      const until = draft.during && draft.stay !== 'event' ? { from: draft.stay, seconds: draft.stayMinutes * 60 } : null;
+      const settings = { name: draft.name, hours: draft.during ? 0 : draft.minutes / 60, until, target: kind === 'all' ? { kind } : { kind, value: rest.join(':') } };
       const upload = draft.image ? { image: draft.image, preview: draft.preview } : {};
       const newImage = Boolean(draft.image);
       Object.assign(draft, { busy: true, error: '', done: '' });
@@ -431,7 +467,7 @@ function addForm(data, base, ctx) {
       form), (picked) => loadDraft(picked, ctx));
   }
   return dropZone(card('Add an event icon',
-    h('p', { class: 'card-sub' }, 'Schedule a countdown, a live icon, or both. Add each image separately. The primary icon returns when the event ends.'),
+    h('p', { class: 'card-sub' }, 'Schedule a countdown, a live icon, or both. Add each image separately. The primary icon returns when the event ends, or when a live icon’s own time is up.'),
     form), (picked) => loadDraft(picked, ctx));
 }
 
@@ -455,6 +491,7 @@ async function startEdit(icon, ctx, picked = null) {
   Object.assign(draft, blank(draft.game), {
     editing: icon.id, current: icon.preview, name: icon.name, target: targetValue(icon.target),
     during: icon.hours === 0, minutes, custom: !presets.includes(minutes),
+    ...(icon.hours === 0 && icon.until ? { stay: icon.until.from, stayMinutes: Math.max(1, Math.round(icon.until.seconds / 60)) } : {}),
   });
   if (picked) return loadDraft(picked, ctx, true);
   await ctx.rerender();

@@ -1,5 +1,6 @@
 // Scheduled game icons: icons uploaded on the dashboard go on a game before or during Roblox events
-// (Creator Hub's game events), and the game's primary icon comes back when the event is over.
+// (Creator Hub's game events), and the game's primary icon comes back when the event is over (or when a during
+// icon's own time is up: a set time into the event, or after it).
 //
 // Everything goes through the Roblox account cookie (ROBLOX_CREATOR_COOKIE), the same calls Creator Hub makes:
 // - events: GET apis.roblox.com/virtual-events/v3/universes/{universe}/game-events (every 10 minutes)
@@ -14,6 +15,8 @@
 // Each game's plan is kept in the promo table ('iconPlan'):
 //   { primary: { asset, preview, moderation, from: 'roblox' | 'upload', by, at } | null,
 //     icons: [{ id, name, asset, preview, moderation, hours, target: { kind: 'all' | 'title' | 'event', value }, by, at,
+//               until?: { from: 'start' | 'end', seconds } (a during icon, hours 0, that isn't on for exactly the event:
+//               off that long after the event's start, or after its end),
 //               edited?: { by, at }, replacement?: { asset, preview, moderation, by, at } }],
 //     applied: { asset, at } | null (what this module last put on the game), history: [{ at, asset, label, ok, error }] }
 // An icon only goes on once Roblox has approved it. A change made by hand on Roblox stays until the next switch.
@@ -89,21 +92,41 @@ function cleanHours(value) {
 }
 const startsAt = (event, icon) => event.start - Math.round(icon.hours * 3600);
 
+// How long a during icon (hours 0) stays on when that's not exactly the event: { from, seconds }, or null for the
+// whole event. From 'start' it can go off mid-event (or outlast a short event); from 'end' it stays on after it.
+const MAX_STAY = 30 * 86400;
+function cleanUntil(value, hours) {
+  if (hours !== 0 || value == null) return null;
+  const seconds = Math.round(Number(value.seconds));
+  if ((value.from !== 'start' && value.from !== 'end') || !Number.isFinite(seconds) || seconds < 60 || seconds > MAX_STAY) throw new Error('Choose how long the icon stays on: from 1 minute to 30 days.');
+  return { from: value.from, seconds };
+}
+const endsAt = (event, icon) => (icon.hours === 0 && icon.until ? (icon.until.from === 'end' ? event.end : event.start) + icon.until.seconds : event.end);
+
+const lower = (a, b) => {
+  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return a[index] < b[index];
+  return false;
+};
+
 // What the game should show at `now`: { asset, label, icon?, event? }, or null (no primary, nothing on).
-// For every event not over yet, an icon is on from `hours` before its start until its end; of those that are
-// on, the one closest to the event's start wins (then the most specific target), and the event that's live (or
-// starts first) wins over later ones. Icons Roblox hasn't approved are skipped.
+// An icon is on from `hours` before its event's start until the event's end (a during icon with `until`: until its
+// own time, which can be before or after the event's end). For each event only the icons closest to its start
+// among those that have started count, so a countdown doesn't come back when a during icon goes off mid-event;
+// of those still on, the most specific target wins, then the one that goes off first. A live event wins over one
+// that's over (an icon kept on after it), and that one over events still to come; then the event that starts
+// first (or ended last). Icons Roblox hasn't approved are skipped.
 export function desiredIcon(plan, events, now) {
   let best = null;
   for (const event of events || []) {
-    if (!(event.end > now)) continue;
-    for (const icon of plan?.icons || []) {
-      if (!usable(icon) || !matches(icon, event)) continue;
-      if (now < startsAt(event, icon)) continue;
-      const rank = [event.start, icon.hours, -SPECIFIC[icon.target.kind]];
-      if (!best || rank[0] < best.rank[0] || (rank[0] === best.rank[0] && (rank[1] < best.rank[1] || (rank[1] === best.rank[1] && rank[2] < best.rank[2])))) {
-        best = { rank, icon, event };
-      }
+    const started = (plan?.icons || []).filter((icon) => usable(icon) && matches(icon, event) && now >= startsAt(event, icon));
+    if (!started.length) continue;
+    const hours = Math.min(...started.map((icon) => icon.hours));
+    const order = now < event.start ? [2, event.start] : now < event.end ? [0, event.start] : [1, -event.end];
+    for (const icon of started) {
+      const off = endsAt(event, icon);
+      if (icon.hours !== hours || now >= off) continue;
+      const rank = [...order, hours, -SPECIFIC[icon.target.kind], off];
+      if (!best || lower(rank, best.rank)) best = { rank, icon, event };
     }
   }
   if (best) return { asset: best.icon.asset, label: `${best.icon.name} (${best.event.title})`, icon: best.icon.id, event: best.event.id };
@@ -114,12 +137,16 @@ export function desiredIcon(plan, events, now) {
 // Every switch from `from` to `to`: [{ at, asset, label, icon?, event? }] (the first entry is what's on at `from`)
 export function timeline(plan, events, from, to) {
   const times = new Set([from]);
+  const add = (at) => {
+    if (at > from && at <= to) times.add(at);
+  };
   for (const event of events || []) {
-    if (!(event.end > from)) continue;
-    if (event.end <= to) times.add(event.end);
+    add(event.start);
+    add(event.end);
     for (const icon of plan?.icons || []) {
-      const on = startsAt(event, icon);
-      if (matches(icon, event) && on > from && on <= to) times.add(on);
+      if (!matches(icon, event)) continue;
+      add(startsAt(event, icon));
+      add(endsAt(event, icon));
     }
   }
   const steps = [];
@@ -432,12 +459,13 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     return { asset: uploaded.asset, moderation: uploaded.moderation, preview: image.preview };
   }
 
-  // body: { name, hours, target: { kind, value }, image, preview }
+  // body: { name, hours, target: { kind, value }, until?: { from, seconds }, image, preview }
   async function addIcon(id, body, who) {
     const game = gameOf(id);
     if (!game) throw new Error('Unknown game.');
     const name = String(body?.name || '').trim().slice(0, 60) || 'Event icon';
     const hours = cleanHours(body?.hours);
+    const until = cleanUntil(body?.until, hours);
     const target = cleanTarget(body?.target, id);
     if (planOf(id).icons.length >= MAX_ICONS) throw new Error(`${MAX_ICONS} icons at most: delete some first.`);
     const uploaded = await uploadFor(game, name, body, who);
@@ -447,14 +475,15 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     } catch (error) {
       log(`${game.id}: reading the current icon failed: ${error.message}`);
     }
-    plan.icons.push({ id: crypto.randomUUID().slice(0, 8), name, asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation, hours, target, by: who.name, at: now() });
+    plan.icons.push({ id: crypto.randomUUID().slice(0, 8), name, asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation, hours, target, ...(until ? { until } : {}), by: who.name, at: now() });
     savePlan(id, plan);
     onChange?.();
     return view(id);
   }
 
-  // body: { id, name, hours, target, image?, preview? }: an icon's settings changed, and with an image, a new picture
-  // uploaded for it. An approved icon keeps its picture on until Roblox approves the new one.
+  // body: { id, name, hours, target, until?, image?, preview? }: an icon's settings changed, and with an image, a new
+  // picture uploaded for it. An approved icon keeps its picture on until Roblox approves the new one. Without
+  // `until` in the body a during icon keeps the one it has (null: back to the whole event).
   async function editIcon(id, body, who) {
     const game = gameOf(id);
     if (!game) throw new Error('Unknown game.');
@@ -463,12 +492,15 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     if (!before) throw new Error('That icon is gone.');
     const name = String(body?.name || '').trim().slice(0, 60) || before.name;
     const hours = cleanHours(body?.hours);
+    const until = cleanUntil(body?.until === undefined ? before.until : body.until, hours);
     const target = cleanTarget(body?.target, id, before.target);
     const uploaded = body?.image ? await uploadFor(game, name, body, who) : null;
     const plan = planOf(id); // read again: the upload took a while
     const icon = plan.icons.find((item) => item.id === iconId);
     if (!icon) throw new Error('That icon was deleted meanwhile.');
     Object.assign(icon, { name, hours, target, edited: { by: who.name, at: now() } });
+    if (until) icon.until = until;
+    else delete icon.until;
     if (uploaded) {
       const picture = { asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation };
       if (icon.moderation === 'Approved' && uploaded.moderation !== 'Approved') icon.replacement = { ...picture, by: who.name, at: now() };
