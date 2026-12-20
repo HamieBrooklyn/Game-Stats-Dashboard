@@ -351,7 +351,7 @@ function timingPicker() {
 
   function describe() {
     const time = durationText(draft.stayMinutes) || 'the time you set';
-    hint.textContent = !draft.during ? 'Stays until the next scheduled icon takes over or the event ends.'
+    hint.textContent = !draft.during ? 'Shows until the next countdown takes over or the event starts.'
       : draft.stay === 'start' ? `Shows from the event start for ${time}, even when the event is longer or shorter, then the primary icon returns.`
         : draft.stay === 'end' ? `Shows from the event start until ${time} after it ends, then the primary icon returns.`
           : 'Shows from the event start until it ends, then the primary icon returns.';
@@ -467,7 +467,7 @@ function addForm(data, base, ctx) {
       form), (picked) => loadDraft(picked, ctx));
   }
   return dropZone(card('Add an event icon',
-    h('p', { class: 'card-sub' }, 'Schedule a countdown, a live icon, or both. Add each image separately. The primary icon returns when the event ends, or when a live icon’s own time is up.'),
+    h('p', { class: 'card-sub' }, 'Add each image separately. Countdowns stop when the event starts. If there’s no active live icon, the primary icon returns.'),
     form), (picked) => loadDraft(picked, ctx));
 }
 

@@ -101,7 +101,11 @@ function cleanUntil(value, hours) {
   if ((value.from !== 'start' && value.from !== 'end') || !Number.isFinite(seconds) || seconds < 60 || seconds > MAX_STAY) throw new Error('Choose how long the icon stays on: from 1 minute to 30 days.');
   return { from: value.from, seconds };
 }
-const endsAt = (event, icon) => (icon.hours === 0 && icon.until ? (icon.until.from === 'end' ? event.end : event.start) + icon.until.seconds : event.end);
+function endsAt(event, icon) {
+  if (icon.hours > 0) return event.start;
+  if (!icon.until) return event.end;
+  return (icon.until.from === 'end' ? event.end : event.start) + icon.until.seconds;
+}
 
 const lower = (a, b) => {
   for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return a[index] < b[index];
@@ -109,23 +113,18 @@ const lower = (a, b) => {
 };
 
 // What the game should show at `now`: { asset, label, icon?, event? }, or null (no primary, nothing on).
-// An icon is on from `hours` before its event's start until the event's end (a during icon with `until`: until its
-// own time, which can be before or after the event's end). For each event only the icons closest to its start
-// among those that have started count, so a countdown doesn't come back when a during icon goes off mid-event;
-// of those still on, the most specific target wins, then the one that goes off first. A live event wins over one
-// that's over (an icon kept on after it), and that one over events still to come; then the event that starts
-// first (or ended last). Icons Roblox hasn't approved are skipped.
+// Countdowns end at the event start. Only a during icon can show from then on, until its own end time.
+// Live events take priority over extended icons, then upcoming events. Within an event prefer the shortest
+// active countdown, then the most specific target, then the icon that goes off first.
 export function desiredIcon(plan, events, now) {
   let best = null;
   for (const event of events || []) {
-    const started = (plan?.icons || []).filter((icon) => usable(icon) && matches(icon, event) && now >= startsAt(event, icon));
-    if (!started.length) continue;
-    const hours = Math.min(...started.map((icon) => icon.hours));
     const order = now < event.start ? [2, event.start] : now < event.end ? [0, event.start] : [1, -event.end];
-    for (const icon of started) {
+    for (const icon of plan?.icons || []) {
+      if (!usable(icon) || !matches(icon, event) || now < startsAt(event, icon)) continue;
       const off = endsAt(event, icon);
-      if (icon.hours !== hours || now >= off) continue;
-      const rank = [...order, hours, -SPECIFIC[icon.target.kind], off];
+      if (now >= off) continue;
+      const rank = [...order, icon.hours, -SPECIFIC[icon.target.kind], off];
       if (!best || lower(rank, best.rank)) best = { rank, icon, event };
     }
   }

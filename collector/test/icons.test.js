@@ -8,11 +8,13 @@ const icon = (id, hours, target, extra = {}) => ({ id, name: id, asset: `9${id.l
 const frost = { id: 'e1', title: 'Frost Week', start: 100 * H, end: 110 * H };
 const mystery = { id: 'e2', title: '???', start: 200 * H, end: 201 * H };
 
-test('an icon is on from its hours before the event until the event ends, then the primary', () => {
+test('a countdown ends at the event start even without a live icon', () => {
   const plan = { primary, icons: [icon('teaser', 24, { kind: 'all' })] };
   assert.equal(desiredIcon(plan, [frost], 75 * H).label, 'Primary icon');
   assert.equal(desiredIcon(plan, [frost], 76 * H).icon, 'teaser');
-  assert.equal(desiredIcon(plan, [frost], 109.9 * H).icon, 'teaser');
+  assert.equal(desiredIcon(plan, [frost], frost.start - 1).icon, 'teaser');
+  assert.equal(desiredIcon(plan, [frost], frost.start).asset, primary.asset);
+  assert.equal(desiredIcon(plan, [frost], 109.9 * H).asset, primary.asset);
   assert.equal(desiredIcon(plan, [frost], 110 * H).label, 'Primary icon');
 });
 
@@ -55,7 +57,7 @@ test('a during icon with its own time goes off mid-event, or stays on after the 
   assert.equal(desiredIcon(after, [frost], 113 * H).label, 'Primary icon');
   // `until` only counts on a during icon
   const countdown = { primary, icons: [icon('soon', 2, { kind: 'all' }, { until: { from: 'end', seconds: 3 * H } })] };
-  assert.equal(desiredIcon(countdown, [frost], 110 * H).label, 'Primary icon');
+  assert.equal(desiredIcon(countdown, [frost], frost.start).label, 'Primary icon');
   assert.deepEqual(timeline(short, [frost], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [98, 'soon'], [100, 'live'], [102, 'primary']]);
   assert.deepEqual(timeline(after, [frost], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [98, 'soon'], [100, 'live'], [113, 'primary']]);
 });
@@ -68,11 +70,11 @@ test('during icons of one event follow each other, and an icon kept on after an 
     const steps = timeline({ primary, icons }, [frost], 0, 150 * H);
     assert.deepEqual(steps.map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [100, 'opening'], [101, 'rest'], [110, 'primary']]);
   }
-  // kept on for 5 hours after Frost Week, with the next event 2 hours after it: its countdown waits for the
-  // icon that's kept on, but the event itself doesn't
+  // kept on for 5 hours after Frost Week, with the next event 2 hours after it: its countdown expires
+  // without interrupting the extended icon, but a live icon takes priority
   const next = { id: 'e3', title: 'Thaw', start: 112 * H, end: 120 * H };
   const kept = { primary, icons: [icon('frost', 0, { kind: 'event', value: 'e1' }, { until: { from: 'end', seconds: 5 * H } }), icon('thaw soon', 24, { kind: 'event', value: 'e3' })] };
-  assert.deepEqual(timeline(kept, [frost, next], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [88, 'thaw soon'], [100, 'frost'], [112, 'thaw soon'], [120, 'primary']]);
+  assert.deepEqual(timeline(kept, [frost, next], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [88, 'thaw soon'], [100, 'frost'], [115, 'primary']]);
   kept.icons[1] = icon('thaw soon', 1, { kind: 'event', value: 'e3' });
   kept.icons.push(icon('thaw', 0, { kind: 'event', value: 'e3' }, { until: { from: 'start', seconds: H } }));
   assert.deepEqual(timeline(kept, [frost, next], 0, 150 * H).map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [100, 'frost'], [112, 'thaw'], [113, 'frost'], [115, 'primary']]);
@@ -87,7 +89,7 @@ test('icons Roblox has not approved are skipped, and so is a primary still in re
 test('the timeline lists every switch in order', () => {
   const plan = { primary, icons: [icon('day', 24, { kind: 'all' }), icon('soon', 2, { kind: 'all' })] };
   const steps = timeline(plan, [frost, mystery], 0, 300 * H);
-  assert.deepEqual(steps.map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [76, 'day'], [98, 'soon'], [110, 'primary'], [176, 'day'], [198, 'soon'], [201, 'primary']]);
+  assert.deepEqual(steps.map((step) => [step.at / H, step.icon || 'primary']), [[0, 'primary'], [76, 'day'], [98, 'soon'], [100, 'primary'], [176, 'day'], [198, 'soon'], [200, 'primary']]);
 });
 
 test('parseEvents reads Roblox v3 game events', () => {
@@ -190,6 +192,30 @@ test('minute countdowns lead into the live icon and restore the primary at the e
     assert.equal(icons.view('g').now.asset, asset);
   }
   assert.deepEqual(switches, expected);
+});
+
+test('deleting the live icon mid-event restores the primary without replaying the five-minute countdown', async () => {
+  const now = frost.start + 60;
+  const soon = icon('5-mins', 5 / 60, { kind: 'all' }, { asset: '701' });
+  const live = icon('now', 0, { kind: 'event', value: frost.id });
+  const kept = {
+    iconEvents: { list: [frost, mystery], at: now },
+    iconPlan: { primary, icons: [soon, live], applied: { asset: live.asset, at: frost.start } },
+  };
+  const db = {
+    promo: (game, key) => ({ value: structuredClone(kept[key]) }),
+    putPromo: (game, key, value) => { kept[key] = structuredClone(value); },
+  };
+  const switches = [];
+  const client = { setIcon: async (place, asset) => switches.push(asset) };
+  const fetchJson = async () => ({ data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] });
+  const icons = createIcons({ games: [{ id: 'g', universeId: 1 }], db, log: () => {}, client, fetchJson, now: () => now });
+  assert.equal(icons.view('g').now.icon, live.id);
+  const view = icons.removeIcon('g', live.id, { name: 'Tester' });
+  assert.equal(view.now.asset, primary.asset);
+  assert.deepEqual(view.steps.map(({ at, asset }) => [at, asset]), [[mystery.start - 300, soon.asset], [mystery.start, primary.asset]]);
+  await new Promise(setImmediate); // let the switch started by removeIcon finish
+  assert.deepEqual(switches, [primary.asset]);
 });
 
 test('the scheduler keeps the icon on Roblox as primary, switches at the right times and retries after a failure', async () => {
