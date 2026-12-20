@@ -333,28 +333,46 @@ function durationFields(key, empty, onChange) {
   return { element, show };
 }
 
-function timingPicker() {
+function timingPicker(data, target) {
   const before = h('button', { type: 'button', onclick: () => setMode(false) }, 'Before event');
   const during = h('button', { type: 'button', onclick: () => setMode(true) }, 'During event');
   const offset = h('select', { class: 'select', id: 'icon-offset', 'aria-label': 'Time before event' },
     presets.map((minutes) => h('option', { value: minutes }, `${durationText(minutes)} before`)),
     h('option', { value: 'custom' }, 'Custom time before…'));
   offset.value = draft.custom ? 'custom' : String(draft.minutes);
-  const stay = h('select', { class: 'select', id: 'icon-stay', 'aria-label': 'How long the icon stays on' },
-    h('option', { value: 'event' }, 'For the whole event'),
-    h('option', { value: 'start' }, 'For a set time from the event start…'),
-    h('option', { value: 'end' }, 'For the whole event and a set time after…'));
-  stay.value = draft.stay;
+  const choice = (value, label) => h('label', {},
+    h('input', { type: 'radio', name: 'icon-stay', value, checked: draft.stay === value, onchange: () => {
+      draft.stay = value;
+      setMode(true);
+    } }), label);
+  const stay = h('fieldset', { class: 'icon-stay' },
+    h('legend', { class: 'fact-label' }, 'Hide icon'),
+    choice('event', 'When the event ends'),
+    choice('start', 'A set time after the event starts'),
+    choice('end', 'A set time after the event ends'));
   const hint = h('p', { class: 'note', 'aria-live': 'polite' });
   const custom = durationFields('minutes', 'Choose at least 1 minute or select During event.');
-  const stayTime = durationFields('stayMinutes', 'Choose at least 1 minute or select For the whole event.', describe);
+  const stayTime = durationFields('stayMinutes', 'Choose at least 1 minute or select “When the event ends”.', describe);
 
   function describe() {
-    const time = durationText(draft.stayMinutes) || 'the time you set';
-    hint.textContent = !draft.during ? 'Shows until the next countdown takes over or the event starts.'
-      : draft.stay === 'start' ? `Shows from the event start for ${time}, even when the event is longer or shorter, then the primary icon returns.`
-        : draft.stay === 'end' ? `Shows from the event start until ${time} after it ends, then the primary icon returns.`
-          : 'Shows from the event start until it ends, then the primary icon returns.';
+    if (!draft.during) {
+      hint.textContent = 'Shows until the next countdown takes over or the event starts.';
+      return;
+    }
+    const event = data.events.find((item) => `event:${item.id}` === target.value);
+    const time = durationText(draft.stayMinutes);
+    if (draft.stay !== 'event' && !time) {
+      hint.textContent = 'Choose a duration of at least 1 minute.';
+    } else if (event) {
+      const off = draft.stay === 'event' ? event.end : event[draft.stay] + draft.stayMinutes * 60;
+      hint.textContent = off <= data.at
+        ? `This cutoff has already passed (${when(off)}). The icon won’t show for this event.`
+        : `Shows from the event start until ${when(off)}.`;
+    } else {
+      hint.textContent = draft.stay === 'start' ? `Hides ${time} after the event starts, even if the event is still running.`
+        : draft.stay === 'end' ? `Stays on for ${time} after the event ends.`
+          : 'Shows from the start of the event until it ends.';
+    }
   }
   function setMode(live) {
     draft.during = live;
@@ -371,10 +389,7 @@ function timingPicker() {
     if (!draft.custom) draft.minutes = Number(offset.value);
     setMode(false);
   });
-  stay.addEventListener('change', () => {
-    draft.stay = stay.value;
-    setMode(true);
-  });
+  target.addEventListener('change', describe);
   setMode(draft.during);
   return h('div', { class: 'field' },
     h('span', { class: 'fact-label' }, 'Show icon'),
@@ -458,7 +473,7 @@ function addForm(data, base, ctx) {
   h('div', { class: 'icon-fields' },
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'Name'), name),
     h('label', { class: 'field' }, h('span', { class: 'fact-label' }, 'For'), target),
-    timingPicker(),
+    timingPicker(data, target),
     h('div', { class: 'icon-actions' }, submit, keepOld, cancel),
     status));
   if (editing) {

@@ -1055,6 +1055,10 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .icon-fields .select { min-width: 0; width: 100%; }
 .icon-timing { justify-self: start; max-width: 100%; }
 .icon-timing button { padding-inline: clamp(6px, 2vw, 13px); }
+.icon-stay { margin: 6px 0 0; padding: 0; border: 0; min-width: 0; }
+.icon-stay legend { padding: 0; }
+.icon-stay label { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; }
+.icon-stay input { margin: 0; accent-color: var(--primary); }
 .icon-offset { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .icon-row { display: inline-flex; gap: 4px; }
 .icon-row .icon-pic, .icon-history .icon-pic { border-radius: 6px; }
