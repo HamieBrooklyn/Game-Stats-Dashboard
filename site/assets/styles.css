@@ -39,6 +39,7 @@
   --game-6: light-dark(#548523, #9cca64);
   --game-7: light-dark(#aa42c0, #e678f7);
   --game-8: light-dark(#008ca8, #50c9e6);
+  --game-9: light-dark(#8a6d3b, #d2b07a);
   --series-prev: var(--faint);
   --grid: var(--border);
 }

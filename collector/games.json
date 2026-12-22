@@ -95,5 +95,43 @@
       "key": "Player_{id}"
     },
     "slot": 8
+  },
+  {
+    "id": "mycelium",
+    "name": "Mycelium",
+    "universeId": 10792209491,
+    "playerSave": {
+      "store": "Colony_v1",
+      "key": "Player_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "journeyFunnel": "Journey",
+    "slot": 9,
+    "funnelNotes": {
+      "Journey": "How far a new player gets on the first Earth (joined, first bite, first upgrade, each zoom out, finished) and on to the next world.",
+      "Tutorial": "Where a new player gets stuck following the hand.",
+      "Worlds": "How many of the other Earths players get to, one after the other.",
+      "Dry": "Do new players who run out of food or water on the first two stages find more.",
+      "Drag": "Do players who are shown holding and dragging then do it.",
+      "Pan": "Do players who are shown moving the view then do it.",
+      "Taps": "Do players who are shown holding instead of tapping then do it.",
+      "Opening": "Is the opening cutscene watched to the end or skipped.",
+      "Store": "Opening the store, trying a look on, pressing a price, buying.",
+      "Bloom": "The Bloom one-time pack: seen, pressed, bought.",
+      "Bound": "The Bound one-time pack: seen, pressed, bought.",
+      "Gift": "Do players who open the store take the free daily feast.",
+      "Welcome": "The welcome back card and its offer to double what grew.",
+      "Boosts": "Does a bought frenzy get used.",
+      "Afk": "Idle players: went AFK, got past the idle kick, came back.",
+      "Waves": "First enemy wave seen and beaten, first boss beaten, the army evolved.",
+      "Achievements": "How many achievements players earn.",
+      "Records": "Whether players look at their achievements.",
+      "Favorite": "Roblox's favorite prompt: asked, said yes.",
+      "Remind": "The card about what happens while away, Roblox's notification question after it, and coming back through a notification.",
+      "Community": "The group's join prompt: asked, joined.",
+      "Event": "The RSVP prompt for the next event: asked, said going."
+    }
   }
 ]

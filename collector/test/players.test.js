@@ -21,6 +21,10 @@ test('the stats block is found wherever the game keeps it, with the save\'s plai
   assert.equal(findBlock({ coins: 1, stats: block() }).key, 'stats');
   assert.equal(findBlock({ PanelStats: block(), Stats: { Kills: 1 } }).key, 'PanelStats', 'not just any "Stats"');
   assert.equal(findBlock({ a: 1 }), null);
+  const nested = { data: { food: 3, Stats: block() }, server: 'abc', held: 1, saved: 2 };
+  assert.equal(findBlock(nested).key, 'Stats', '{ data, held, saved }: data.Stats');
+  assert.deepEqual(summarizeSave(nested).extra, [['food', 3]], 'the values beside data.Stats');
+  assert.deepEqual(summarizeSave({ data: { food: 3 }, held: 1 }).extra, [['food', 3]], 'no block yet: the values in data');
   const summary = summarizeSave(profile);
   assert.equal(summary.found, true);
   assert.equal(summary.block.Sessions, 1);

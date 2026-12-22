@@ -46,7 +46,7 @@ const isObject = (value) => value !== null && typeof value === 'object' && !Arra
 const isBlock = (value) => isObject(value) && typeof value.FirstJoinAt === 'number' && typeof value.Sessions === 'number';
 
 // Spotlight Admin's stats block in a save, wherever the game keeps it (the save itself, Data.Stats in a
-// ProfileService profile, PanelStats...): { block, container, key } or null
+// ProfileService profile, data.Stats in a { data, held, saved } save, PanelStats...): { block, container, key } or null
 export function findBlock(save) {
   if (isBlock(save)) return { block: save, container: null, key: null };
   let level = [save];
@@ -77,8 +77,10 @@ export function summarizeSave(save) {
       block.Funnels[funnel] = Object.fromEntries(Object.entries(steps).filter(([, at]) => typeof at === 'number'));
     }
   }
-  // The values beside the block (the game's own data); a ProfileService profile keeps them in Data
-  const container = found?.container ?? (isObject(save?.Data) ? save.Data : isObject(save) ? save : null);
+  // The values beside the block (the game's own data); a ProfileService profile keeps them in Data, some
+  // games in data ({ data, held, saved })
+  const inner = isObject(save?.Data) ? save.Data : isObject(save?.data) ? save.data : null;
+  const container = found?.container ?? inner ?? (isObject(save) ? save : null);
   const extra = [];
   for (const [key, value] of Object.entries(container || {})) {
     if (key === found?.key || extra.length >= MAX_EXTRA) continue;
