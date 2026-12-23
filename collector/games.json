@@ -65,18 +65,6 @@
     "slot": 3
   },
   {
-    "id": "keyboard-farm",
-    "name": "Keyboard Farm",
-    "universeId": null,
-    "slot": 5
-  },
-  {
-    "id": "pop-the-pixels",
-    "name": "Pop The Pixels",
-    "universeId": null,
-    "slot": 6
-  },
-  {
     "id": "cut-walls-for-animals",
     "name": "Cut Walls For Animals",
     "universeId": 10775582235,
@@ -132,6 +120,46 @@
       "Remind": "The card about what happens while away, Roblox's notification question after it, and coming back through a notification.",
       "Community": "The group's join prompt: asked, joined.",
       "Event": "The RSVP prompt for the next event: asked, said going."
+    }
+  },
+  {
+    "id": "obby-cheese-wheel",
+    "name": "Obby But You're on a Cheese Wheel",
+    "universeId": 10793414326,
+    "playerSave": {
+      "store": "PlayerSave_v1",
+      "key": "Player_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "journeyFunnel": "NewPlayer",
+    "slot": 4,
+    "funnelNotes": {
+      "NewPlayer": "A new player's first minutes: joining, the first roll, jump and flip, and stages 1 to 5. This is where new players decide whether to stay.",
+      "Tutorial": "Where a new player gets stuck in the tutorial: rolling, steering, jumping, sliding, then clearing a stage.",
+      "ShopLesson": "Do new players who are shown the shop lesson finish it.",
+      "Gift": "The daily gift: dropped, claimed, and claimed again on days 2, 3 and 7.",
+      "Momentum": "Do players find the moves that make the wheel fun: a trick, a glide, a perfect hop, and reaching a speed of 100.",
+      "Journey": "How far players get through the 50 stages, from joining to the King Cheese on the Moon.",
+      "Kitchen": "World 1, stage by stage: the stage where players stop is the one to make easier.",
+      "Cellar": "World 2, stage by stage, from the end of the Kitchen (stage 10).",
+      "Garden": "World 3, stage by stage, from the end of the Cellar (stage 20).",
+      "Sweets": "World 4, stage by stage, from the end of the Garden (stage 30).",
+      "Moon": "World 5, stage by stage, from the end of the Sweet Shop (stage 40) to the last stage.",
+      "Session": "How long a new player's first session lasts: 2, 5, 10, 20 and 30 minutes.",
+      "Shop": "The crumbs shop: opening it, buying a first item and wearing it.",
+      "Map": "Do players open the stage map and use it to go to a stage.",
+      "Exclusive": "The Robux shop: opening it and pressing something in it.",
+      "SideOffers": "The offers at the side of the screen: seen, pressed, bought.",
+      "Luck": "The luck items (cheese, spin, auras): opened, first one used, a Robux price pressed, bought.",
+      "Comeback": "Do players come back: their 2nd, 3rd and 5th session, and playing on a 2nd, 3rd and 7th day.",
+      "Spending": "The first Robux purchase prompt, and the 1st, 2nd and 5th purchase.",
+      "Fall": "Every fall: whether the player pressed revive, and was revived.",
+      "WorldRun": "Playing a whole world in one go: started, finished, and beaten their best.",
+      "SkipOffer": "The offer to skip a stage: shown, tapped, skipped.",
+      "Race": "The races every few minutes: offered, joined, started, finished, won.",
+      "Store": "Every Robux button pressed, and whether it was bought."
     }
   }
 ]
