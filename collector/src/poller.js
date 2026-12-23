@@ -6,7 +6,8 @@
 // - Cohorts (31 days), the journey log, funnel definitions and chart notes: every 10 minutes (cohorts keep
 //   changing for good, as funnel steps reach old cohorts).
 // - Feedback (when the game has an adapter): the count and newest page every 2 minutes, every page hourly
-//   (statuses change on old pages).
+//   (statuses change on old pages). A game that keeps one entry per player instead (feedback.playerKey): the
+//   players not read yet every 2 minutes, everyone hourly (that's when a player's second message shows up).
 // - Shards: once a day, from the keys of today's day bucket (a wrong count would under-count everything).
 // - Minute changes (minutes.js, when given `minutes`): the same, for every counter of an hour bucket, for the
 //   "Last ..." range.
@@ -14,6 +15,7 @@
 //   before is saved as a sale (db.addSale), with the time window it happened in. Servers merge every 60 s and the
 //   current hour is read every minute, so a sale shows up about 1-2 minutes after it happened.
 
+import { createHash } from 'node:crypto';
 import * as S from './stats.js';
 import { plainCounters, counterDeltas } from './minutes.js';
 
@@ -57,6 +59,20 @@ export function pascalKeys(value) {
   for (const [key, inner] of Object.entries(value)) out[key.charAt(0).toUpperCase() + key.slice(1)] = pascalKeys(inner);
   return out;
 }
+
+// Feedback kept per player ({ name, list: [{ t, text, lvl, v }] } at e.g. "User_123") as the panel's entries.
+// They have no number of their own, so one is made from whose it is, when and what: the same on every read.
+export function playerFeedback(key, value) {
+  const list = Array.isArray(value?.list) ? value.list : Object.values(value?.list || {});
+  return list.filter((item) => item && typeof item === 'object' && typeof item.t === 'number' && item.text).map((item) => ({
+    Id: Number.parseInt(createHash('sha256').update(`${key}|${item.t}|${item.text}`).digest('hex').slice(0, 12), 16),
+    At: item.t,
+    Text: String(item.text),
+    Name: value.name || key,
+    Tags: [item.lvl === undefined ? null : `lvl ${item.lvl}`, item.v === undefined ? null : `v${item.v}`].filter(Boolean),
+  }));
+}
+const MAX_FEEDBACK_ID = 2 ** 48;
 
 export function slotEnd(key) {
   const match = /^([HD])(\d+)_/.exec(key);
@@ -223,11 +239,30 @@ export function createPoller({ games, client, db, log, onChange, minutes = null 
     }
   }
 
+  const feedbackRead = new Map(); // game id -> the per-player feedback keys already read
+  async function readPlayerFeedback(game, all) {
+    const { store, playerKey } = game.feedback;
+    const keys = await client.listKeys(game.universeId, store, playerKey.split('{id}')[0]);
+    const known = feedbackRead.get(game.id) || new Set();
+    const wanted = all ? keys : keys.filter((key) => !known.has(key));
+    const entries = [];
+    await Promise.all(wanted.map(async (key) => entries.push(...playerFeedback(key, await client.getEntry(game.universeId, store, key)))));
+    if (all) db.replaceFeedbackPage(game.id, 0, MAX_FEEDBACK_ID, entries); // what's gone from the game goes here too
+    else for (const entry of entries) db.putFeedback(game.id, entry);
+    // After a full read, only its own keys count as read: one that came in meanwhile is read again next time
+    feedbackRead.set(game.id, new Set(all ? keys : [...known, ...wanted]));
+  }
+
   async function pollFeedback(game, all) {
     const adapter = game.feedback;
     if (!adapter) return;
     const at = S.now();
     try {
+      if (adapter.playerKey) {
+        await readPlayerFeedback(game, all);
+        db.sourceOk(game.id, 'feedback', at);
+        return;
+      }
       const meta = await client.getEntry(game.universeId, adapter.store, 'Meta');
       const count = meta?.Count || meta?.count || 0;
       const pages = Math.ceil(count / (adapter.pageSize || 50));

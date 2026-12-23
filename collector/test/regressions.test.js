@@ -124,6 +124,37 @@ test('feedback: camelCase entries (as some games write them) are read like Pasca
   assert.deepEqual(pascalKeys({ Id: 1, Text: 'a' }), { Id: 1, Text: 'a' }, 'PascalCase is left alone');
 });
 
+test('feedback: one entry per player (feedback.playerKey) is read, kept once and removed when gone', async () => {
+  const { createPoller } = await import('../src/poller.js');
+  const { db, dir } = await tempDb();
+  const store = {
+    User_1: { name: 'ann', list: [{ t: 10, text: 'fun', lvl: 5, v: 20 }] },
+    User_2: { name: 'bob', list: [{ t: 20, text: 'more pets' }, { t: 30, text: 'again' }] },
+    User_3: [], // a wiped player
+  };
+  let reads = 0;
+  const client = {
+    listKeys: async (universe, name, prefix) => Object.keys(store).filter((key) => key.startsWith(prefix)),
+    getEntry: async (universe, name, key) => { reads++; return store[key] ?? null; },
+  };
+  const game = { id: 'p', name: 'P', universeId: 1, shards: 1, feedback: { store: 'F', playerKey: 'User_{id}' } };
+  const { pollFeedback } = createPoller({ games: [game], db, client, log: assert.fail })._internal;
+  const texts = () => db.feedback().map((row) => row.entry.Text);
+  await pollFeedback(game, false);
+  assert.deepEqual(texts(), ['again', 'more pets', 'fun'], 'newest first');
+  const ann = db.feedback().find((row) => row.entry.Name === 'ann').entry;
+  assert.deepEqual([ann.At, ann.Tags, Number.isSafeInteger(ann.Id)], [10, ['lvl 5', 'v20'], true]);
+  store.User_4 = { name: 'cy', list: [{ t: 40, text: 'new' }] };
+  await pollFeedback(game, false);
+  assert.equal(reads, 4, 'only the new player is read');
+  delete store.User_2;
+  store.User_1.list.push({ t: 50, text: 'second' });
+  await pollFeedback(game, true);
+  assert.deepEqual(texts(), ['second', 'new', 'fun'], 'the hourly read adds, removes and never doubles');
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('server: sessions survive a restart, bad bodies are 400, /health is private', async () => {
   const { createServer } = await import('../src/server.js');
   const options = { secret: 'a-long-enough-secret-for-tests-123', allowedOrigins: ['https://d.example'], getView: () => ({ json: '{}', etag: '"e"' }), health: () => ({ ok: true }), log: () => {} };

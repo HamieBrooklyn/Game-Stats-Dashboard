@@ -161,5 +161,22 @@
       "Race": "The races every few minutes: offered, joined, started, finished, won.",
       "Store": "Every Robux button pressed, and whether it was bought."
     }
+  },
+  {
+    "id": "pogo-for-animals",
+    "name": "Pogo For Animals",
+    "universeId": 10792795278,
+    "playerSave": {
+      "store": "PogoPlayers_v1",
+      "key": "User_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "feedback": {
+      "store": "PogoFeedback_v1",
+      "playerKey": "User_{id}"
+    },
+    "slot": 5
   }
 ]
