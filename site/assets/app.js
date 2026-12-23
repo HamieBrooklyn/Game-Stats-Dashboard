@@ -751,6 +751,9 @@ async function render({ quiet = false, fresh = false } = {}) {
     const typing = quiet && content.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
     if (typing) {
       // try again at the next refresh
+    } else if (game?.status?.state === 'unconfigured' && state.page !== 'feedback') {
+      // Only its name so far: the collector has no pages for it
+      show(gameHead(game), panel('Not set up yet', h('p', { class: 'note' }, "There's nothing to show until the collector knows which Roblox game this is. Add its universe id (\"universeId\") to the games list and restart the collector.")));
     } else if (state.page === 'overview') await (game ? gamePage('overview', true, quiet, token) : overviewAll(quiet, token));
     else if (state.page === 'funnels') await (game ? gamePage('funnels', true, quiet, token) : pickGame('funnels'));
     else if (state.page === 'money') await (game ? gamePage('money', true, quiet, token) : moneyAll(quiet, token));
