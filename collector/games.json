@@ -133,7 +133,7 @@
     "store": "SpotlightAdminStats_v1",
     "liveMap": "SpotlightAdminStatsLive_v1",
     "shards": 1,
-    "journeyFunnel": "NewPlayer",
+    "journeyFunnel": "Journey",
     "slot": 4,
     "funnelNotes": {
       "NewPlayer": "A new player's first minutes: joining, the first roll, jump and flip, and stages 1 to 5. This is where new players decide whether to stay.",
@@ -159,7 +159,11 @@
       "WorldRun": "Playing a whole world in one go: started, finished, and beaten their best.",
       "SkipOffer": "The offer to skip a stage: shown, tapped, skipped.",
       "Race": "The races every few minutes: offered, joined, started, finished, won.",
-      "Store": "Every Robux button pressed, and whether it was bought."
+      "Store": "Every Robux button pressed, and whether it was bought.",
+      "Favorite": "Roblox's favorite prompt, asked from about 6 minutes of play: came up, said yes.",
+      "Remind": "The card with what there is to come back for, Roblox's own notification question after it (Roblox never tells the answer), and coming back through a notification.",
+      "Community": "The join prompt for the group that owns the game: asked, joined or asked to join.",
+      "Event": "The RSVP prompt for the next event: asked, said going."
     }
   },
   {
