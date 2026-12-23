@@ -170,7 +170,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
       const who = auth.principal(request);
       if (!who) return send(response, 401, { error: 'Sign in again.' }, cors);
       if (url.pathname === '/v1/me' && request.method === 'GET') {
-        return send(response, 200, { id: who.id, name: who.name, username: who.username || null, role: who.role, games: who.games, roblox: auth.robloxReady }, cors);
+        return send(response, 200, { id: who.id, name: who.name, username: who.username || null, role: who.role, games: who.games, icons: who.icons === true, roblox: auth.robloxReady }, cors);
       }
       if (url.pathname.startsWith('/v1/admin/')) {
         if (who.role !== 'owner') return send(response, 403, { error: 'Only the owner can do that.' }, cors);
@@ -216,6 +216,11 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
             log(`member ${body.id} given ${kept.length ? kept.join(', ') : 'no games'} by ${who.name}`);
             return send(response, 200, { ok: true, games: kept }, cors);
           }
+          if (url.pathname === '/v1/admin/members/icons') {
+            const allowed = auth.allowIcons(body.id, body.allowed);
+            log(`member ${body.id} ${allowed ? 'may' : "can't"} change icons, set by ${who.name}`);
+            return send(response, 200, { ok: true, icons: allowed }, cors);
+          }
           if (url.pathname === '/v1/admin/members/remove') {
             if (String(body.id) === String(who.id)) return send(response, 400, { error: "You can't remove yourself." }, cors);
             const ok = auth.removeMember(body.id, who.id);
@@ -227,7 +232,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
         return send(response, 404, { error: 'not found' }, cors);
       }
-      // Scheduled icons (icons.js): anyone who sees the game
+      // Scheduled icons (icons.js): anyone who sees the game may look; only people the owner lets may change them
       const iconRoute = url.pathname.match(/^\/v1\/games\/([^/]+)\/icons(?:\/(add|edit|primary|delete|refresh))?$/);
       if (iconRoute && icons) {
         const id = decodeURIComponent(iconRoute[1]);
@@ -235,12 +240,13 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         if (!iconRoute[2] && request.method === 'GET') {
           const view = icons.view(id);
           if (!view) return send(response, 404, { error: 'not found' }, cors);
-          const json = JSON.stringify(view);
+          const json = JSON.stringify({ ...view, allowed: who.icons === true });
           const etag = `"${crypto.createHash('sha1').update(json).digest('base64url')}"`;
           if (request.headers['if-none-match'] === etag) return send(response, 304, undefined, { ...cors, ETag: etag });
           return send(response, 200, json, { ...cors, ETag: etag, 'Access-Control-Expose-Headers': 'ETag' });
         }
         if (!iconRoute[2] || request.method !== 'POST' || !/^application\/json/.test(request.headers['content-type'] || '')) return send(response, 404, { error: 'not found' }, cors);
+        if (who.icons !== true) return send(response, 403, { error: "You can't change icons. Ask the owner to let you." }, cors);
         let body;
         try {
           body = await readBody(request, 7 * 1024 * 1024);

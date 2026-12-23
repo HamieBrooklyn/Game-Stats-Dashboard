@@ -49,9 +49,10 @@ const playing = (online) => (Number.isFinite(online) ? format(online, 'int') : '
 
 // --- The rail ---
 // link(id): the address of the page in view for that game ('all' = every game). bringOut(game): the owner's button on
-// a cached game (null: not the owner).
+// a cached game (null: not the owner). friends: the owner's friends' games, folded like the cached ones.
 let cachedOpen = false;
-export function drawRail(host, { games, cached, current, total, link, bringOut }) {
+let friendsOpen = false;
+export function drawRail(host, { games, cached, friends = [], current, total, link, bringOut }) {
   const row = (id, mark, name, online, title) => h('a', { class: 'rail-game', href: link(id), title: title || null, 'aria-current': id === current ? 'true' : null },
     mark, h('span', { class: 'rail-name' }, name), h('span', { class: `rail-now${online ? '' : ' none'}`, title: Number.isFinite(online) ? `${online} playing now` : 'No count right now' }, playing(online)));
   const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
@@ -65,6 +66,11 @@ export function drawRail(host, { games, cached, current, total, link, bringOut }
         row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name),
         bringOut ? h('button', { class: 'button small', type: 'button', title: `Show ${game.name} in the main list again`, onclick: () => bringOut(game) }, 'Bring out') : null)));
     nodes.push(box);
+  }
+  if (friends.length) {
+    nodes.push(h('details', { class: 'rail-cached', open: friendsOpen || friends.some((game) => game.id === current), ontoggle: (event) => { friendsOpen = event.currentTarget.open; } },
+      h('summary', {}, "Friends' games", h('span', { class: 'rail-now none' }, String(friends.length))),
+      friends.map((game) => h('div', { class: 'rail-cached-row' }, row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name)))));
   }
   host.replaceChildren(...nodes);
   if (focused) [...host.querySelectorAll('a')].find((link) => link.getAttribute('href') === focused)?.focus({ preventScroll: true });

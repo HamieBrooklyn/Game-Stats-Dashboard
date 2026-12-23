@@ -99,7 +99,7 @@ function gameStore(scale) {
   return data;
 }
 
-const universes = { 101: gameStore(1), 102: gameStore(0.35) };
+const universes = { 101: gameStore(1), 102: gameStore(0.35), 103: gameStore(0.6) };
 const feedback = {
   Meta: { Count: 6 },
   Page_1: [
@@ -128,6 +128,8 @@ const fake = http.createServer((request, response) => {
   const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
   const universe = Number(url.pathname.split('/')[4]); // /datastores/v1/universes/<id>/... or /cloud/v2/universes/<id>/...
   const store = universes[universe] || {};
+  // The friend's game only opens with the friend's own key, and theirs opens nothing else
+  if ((universe === 103) !== (request.headers['x-api-key'] === 'demo-friend')) return json(403, { message: 'wrong key for this game' });
   if (url.pathname.endsWith('/entries/entry')) {
     const source = url.searchParams.get('datastoreName') === 'Feedback_v1' ? feedback : store;
     const key = url.searchParams.get('entryKey');
@@ -166,9 +168,10 @@ fake.listen(8099, '127.0.0.1', async () => {
     { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, slot: 2 },
     { id: 'keyboard-farm', name: 'Keyboard Farm', universeId: null, slot: 5 },
     { id: 'brand-new', name: 'Brand New Project', universeId: null, slot: 6, cached: true },
+    { id: 'friends-game', name: "Sam's Tower", universeId: 103, slot: 4, friend: true, key: 'ROBLOX_KEY_SAM' },
   ]));
   Object.assign(process.env, {
-    OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',
+    OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', ROBLOX_KEY_SAM: 'demo-friend', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',
     ALLOWED_ORIGINS: 'http://127.0.0.1:8091', GAMES_FILE: gamesFile, DATA_DIR: dir, PORT: API_PORT,
   });
   // 24 hours of online samples, as if the collector had been running
@@ -181,6 +184,9 @@ fake.listen(8099, '127.0.0.1', async () => {
     db.addCcu('roll-a-car-show', t, Math.round(wave + int(0, 6)), 3);
     db.addCcu('cut-the-chocolate', t, Math.round(wave * 0.35 + int(0, 3)), 1);
   }
+  // Someone who was given the friend's game and one of ours, and may only look at icons
+  db.putMember({ id: '7', username: 'sam', displayName: 'Sam', role: 'member' }, AT);
+  db.grantGames('7', ['friends-game', 'cut-the-chocolate']);
   db.close();
   (await import('../src/main.js')).main();
   site.listen(8091, '127.0.0.1', () => console.log('Demo: open http://127.0.0.1:8091  (secret: demo-secret-demo-secret-1234)'));

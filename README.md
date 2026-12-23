@@ -165,6 +165,7 @@ https://stats.pokepon.org (or http://127.0.0.1:8090 on the Mac).
 - **Who gets in:** only people with an invite. The owner makes a link on the **People** page (or `node scripts/invite.js` on the Mac); it works once and expires in 7 days. After that they're a member and sign in with Roblox any time. Removing someone on People signs them out at once.
 - **What they see:** at every sign-in, Roblox's consent screen asks which experiences to share and only lists ones their Roblox account can access. They see the dashboard's games among those, **plus the games the owner ticks for them on People** (open "Games they see", tick, Save; it works at once and stays across sign-ins). Nothing else: the all-games totals and feedback are built from their games alone. The owner sees every game. Signing in again updates what Roblox shared; what the owner gave stays.
 - **Why the owner picks games:** our games are group-owned, and Roblox's consent has shared none of them so far (the collector log's "signed in with Roblox" line says what Roblox sent). Group roles can't decide it either: Roblox's group-wide flags (`viewUniverseAnalytics`, `manageGroupUniverses`) don't match who works on which game, since experience access is now set per game, and plain group members include players (Roll a Car Show rewards joining its group).
+- **Changing icons:** everyone who sees a game can look at its Icons page, but only people the owner ticks under **Game icons** on People can change anything there (it changes the live icon on Roblox). Off for new members; those who were in before this switch existed kept it.
 - **What's kept:** their Roblox user id, username, display name, which of the games they shared and which the owner gave them. Roblox's tokens are used once at sign-in and revoked.
 - **The owner's secret** (`DASHBOARD_SECRET`) still signs in as the owner, from the Mac or anywhere: it's the fallback if Roblox sign-in breaks.
 
@@ -198,6 +199,21 @@ A cached game is on the dashboard but out of the way: it isn't in the main list,
   On the Mac `collector/games.local.json` is the list that counts when it exists, so put a new game in both it and `collector/games.json`, then restart the collector.
 - **On the dashboard:** open **Cached** under the games on the left (on a phone: the game button at the top). **Bring out** moves a game to the main list. On a game's own page the button is **Move to cache**, or **Bring out of cache**. Only the owner has these buttons.
 - `"cached"` is only how a game starts. Once it's been moved on the dashboard, that choice wins (it's saved in the database, so it's the same on every device and survives restarts and updates), whatever the games list says later.
+
+## Friends' games
+
+Somebody else's game can be on the dashboard so they can see its stats. For the owner it's under **Friends' games** on the left, and it's never in the owner's list, totals or comparisons, can't be cached, and can't make `/health` fail. For the people who are given it, it's an ordinary game with all its pages, and they see nothing of the owner's games.
+
+1. **Their game** needs the Spotlight Admin panel, like any other (see below).
+2. **They make a key:** Creator Dashboard → Open Cloud → API Keys → Create, with only that game's universe and the read permissions from step 3 of the setup (not `ad.campaign:write`). They need to own the game, or be allowed to manage it in its group. They can cancel it any day; the game then stops updating here and nothing else changes.
+3. **On the Mac**, put the key in `collector/.env` under a name of its own (`ROBLOX_KEY_SAM=...`), and the game in `collector/games.local.json` only (`games.json` is public):
+   ```json
+   { "id": "sams-tower", "name": "Sam's Tower", "universeId": 1234567890, "slot": 4, "friend": true, "key": "ROBLOX_KEY_SAM" }
+   ```
+   `"key"` is the name of the line, never the key itself. A game whose key is missing isn't read at all; the collector's own key is never used instead. `node scripts/check.js` says whether the key can read everything. Then restart the collector.
+4. **Invite them** on People, and tick the game for them once they've signed in.
+
+What doesn't work for a friend's game: scheduled icons and the live highly engaged count (both use the owner's Roblox account cookie, which is never used for it), and pausing its ads from here. Its ads show only if their key has `ad.campaign:read`.
 
 ## When a game gets stats
 

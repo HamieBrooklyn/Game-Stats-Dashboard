@@ -266,7 +266,7 @@ test('the secret still signs the owner in, and Roblox sign-in is off until it is
   assert.equal(auth.robloxReady, false);
   assert.equal(auth.startLogin({ headers: {} }).location, '/?auth_error=not_configured');
   const { token } = auth.ownerSession();
-  assert.deepEqual(auth.principal({ headers: { authorization: `Bearer ${token}` } }), { id: 'owner', role: 'owner', name: 'Owner (secret)', games: null });
+  assert.deepEqual(auth.principal({ headers: { authorization: `Bearer ${token}` } }), { id: 'owner', role: 'owner', name: 'Owner (secret)', games: null, icons: true });
   // A forged member token (right shape, wrong signature) is nobody
   assert.equal(auth.principal({ headers: { cookie: `gs_session=${Date.now() + 1e6}.42.${'A'.repeat(43)}` } }), null);
 });

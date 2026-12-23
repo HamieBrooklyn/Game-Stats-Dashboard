@@ -32,11 +32,13 @@ export function openDatabase(file) {
       PRIMARY KEY (game, source)
     );
     -- People who can sign in with Roblox (auth.js). games: the game ids their Roblox account shared at their last
-    -- sign-in (JSON); granted: the ones the owner gave them on the People page (JSON, kept across sign-ins).
+    -- sign-in (JSON); granted: the ones the owner gave them on the People page (JSON, kept across sign-ins);
+    -- icons: 1 when the owner lets them change those games' Roblox icons.
     -- Invites are stored as hashes; a link works once.
     CREATE TABLE IF NOT EXISTS members (
       user_id TEXT PRIMARY KEY, username TEXT, display_name TEXT, role TEXT NOT NULL, games TEXT NOT NULL DEFAULT '[]',
-      created_at INTEGER NOT NULL, last_login INTEGER, granted TEXT NOT NULL DEFAULT '[]'
+      created_at INTEGER NOT NULL, last_login INTEGER, granted TEXT NOT NULL DEFAULT '[]',
+      icons INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS invites (
       id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL, note TEXT,
@@ -117,6 +119,10 @@ export function openDatabase(file) {
   if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'granted')) {
     db.exec("ALTER TABLE members ADD COLUMN granted TEXT NOT NULL DEFAULT '[]'");
   }
+  // Older files: members without icons. Until then every member could change icons, so those who were in keep it.
+  if (!db.prepare('PRAGMA table_info(members)').all().some((column) => column.name === 'icons')) {
+    db.exec('ALTER TABLE members ADD COLUMN icons INTEGER NOT NULL DEFAULT 0; UPDATE members SET icons = 1');
+  }
   // Older files: peers without when Roblox says the game was created, or its start place
   if (!db.prepare('PRAGMA table_info(peers)').all().some((column) => column.name === 'created')) {
     db.exec('ALTER TABLE peers ADD COLUMN created INTEGER');
@@ -186,6 +192,7 @@ export function openDatabase(file) {
       ON CONFLICT (user_id) DO UPDATE SET username = excluded.username, display_name = excluded.display_name, games = excluded.games, last_login = excluded.last_login`),
     removeMember: db.prepare('DELETE FROM members WHERE user_id = ?'),
     grantGames: db.prepare('UPDATE members SET granted = ? WHERE user_id = ?'),
+    allowIcons: db.prepare('UPDATE members SET icons = ? WHERE user_id = ?'),
     owners: db.prepare("SELECT COUNT(*) AS n FROM members WHERE role = 'owner'"),
     addInvite: db.prepare('INSERT INTO invites (code_hash, role, note, created_at, expires_at) VALUES (?, ?, ?, ?, ?)'),
     inviteByHash: db.prepare('SELECT * FROM invites WHERE code_hash = ?'),
@@ -240,7 +247,7 @@ export function openDatabase(file) {
     homeHours: db.prepare('SELECT asset, hour, impressions, plays FROM home_hours WHERE game = ? AND hour >= ? ORDER BY hour'),
     pruneHomeHours: db.prepare('DELETE FROM home_hours WHERE hour < ?'),
   };
-  const memberOf = (row) => row && { id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, games: JSON.parse(row.games), granted: JSON.parse(row.granted || '[]'), createdAt: row.created_at, lastLogin: row.last_login };
+  const memberOf = (row) => row && { id: row.user_id, username: row.username, displayName: row.display_name, role: row.role, games: JSON.parse(row.games), granted: JSON.parse(row.granted || '[]'), icons: row.icons === 1, createdAt: row.created_at, lastLogin: row.last_login };
 
   // In-memory copy of parsed entries, so views don't parse JSON on every build
   const parsed = new Map();
@@ -320,6 +327,10 @@ export function openDatabase(file) {
     // The games the owner gives this member, besides what Roblox shares
     grantGames(userId, gameIds) {
       return statements.grantGames.run(JSON.stringify(gameIds), String(userId)).changes > 0;
+    },
+    // Whether this member may change their games' Roblox icons
+    allowIcons(userId, allowed) {
+      return statements.allowIcons.run(allowed ? 1 : 0, String(userId)).changes > 0;
     },
     ownerCount() {
       return statements.owners.get().n;

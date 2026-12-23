@@ -13,7 +13,8 @@ import { openMinutes, KEEP as MINUTES_KEEP } from './minutes.js';
 import { createServer } from './server.js';
 import { createAuth } from './auth.js';
 import { trackMilestones } from './milestones.js';
-import { isCached } from './cached.js';
+import { placeOf } from './cached.js';
+import { perGameClient } from './keys.js';
 import { createAnalytics, createAnalyticsClient } from './analytics.js';
 import { createAudience, createAudienceClient } from './audience.js';
 import { createAds } from './ads.js';
@@ -54,11 +55,14 @@ export function loadGames(file) {
 }
 
 // Whether collection works, for /health and the dead-man ping. A cached game may not be published or have stats yet:
-// it's listed, but it never fails the check or sends an alert.
+// it's listed, but it never fails the check or sends an alert. Nor does a friend's (they may cancel its key any day).
 export function healthOf(games, db, at, viewsBuiltAt = 0) {
   const sources = db.sources();
-  const list = games.map((game) => ({ id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(isCached(game, db) ? { cached: true } : {}) }));
-  const main = list.filter((game) => !game.cached);
+  const list = games.map((game) => {
+    const place = placeOf(game, db);
+    return { id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(place === 'cached' ? { cached: true } : place === 'friends' ? { friend: true } : {}) };
+  });
+  const main = list.filter((game) => !game.cached && !game.friend);
   const watched = main.filter((game) => game.state !== 'unconfigured' && game.state !== 'empty');
   const failing = main.filter((game) => game.state === 'error' || game.state === 'stale');
   return { ok: watched.length > 0 && failing.length === 0, games: list, viewsBuiltAt };
@@ -93,7 +97,10 @@ export function main() {
   // For deploy/update-mac.sh: it stops this process after an update, and launchd starts the new code
   const pidFile = path.join(dataDir, 'collector.pid');
   fs.writeFileSync(pidFile, String(process.pid));
-  const client = createClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY);
+  // Each game is read with its own key when it has one (keys.js)
+  const client = perGameClient(games, createClient, { log });
+  // The Roblox account cookie is the owner's: friends' games are never read or changed with it
+  const ownGames = games.filter((game) => game.friend !== true);
 
   // Milestones reached since the last build are saved before the views are built, so they show at once.
   // Only games reading normally are checked: a game that's still loading would look like it had nothing yet.
@@ -134,8 +141,8 @@ export function main() {
   // Other games in our games' Roblox genres, from Roblox's public data (the genre benchmark for playtime)
   const peers = createPeers({ games, db, log, onChange: rebuild });
   // Roblox's own analytics numbers (the benchmark cards' values, "High" engagement players), hourly
-  // One analytics client for every reader: they share the key's query limit (it paces them)
-  const analyticsClient = createAnalyticsClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY);
+  // One analytics client per key for every reader: they share the key's query limit (it paces them)
+  const analyticsClient = perGameClient(games, createAnalyticsClient);
   const analytics = createAnalytics({ games, db, log, onChange: rebuild, client: analyticsClient });
   // Ads Manager campaigns and their hourly numbers (every 5 min), and Home's hourly thumbnail numbers (every 30)
   const ads = createAds({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
@@ -148,10 +155,10 @@ export function main() {
   // Highly engaged players, live from Creator Hub, when there's an account cookie (audience.js). Milestones are
   // checked by the rebuild.
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
-  const audience = createAudience({ games, db, log, onChange: rebuild, client: cookie ? createAudienceClient(cookie) : null });
+  const audience = createAudience({ games: ownGames, db, log, onChange: rebuild, client: cookie ? createAudienceClient(cookie) : null });
   if (!cookie) log('no ROBLOX_CREATOR_COOKIE: highly engaged players are copied in by hand');
   // Scheduled icons: put on before or during each Roblox event, the primary one back after (icons.js)
-  const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
+  const icons = createIcons({ games: ownGames, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
   const health = () => healthOf(games, db, S.now(), lastBuild);
 
@@ -174,7 +181,7 @@ export function main() {
     const saved = custom.get(key);
     if (saved && at - saved.at < 60) return saved.views;
     if (custom.size > 40) custom = new Map();
-    const built = buildCustomViews(allowed ? games.filter((game) => allowed.includes(game.id)) : games, db, range, at, minutes);
+    const built = buildCustomViews(allowed ? games.filter((game) => allowed.includes(game.id)) : games, db, range, at, minutes, Boolean(allowed));
     custom.set(key, { at, views: built });
     return built;
   };
@@ -182,7 +189,7 @@ export function main() {
     const key = [...allowed].sort().join(',');
     if (!scoped.has(key)) {
       if (scoped.size > 50) scoped = new Map();
-      scoped.set(key, buildViews(games.filter((game) => allowed.includes(game.id)), db));
+      scoped.set(key, buildViews(games.filter((game) => allowed.includes(game.id)), db, S.now(), true));
     }
     return scoped.get(key);
   }, customViews);

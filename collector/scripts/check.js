@@ -1,4 +1,4 @@
-// Checks the Open Cloud key against every game in games.local.json (or games.json): can it list and read the
+// Checks the Open Cloud key (or the game's own, when it has one) against every game in games.local.json (or games.json): can it list and read the
 // stats DataStore, and read the live servers (MemoryStore)? Says which permission is missing. Never prints
 // the key.   node scripts/check.js
 // Exits 0 when every configured game can be read.
@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnvValue, loadGames } from '../src/main.js';
 import { createClient } from '../src/opencloud.js';
+import { keyOf } from '../src/keys.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(ROOT, '.env');
@@ -24,8 +25,6 @@ if (!key) {
 }
 const local = path.join(ROOT, 'games.local.json');
 const games = loadGames(process.env.GAMES_FILE || (fs.existsSync(local) ? local : path.join(ROOT, 'games.json')));
-const client = createClient(key);
-
 const HINTS = {
   401: 'the key is wrong or expired',
   403: 'the key lacks this permission for this game (Creator Dashboard -> Open Cloud -> API Keys -> the key -> add the game with the permission below), or its IP list leaves out this network',
@@ -38,6 +37,14 @@ for (const game of games) {
     console.log(`- ${game.name}: not set up (no universeId), skipped`);
     continue;
   }
+  // A friend's game has its own key (keys.js)
+  const { key: gameKey, problem } = keyOf(game);
+  if (problem) {
+    failed++;
+    console.log(`- ${game.name}: FAIL  ${problem}`);
+    continue;
+  }
+  const client = createClient(gameKey);
   const lines = [];
   const step = async (label, permission, run) => {
     try {

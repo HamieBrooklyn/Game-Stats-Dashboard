@@ -166,6 +166,10 @@ export async function iconsPage(gameId, ctx) {
 
 function draw(data, gameId, base, ctx) {
   guardPageDrops();
+  // Someone who may only look (the owner decides on People) sees it all with nothing to press
+  const locked = data.allowed === false;
+  const cookie = data.ready;
+  if (locked) data = { ...data, ready: false };
   if (!draft || draft.game !== gameId) draft = blank(gameId);
   if (draft.editing && !draft.busy && !data.icons.some((icon) => icon.id === draft.editing)) Object.assign(draft, blank(gameId), { error: 'The icon you were editing was deleted.' });
   const pictures = new Map([[data.primary?.asset, data.primary?.preview], ...data.icons.map((icon) => [icon.asset, icon.preview])]);
@@ -190,7 +194,9 @@ function draw(data, gameId, base, ctx) {
   };
 
   const parts = [];
-  if (!data.ready) {
+  if (locked) {
+    parts.push(panel(null, h('p', { class: 'note' }, "You can look at this game's icons, but not change them. Ask the owner if you should be able to.")));
+  } else if (!cookie) {
     parts.push(panel(null, h('p', { class: 'note error' }, 'Icons are switched with the Roblox account cookie: put ROBLOX_CREATOR_COOKIE in collector/.env on the Mac, then restart the collector.')));
   }
 
@@ -216,7 +222,7 @@ function draw(data, gameId, base, ctx) {
           h('strong', {}, nowOn ? nowOn.label : 'Not managed yet'),
           h('span', { class: 'note' }, data.applied
             ? `Put on ${timeAgo(data.applied.at)}${data.applied.asset !== nowOn?.asset ? ', switching within a minute' : ''}`
-            : nowOn ? 'Goes on within a minute' : 'Add an icon below and the game icon is managed from then on.'))),
+            : nowOn ? 'Goes on within a minute' : locked ? 'The icon it has on Roblox.' : 'Add an icon below and the game icon is managed from then on.'))),
       dropZone(h('div', { class: 'icon-slot', title: data.ready ? 'Drop an image here to make it the primary icon' : null },
         picture(primary?.preview, 96, 'Primary icon'),
         h('div', { class: 'icon-slot-text' },
@@ -225,7 +231,7 @@ function draw(data, gameId, base, ctx) {
             ? [badge(primary.moderation), h('span', { class: 'note' }, primary.from === 'roblox' ? `The icon the game had on Roblox${primary.by ? `, picked by ${primary.by}` : ''}` : `Uploaded by ${primary.by} ${timeAgo(primary.at)}`)]
             : h('span', { class: 'note' }, 'The game’s current icon becomes the primary one when you add the first event icon.'),
           h('span', { class: 'note' }, 'On whenever no event icon is.'),
-          h('div', { class: 'icon-actions' },
+          locked ? null : h('div', { class: 'icon-actions' },
             h('button', { class: 'button small', type: 'button', onclick: () => primaryPick.click(), 'aria-disabled': data.ready ? null : 'true' }, 'Upload a new primary'),
             h('button', { class: 'button small', type: 'button', 'aria-disabled': data.ready ? null : 'true', title: "Makes the icon the game has on Roblox right now the primary one (when you've changed it on Roblox yourself)", onclick: (event) => confirm('Make the icon the game has on Roblox right now its primary icon?') && act('primary', { fromRoblox: true }, event.currentTarget) }, 'Use the icon on Roblox now'),
             primaryPick))), pickPrimary, data.ready)),
@@ -255,9 +261,9 @@ function draw(data, gameId, base, ctx) {
           h('span', { class: `note${next.moderation === 'Rejected' ? ' error' : ''}` }, next.moderation === 'Rejected'
             ? 'Roblox rejected the new image; the old one stays.'
             : 'New image: Roblox is reviewing it. The old one stays on until it’s approved.'),
-          next.moderation === 'Rejected' ? h('button', { class: 'button small', type: 'button', onclick: (event) => act('edit', { id: icon.id, name: icon.name, hours: icon.hours, target: icon.target, dropReplacement: true }, event.currentTarget) }, 'Dismiss') : null) : null,
+          next.moderation === 'Rejected' && !locked ? h('button', { class: 'button small', type: 'button', onclick: (event) => act('edit', { id: icon.id, name: icon.name, hours: icon.hours, target: icon.target, dropReplacement: true }, event.currentTarget) }, 'Dismiss') : null) : null,
         h('span', { class: 'note' }, `Added by ${icon.by} ${timeAgo(icon.at)}${icon.edited ? `, edited by ${icon.edited.by} ${timeAgo(icon.edited.at)}` : ''}`)),
-      h('div', { class: 'icon-card-actions' },
+      locked ? null : h('div', { class: 'icon-card-actions' },
         h('button', { class: 'button small', type: 'button', 'aria-label': `Edit ${icon.name}`, 'aria-disabled': data.ready ? null : 'true', title: 'Change its settings or upload a new image for it', onclick: () => startEdit(icon, ctx) }, 'Edit'),
         h('button', { class: 'button small', type: 'button', 'aria-label': `Delete ${icon.name}`, title: 'Delete (the image stays on Roblox)', onclick: (event) => confirm(`Delete “${icon.name}”? If it's on the game now, the icon it should have goes back on.`) && act('delete', { id: icon.id }, event.currentTarget) }, 'Delete'))),
     (picked) => startEdit(icon, ctx, picked), data.ready);
@@ -265,19 +271,19 @@ function draw(data, gameId, base, ctx) {
   parts.push(dropZone(panel(`Event icons (${data.icons.length})`,
     data.icons.length
       ? h('div', { class: 'icon-grid' }, [...data.icons].sort((a, b) => b.hours - a.hours).map(iconCard))
-      : h('p', { class: 'note' }, 'No event icons yet. Drop an image here to start one.')), (picked) => {
+      : h('p', { class: 'note' }, locked ? 'No event icons yet.' : 'No event icons yet. Drop an image here to start one.')), (picked) => {
     if (draft.busy) return;
     if (draft.editing) Object.assign(draft, blank(draft.game)); // a file dropped beside the icons starts a new one
     loadDraft(picked, ctx, true);
-  }));
+  }, !locked));
 
   // --- Add one ---
-  parts.push(addForm(data, base, ctx));
+  if (!locked) parts.push(addForm(data, base, ctx));
 
   // --- Roblox's events ---
   parts.push(panel('Events on Roblox',
     h('p', { class: 'card-sub' }, `From Creator Hub${data.eventsAt ? `, read ${timeAgo(data.eventsAt)}` : ''}. Make or change events on Roblox; they show here within 10 minutes.`,
-      ' ', h('button', { class: 'button small', type: 'button', 'aria-disabled': data.ready ? null : 'true', onclick: (event) => act('refresh', {}, event.currentTarget) }, 'Read again now')),
+      ' ', locked ? null : h('button', { class: 'button small', type: 'button', 'aria-disabled': data.ready ? null : 'true', onclick: (event) => act('refresh', {}, event.currentTarget) }, 'Read again now')),
     data.events.length
       ? h('div', { class: 'table-wrap' }, h('table', {},
         h('thead', {}, h('tr', {}, ['Event', 'Starts', 'Ends', 'Icons'].map((name) => h('th', {}, name)))),

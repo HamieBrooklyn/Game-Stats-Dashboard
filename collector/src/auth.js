@@ -77,17 +77,17 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
   // A member's games: what Roblox shared at their last sign-in and what the owner gave them, in games.json order
   const seenBy = (member) => games.filter((game) => member.games.includes(game.id) || (member.granted || []).includes(game.id)).map((game) => game.id);
 
-  // { id, role, name, games: null (every game) or [ids] }, or null when not signed in
+  // { id, role, name, games: null (every game) or [ids], icons: may change icons }, or null when not signed in
   function principal(request) {
     const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization || '');
     const who = verify(bearer ? bearer[1] : parseCookies(request.headers.cookie).gs_session);
     if (!who) return null;
-    if (who === OWNER) return { id: OWNER, role: 'owner', name: 'Owner (secret)', games: null };
+    if (who === OWNER) return { id: OWNER, role: 'owner', name: 'Owner (secret)', games: null, icons: true };
     const member = db.member(who);
     if (!member) return null; // removed since
     return {
       id: member.id, role: member.role, name: member.displayName || member.username || member.id, username: member.username,
-      games: member.role === 'owner' ? null : seenBy(member),
+      games: member.role === 'owner' ? null : seenBy(member), icons: member.role === 'owner' || member.icons === true,
     };
   }
 
@@ -124,9 +124,10 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
         id: member.id, username: member.username, displayName: member.displayName, role: member.role,
         games: member.role === 'owner' ? ['Every game'] : seenBy(member).map((id) => names[id]),
         shared: member.games.filter((id) => names[id]), granted: (member.granted || []).filter((id) => names[id]),
+        icons: member.role === 'owner' || member.icons === true,
         createdAt: member.createdAt, lastLogin: member.lastLogin,
       })),
-      allGames: games.map((game) => ({ id: game.id, name: game.name })),
+      allGames: games.map((game) => ({ id: game.id, name: game.name, ...(game.friend === true ? { friend: true } : {}) })),
       invites: db.invites().map((row) => ({
         id: row.id, role: row.role, note: row.note, createdAt: row.created_at, expiresAt: row.expires_at,
         state: inviteState(row, at), usedBy: row.used_by ? nameOf[row.used_by] || row.used_by : null,
@@ -149,6 +150,13 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     const kept = games.filter((game) => gameIds.includes(game.id)).map((game) => game.id);
     db.grantGames(member.id, kept);
     return kept;
+  }
+
+  // The owner lets a member change their games' live Roblox icons, or stops them
+  function allowIcons(id, allowed) {
+    if (typeof allowed !== 'boolean') throw new Error('Say whether they may change icons: true or false.');
+    if (!db.allowIcons(String(id), allowed)) throw new Error('No such member.');
+    return allowed;
   }
 
   // --- Sign in with Roblox ---
@@ -253,6 +261,6 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     sessionCookie: (request, token, hours) => cookie('gs_session', token, { maxAge: hours * 3600, secure: isHttps(request) }),
     signOutCookie: (request) => cookie('gs_session', '', { maxAge: 0, secure: isHttps(request) }),
     startLogin, finishLogin, admit,
-    createInvite, people, removeMember, grantGames, revokeInvite: (id) => db.revokeInvite(Number(id)),
+    createInvite, people, removeMember, grantGames, allowIcons, revokeInvite: (id) => db.revokeInvite(Number(id)),
   };
 }

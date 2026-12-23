@@ -16,7 +16,7 @@ import { adsData, adsWidgets } from './ads.js';
 import { homeData, homeWidgets } from './home.js';
 import { personOf, playerDetail, tasteWidget } from './players.js';
 import { audienceData, audienceWidgets } from './ideal.js';
-import { isCached, mainGames } from './cached.js';
+import { isCached, placeOf, circleOf } from './cached.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -137,7 +137,7 @@ function gameContext(game, games, db, sources, feed, at) {
   // What its players favorited on Roblox, after the servers (players.js)
   if (db.favorites) {
     const after = ctx.live.widgets.findIndex((widget) => widget.Type === 'Servers');
-    ctx.live.widgets.splice(after === -1 ? ctx.live.widgets.length : after + 1, 0, tasteWidget(game, games, db, ctx.live.people, at));
+    ctx.live.widgets.splice(after === -1 ? ctx.live.widgets.length : after + 1, 0, tasteWidget(game, circleOf(game, games), db, ctx.live.people, at));
   }
   return ctx;
 }
@@ -192,10 +192,11 @@ function gameRange(ctx, views, key, rangeId, custom, at, extra) {
 }
 
 // The all-games Overview and Money for one range. games, gameRows, totals and money: the main games only;
-// cachedRows and cachedTotals: the cached ones, listed on their own (cached.js) and never added up.
-function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, money, shared, cachedRows = [], cachedTotals = [] }) {
+// cachedRows, friendRows and asideTotals: the cached ones and friends' games, listed on their own (cached.js) and
+// never added up.
+function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, money, shared, cachedRows = [], friendRows = [], asideTotals = [] }) {
   const describe = (row) => {
-    const entry = [...totals, ...cachedTotals].find((item) => item.game.id === row.game.id);
+    const entry = [...totals, ...asideTotals].find((item) => item.game.id === row.game.id);
     const t = entry?.totals;
     return {
       id: row.game.id, name: row.game.name, slot: row.game.slot, icon: row.game.icon || null, thumbs: row.game.thumbs || [], place: row.place, status: row.status,
@@ -206,6 +207,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       spark: t ? t.activeSeries : [], labels: t ? t.labels : [],
       since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
       released: row.launch?.Released ?? null, daysLive: row.launch?.Live ?? null,
+      ...(row.game.friend === true ? { friend: true } : {}),
     };
   };
   const sum = (field) => totals.reduce((total, entry) => total + (entry.totals[field] || 0), 0);
@@ -231,6 +233,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
     milestones: shared.reached.slice(0, 8),
     games: gameRows.map(describe),
     cached: cachedRows.map(describe),
+    friends: friendRows.map(describe),
   }));
   views.set(`/v1/money?range=${key}`, withEtag({
     at, range: key,
@@ -240,7 +243,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
 }
 
 // What every range's pages share, and each game's context
-function prepare(games, db, at) {
+function prepare(games, db, at, scoped) {
   const sources = db.sources();
   const ids = new Set(games.map((game) => game.id));
   const feed = db.salesSince(at - 86400).filter((sale) => ids.has(sale.game)); // the sales feed: the last 24 hours
@@ -248,10 +251,11 @@ function prepare(games, db, at) {
   // A game whose panel sends nothing yet has no count: an empty server list there isn't "0 playing"
   const reports = (ctx) => ctx.live && ctx.status.state !== 'empty';
   const rowOf = (ctx) => ({ game: ctx.game, status: ctx.status, online: reports(ctx) ? ctx.live.online : null, servers: reports(ctx) ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, away: ctx.live ? ctx.live.away : null, launch: ctx.launch || null, place: ctx.place || null });
-  const main = mainGames(games, db);
+  const places = new Map(games.map((game) => [game.id, placeOf(game, db, scoped)]));
+  const main = games.filter((game) => places.get(game.id) === 'main');
   const shown = new Set(main.map((game) => game.id));
-  const gameRows = contexts.filter((ctx) => shown.has(ctx.game.id)).map(rowOf);
-  const cachedRows = contexts.filter((ctx) => !shown.has(ctx.game.id)).map(rowOf);
+  const rowsIn = (place) => contexts.filter((ctx) => places.get(ctx.game.id) === place).map(rowOf);
+  const gameRows = rowsIn('main'), cachedRows = rowsIn('cached'), friendRows = rowsIn('friends');
   const configured = main.filter((game) => game.universeId);
   const shared = {
     feed: feed.filter((sale) => shown.has(sale.game)),
@@ -259,24 +263,24 @@ function prepare(games, db, at) {
     engaged: db.engagedHistory ? configured.map((game) => engagedEntry(game, db)) : [],
     reached: db.milestones ? reachedOf(main, db) : [],
   };
-  return { contexts, main, shown, gameRows, cachedRows, shared };
+  return { contexts, main, shown, gameRows, cachedRows, friendRows, shared };
 }
 
 // Every view of the panel's ranges and "since update" (built after each poll), plus Live, feedback, milestones
-// and each game's calendar
-export function buildViews(games, db, at = S.now()) {
+// and each game's calendar. scoped: built for one person's games, not the owner's (friends' games count then).
+export function buildViews(games, db, at = S.now(), scoped = false) {
   const views = new Map();
-  const { contexts, main, shown, gameRows, cachedRows, shared } = prepare(games, db, at);
+  const { contexts, main, shown, gameRows, cachedRows, friendRows, shared } = prepare(games, db, at, scoped);
   for (const rangeId of RANGE_IDS) {
-    const totals = [], money = [], cachedTotals = [];
+    const totals = [], money = [], asideTotals = [];
     for (const ctx of contexts) {
       if (!ctx.game.universeId) continue;
       const result = gameRange(ctx, views, rangeId, rangeId, null, at, {});
-      if (!shown.has(ctx.game.id)) { cachedTotals.push(result.totals); continue; }
+      if (!shown.has(ctx.game.id)) { asideTotals.push(result.totals); continue; }
       totals.push(result.totals);
       if (result.money) money.push(result.money);
     }
-    allRange(views, rangeId, rangeId, null, at, { games: main, gameRows, totals, money, shared, cachedRows, cachedTotals });
+    allRange(views, rangeId, rangeId, null, at, { games: main, gameRows, totals, money, shared, cachedRows, friendRows, asideTotals });
   }
   for (const ctx of contexts) {
     if (!ctx.game.universeId) continue;
@@ -284,7 +288,7 @@ export function buildViews(games, db, at = S.now()) {
     // Each online player's details (the Live page's dialog)
     if (db.player) {
       for (const { person, server } of ctx.live.people || []) {
-        if (person.UserId !== null) views.set(`/v1/games/${ctx.game.id}/players/${person.UserId}`, withEtag(playerDetail(ctx.game, person, server, db, ctx.read, at, games)));
+        if (person.UserId !== null) views.set(`/v1/games/${ctx.game.id}/players/${person.UserId}`, withEtag(playerDetail(ctx.game, person, server, db, ctx.read, at, circleOf(ctx.game, games))));
       }
     }
     views.set(`/v1/games/${ctx.game.id}/calendar`, withEtag(calendarView([ctx], db, at)));
@@ -311,7 +315,7 @@ export function buildViews(games, db, at = S.now()) {
     });
     views.set('/v1/audience', withEtag({ at, widgets: audienceWidgets(audience.filter((_, index) => shown.has(configured[index].game.id)), { perGame: true }) }));
   }
-  views.set('/v1/feedback', withEtag(feedbackView(games, db)));
+  views.set('/v1/feedback', withEtag(feedbackView(games, db, scoped)));
   // What the site celebrates: every reached milestone of these games, newest first
   views.set('/v1/milestones', withEtag({ at, items: shared.reached.slice(0, 200) }));
   return views;
@@ -319,24 +323,24 @@ export function buildViews(games, db, at = S.now()) {
 
 // The views of one picked range (parseCustom), built when someone asks for it. `minutes`: the minute changes
 // (minutes.js), for "Last ...".
-export function buildCustomViews(games, db, custom, at = S.now(), minutes = null) {
+export function buildCustomViews(games, db, custom, at = S.now(), minutes = null, scoped = false) {
   const views = new Map();
-  const { contexts, main, shown, gameRows, cachedRows, shared } = prepare(games, db, at);
+  const { contexts, main, shown, gameRows, cachedRows, friendRows, shared } = prepare(games, db, at, scoped);
   const extra = {
     rowsOf: (gameId) => (key) => (minutes ? minutes.rows(gameId, key) : []),
     minutesFrom: (gameId) => (minutes ? minutes.first(gameId) : null),
     samples: (gameId, from, to) => (db.ccuBetween ? db.ccuBetween(gameId, from, to) : []),
     firstDay: (gameId) => firstDayOf(db, gameId),
   };
-  const totals = [], money = [], cachedTotals = [];
+  const totals = [], money = [], asideTotals = [];
   for (const ctx of contexts) {
     if (!ctx.game.universeId) continue;
     const result = gameRange(ctx, views, custom.key, custom.id, custom, at, extra);
-    if (!shown.has(ctx.game.id)) { cachedTotals.push(result.totals); continue; }
+    if (!shown.has(ctx.game.id)) { asideTotals.push(result.totals); continue; }
     totals.push(result.totals);
     if (result.money) money.push(result.money);
   }
-  allRange(views, custom.key, custom.id, custom, at, { games: main, gameRows, totals, money, shared, cachedRows, cachedTotals });
+  allRange(views, custom.key, custom.id, custom, at, { games: main, gameRows, totals, money, shared, cachedRows, friendRows, asideTotals });
   return views;
 }
 
@@ -436,7 +440,7 @@ function benchmarkContext(game, games, db, at) {
   const genre = db.peer(Number(game.universeId));
   if (!genre?.l1 || !genre?.l2) return {};
   const peers = Object.fromEntries(BENCH_WINDOWS.map((days) => [days, peerSessions(db.peerHours(genre, S.hourOf(at) - days * 24), days)]));
-  const others = games
+  const others = circleOf(game, games)
     .filter((other) => other.id !== game.id && other.universeId && !isCached(other, db))
     .map((other) => ({ genre: db.peer(Number(other.universeId)), saved: db.benchmarks(other.id) }))
     .filter((other) => other.saved && other.genre?.l1 === genre.l1)
@@ -446,15 +450,15 @@ function benchmarkContext(game, games, db, at) {
 }
 
 // Feedback from every game, newest first: only what the page shows (no player snapshot). A cached game's is
-// marked, so the all-games page leaves it out and the game's own page still has it.
-export function feedbackView(games, db) {
+// or a friend's game's is marked, so the all-games page leaves it out and the game's own page still has it.
+export function feedbackView(games, db, scoped = false) {
   const names = Object.fromEntries(games.map((game) => [game.id, game.name]));
-  const cached = new Set(games.filter((game) => isCached(game, db)).map((game) => game.id));
+  const places = new Map(games.map((game) => [game.id, placeOf(game, db, scoped)]));
   const items = db.feedback().filter(({ game }) => game in names).map(({ game, entry }) => ({
     game, gameName: names[game] || game, id: entry.Id, at: entry.At, name: entry.Name, displayName: entry.DisplayName,
     text: String(entry.Text ?? ''), sentiment: entry.Sentiment, tags: Array.isArray(entry.Tags) ? entry.Tags : [],
     status: entry.Status, resolvedBy: entry.ResolvedBy || null, platform: entry.Device?.Platform || null,
-    ...(cached.has(game) ? { cached: true } : {}),
+    ...({ cached: { cached: true }, friends: { friend: true } }[places.get(game)] || {}),
   }));
   return { items, games: games.filter((game) => game.feedback).map((game) => ({ id: game.id, name: game.name })) };
 }

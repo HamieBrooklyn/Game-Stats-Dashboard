@@ -37,6 +37,7 @@ const state = {
   last: stored('rangeLast', (value) => Number.isInteger(value) && value >= 10), // seconds
   games: [], // the main list, from the all-games overview
   cached: [], // games put away: only listed under Cached
+  friends: [], // the owner's friends' games: only listed under Friends' games
   loaded: false,
   online: null, // everyone playing now, over the main list
   feedbackFilter: { sentiment: '', status: '', search: '' },
@@ -217,9 +218,10 @@ function rangeWords() {
 function takeGames(data) {
   state.games = data.games;
   state.cached = data.cached || [];
+  state.friends = data.friends || [];
   state.online = data.kpis.online;
   state.loaded = true;
-  setGames([...state.games, ...state.cached]);
+  setGames([...state.games, ...state.cached, ...state.friends]);
   syncShell();
 }
 
@@ -292,7 +294,7 @@ function syncShell() {
   document.getElementById('who').textContent = me ? me.name : '';
   document.getElementById('who').title = me?.username ? `@${me.username}` : '';
   drawRail(document.getElementById('rail-games'), {
-    games: state.games, cached: state.cached, current: state.page === 'people' ? null : state.game, total: state.online,
+    games: state.games, cached: state.cached, friends: state.friends, current: state.page === 'people' ? null : state.game, total: state.online,
     link: (id) => withGame(state.page === 'people' ? 'overview' : state.page, id),
     bringOut: isOwner() ? (cachedGame) => setCached(cachedGame, false) : null,
   });
@@ -330,6 +332,7 @@ document.addEventListener('keydown', (event) => {
 });
 
 const isCached = (game) => state.cached.some((entry) => entry.id === game.id);
+const isFriends = (game) => state.friends.some((entry) => entry.id === game.id);
 
 // Moves a game into the cache or back into the main list, for everyone and for good (the collector keeps it).
 // The collector rebuilds every page before it answers, which takes a few seconds: until then the notice says so.
@@ -354,13 +357,14 @@ async function setCached(game, cached) {
 }
 
 function gameHead(game, status = game.status, options = {}) {
-  const cached = isCached(game);
+  const cached = isCached(game), friends = isFriends(game);
   return masthead(game, status, {
     ...options,
     actions: [
       game.place ? h('a', { class: 'button join-game', href: joinLink(game.place), title: `Join ${game.name} in Roblox (J)` }, 'Join game') : null,
       cached ? h('span', { class: 'mast-cached', title: 'Kept out of the main list, the totals and every all-games page. Its stats are still collected.' }, 'Cached') : null,
-      isOwner() ? h('button', {
+      friends ? h('span', { class: 'mast-cached', title: 'Kept out of your list, your totals and every all-games page. The people you gave it to see it like any other game of theirs.' }, "Friend's game") : null,
+      isOwner() && !friends ? h('button', {
         class: 'button', type: 'button', onclick: () => setCached(game, !cached),
         title: cached ? 'Show it in the main list and count it in the totals again' : 'Take it out of the main list and the totals. Its stats are still collected, and you find it under Cached.',
       }, cached ? 'Bring out of cache' : 'Move to cache') : null,
@@ -369,7 +373,7 @@ function gameHead(game, status = game.status, options = {}) {
 }
 
 const gameColor = (game) => `var(--game-${game.slot || 1})`;
-const gameById = (id) => state.games.find((game) => game.id === id) || state.cached.find((game) => game.id === id) || null;
+const gameById = (id) => state.games.find((game) => game.id === id) || state.cached.find((game) => game.id === id) || state.friends.find((game) => game.id === id) || null;
 
 // Puts nodes on the page (null ones skipped: replaceChildren would print "null"). The range buttons keep the focus.
 function show(...nodes) {
@@ -517,7 +521,7 @@ async function moneyAll(quiet, token) {
 }
 
 function adControls() {
-  if (!isOwner() || state.page !== 'ads') return {};
+  if (!isOwner() || state.page !== 'ads' || state.friends.some((game) => game.id === state.game)) return {};
   return {
     async changeAdStatus(body) {
       try {
@@ -570,6 +574,11 @@ async function liveAll(quiet, token) {
 
 // Scheduled icons (icons.js). A refresh leaves the page alone while an image is picked or uploading.
 async function iconsView(game, quiet, token) {
+  // Icons are switched with the owner's Roblox account, which has nothing to do with a friend's game
+  if (gameById(game.id)?.friend) {
+    setAsOf(Math.floor(Date.now() / 1000));
+    return show(gameHead(game), pageBar(PAGES.icons, { level: 'h2' }), message("Scheduled icons don't work for this game: they're switched with the dashboard owner's Roblox account, and it isn't their game."));
+  }
   if (quiet && iconsBusy()) return;
   const parts = await iconsPage(game.id, {
     api, post: apiPost,
@@ -590,7 +599,7 @@ async function feedbackPage(quiet, token) {
   const filter = state.feedbackFilter;
   const list = h('div', { class: 'feedback-list' });
   const game = gameById(state.game);
-  const inView = data.items.filter((item) => (game ? item.game === game.id : !item.cached));
+  const inView = data.items.filter((item) => (game ? item.game === game.id : !item.cached && !item.friend));
   const draw = () => {
     const words = filter.search.trim().toLowerCase();
     const items = inView.filter((item) =>
@@ -673,7 +682,7 @@ async function peoplePage(quiet, token) {
     const boxes = data.allGames.map((game) => {
       const viaRoblox = member.shared.includes(game.id);
       const box = h('input', { type: 'checkbox', value: game.id, checked: viaRoblox || member.granted.includes(game.id), disabled: viaRoblox });
-      return h('label', { class: 'game-pick', title: viaRoblox ? 'Shared by their Roblox account at sign-in' : null }, box, ` ${game.name}`, viaRoblox ? h('span', { class: 'muted' }, ' (Roblox)') : null);
+      return h('label', { class: 'game-pick', title: viaRoblox ? 'Shared by their Roblox account at sign-in' : null }, box, ` ${game.name}`, game.friend ? h('span', { class: 'muted' }, " (friend's game)") : null, viaRoblox ? h('span', { class: 'muted' }, ' (Roblox)') : null);
     });
     const save = h('button', { class: 'button small primary', type: 'button' }, 'Save');
     save.addEventListener('click', () => act(save, '/v1/admin/members/games', {
@@ -684,13 +693,30 @@ async function peoplePage(quiet, token) {
       h('summary', {}, member.games.length ? member.games.join(', ') : h('span', { class: 'muted' }, 'None yet: choose')),
       h('div', { class: 'game-picks' }, boxes, save));
   };
+  // Whether they may change their games' live icons: saved as soon as it's ticked
+  const iconSwitch = (member) => {
+    const box = h('input', { type: 'checkbox', checked: member.icons, 'aria-label': `${member.displayName || member.username || member.id} can change icons` });
+    box.addEventListener('change', async () => {
+      box.disabled = true;
+      try {
+        await apiPost('/v1/admin/members/icons', { id: member.id, allowed: box.checked });
+        cache.delete('/v1/admin/people');
+      } catch (error) {
+        box.checked = !box.checked;
+        alert(error.message);
+      }
+      box.disabled = false;
+    });
+    return h('label', { class: 'game-pick', title: "Lets them schedule and replace these games' live icons on Roblox" }, box, ' Can change');
+  };
   const members = data.members.length
     ? h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Name', 'Role', 'Games they see', 'Last sign-in', ''].map((name) => h('th', {}, name)))),
+      h('thead', {}, h('tr', {}, ['Name', 'Role', 'Games they see', 'Game icons', 'Last sign-in', ''].map((name) => h('th', {}, name)))),
       h('tbody', {}, data.members.map((member) => h('tr', {},
         h('td', {}, member.displayName || member.username || member.id, member.username ? h('span', { class: 'muted' }, ` @${member.username}`) : null),
         h('td', {}, roleLabel(member.role)),
         h('td', {}, member.role === 'owner' ? 'Every game' : gamePicker(member)),
+        h('td', {}, member.role === 'owner' ? 'Can change' : iconSwitch(member)),
         h('td', {}, when(member.lastLogin)),
         h('td', { class: 'n' }, String(member.id) === String(me.id) ? '' : (() => {
           const button = h('button', { class: 'button small danger', type: 'button' }, 'Remove');
@@ -734,7 +760,7 @@ async function render({ quiet = false, fresh = false } = {}) {
   if (fresh) quiet = false; // drawn again whatever changed, without the placeholders
   try {
     if (me && me.games && !me.games.length) {
-      return show(message("Your Roblox account didn't share any of this dashboard's games. Sign out, sign in again, and on Roblox's screen tick the games you work on.", ''));
+      return show(message("You're in, but you have no games yet. Ask the owner to tick yours on the People page: they show up here by themselves.", ''));
     }
     if (!state.loaded) takeGames((await api(`/v1/overview?${rangeQuery()}`)).data);
     if (state.page === 'people') {
