@@ -106,6 +106,20 @@ test('views: stale live counts are not shown; ETags repeat when nothing changed'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('overview: a game without stats shows no player count, not 0', async () => {
+  const { buildViews } = await import('../src/views.js');
+  const { db, dir } = await tempDb();
+  const at = Math.floor(Date.now() / 1000);
+  db.sourceOk('g', 'datastore', at);
+  db.sourceOk('g', 'live', at);
+  db.addCcu('g', at, 0, 0);
+  const game = { id: 'g', name: 'G', universeId: 1, shards: 1, slot: 1 };
+  const row = JSON.parse(buildViews([game], db, at).get('/v1/overview?range=24h').json).games[0];
+  assert.deepEqual([row.status.state, row.online, row.servers], ['empty', null, null]);
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('feedback: entries deleted in the game go away', async () => {
   const { db, dir } = await tempDb();
   db.replaceFeedbackPage('g', 1, 50, [{ Id: 1, At: 1, Text: 'a' }, { Id: 2, At: 2, Text: 'b' }]);

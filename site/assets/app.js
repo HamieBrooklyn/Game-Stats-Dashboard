@@ -6,7 +6,7 @@ import { lineChart, sparkline } from './charts.js';
 import { renderWidgets, card } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
-import { setGames, gameMark, gameLabel, createPicker, createBanner } from './games.js';
+import { setGames, gameMark, gameLabel, joinLink, createPicker, createBanner } from './games.js';
 import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 
@@ -258,9 +258,26 @@ function syncShell() {
   setGames(state.games);
   gamePicker.update(state.games, state.game);
   gamePicker.hidden = state.page === 'people';
+  syncJoin();
   banner.hidden = state.page !== 'overview';
   if (state.page === 'overview') banner.update(state.game === 'all' ? state.games : state.games.filter((game) => game.id === state.game));
 }
+
+// Join game: next to the picker on every page while one game is in view (also the J key)
+const joinGame = document.getElementById('join-game');
+function syncJoin() {
+  const game = state.page === 'people' ? null : gameById(state.game);
+  joinGame.hidden = !game?.place;
+  if (joinGame.hidden) return joinGame.removeAttribute('href');
+  joinGame.href = joinLink(game.place);
+  joinGame.title = `Join ${game.name} in Roblox (J)`;
+  joinGame.setAttribute('aria-label', `Join game: ${game.name}`);
+}
+document.addEventListener('keydown', (event) => {
+  if (event.key?.toLowerCase() !== 'j' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+  if (joinGame.hidden || document.querySelector('dialog[open]') || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+  joinGame.click();
+});
 
 const gameColor = (game) => `var(--game-${game.slot || 1})`;
 const gameById = (id) => state.games.find((game) => game.id === id);

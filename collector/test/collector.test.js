@@ -61,7 +61,7 @@ test('collector: polls, builds views and serves them privately', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stats-test-'));
   const db = openDatabase(path.join(dir, 'stats.db'));
   const games = [
-    { id: 'g1', name: 'Game One', universeId: 1, store: 'Stats_v1', liveMap: 'Live', shards: 1, journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
+    { id: 'g1', name: 'Game One', universeId: 1, placeId: 77, store: 'Stats_v1', liveMap: 'Live', shards: 1, journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
     { id: 'g2', name: 'Game Two', universeId: null, slot: 2 },
   ];
   const logs = [];
@@ -82,6 +82,7 @@ test('collector: polls, builds views and serves them privately', async (t) => {
   assert.equal(overview.coverage.total, 2);
   assert.equal(overview.games.find((game) => game.id === 'g2').status.state, 'unconfigured');
   assert.equal(overview.games.find((game) => game.id === 'g1').status.state, 'ok');
+  assert.deepEqual(overview.games.map((game) => game.place), [77, null], 'where Join game goes; none for a game not set up');
   const week = JSON.parse(views.get('/v1/games/g1/overview?range=7d').json);
   const players = week.widgets.find((widget) => widget.Type === 'Tiles').Items.find((item) => item.Label === 'New players');
   assert.equal(players.Value, 5, 'both shards added up');

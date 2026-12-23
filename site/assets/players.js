@@ -9,6 +9,7 @@
 // and genres they favorited on Roblox, for everyone, returning or new players, online now or over 7 days.
 
 import { format, h, timeAgo } from './format.js';
+import { joinLink } from './games.js';
 
 const focus = { game: null, server: null, player: null }; // player: user id (or name, when it has none)
 let filter = 'all'; // 'all' | 'returning' | 'new'
@@ -200,7 +201,7 @@ export function serversWidget(widget, ctx = {}) {
   if (focus.server && !servers.some((server) => server.Id === focus.server)) focus.server = null;
   const root = h('section', { class: 'card servers-card' });
   // Roblox's link into one server: its place and job id (opens the Roblox app, or asks to install it)
-  const joinUrl = (server) => (server.Place ? `https://www.roblox.com/games/start?placeId=${encodeURIComponent(server.Place)}&gameInstanceId=${encodeURIComponent(server.Id)}` : null);
+  const joinUrl = (server) => (server.Place ? joinLink(server.Place, server.Id) : null);
   const joinButton = (server, label = 'Join server') => {
     const url = joinUrl(server);
     if (url) return h('a', { class: 'button small srv-join', href: url, target: '_blank', rel: 'noopener noreferrer', title: 'Open Roblox in this server' }, label);

@@ -12,6 +12,10 @@ export function setGames(list) {
   byName = new Map(list.map((game) => [game.name, game]));
 }
 
+// Roblox's link into a game's place, or into one of its servers (a job id): opens the Roblox app
+export const joinLink = (place, server = null) =>
+  `https://www.roblox.com/games/start?placeId=${encodeURIComponent(place)}${server ? `&gameInstanceId=${encodeURIComponent(server)}` : ''}`;
+
 const colorOf = (slot) => `var(--game-${slot || 1})`;
 
 // A game's icon, or its color dot while Roblox hasn't given one. ref: { id?, name?, slot? } (a widget's Game,

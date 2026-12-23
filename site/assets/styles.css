@@ -126,6 +126,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .icon-button svg { width: 19px; height: 19px; }
 .topbar .button { border: 1px solid var(--border); }
 .topbar .button:active { background: var(--tint); color: var(--primary); }
+#join-game { flex: none; height: 42px; border-color: transparent; text-decoration: none; white-space: nowrap; }
+#join-game[hidden] { display: none; }
+#join-game svg { width: 15px; height: 15px; }
 .segmented { display: inline-flex; padding: 3px; gap: 2px; border-color: var(--border); border-radius: 11px; }
 .segmented button { border: 0; background: transparent; border-radius: 8px; padding: 0 13px; cursor: pointer; color: var(--muted-foreground); font-weight: 600; }
 .segmented button:hover { background: var(--accent); }
@@ -983,9 +986,9 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .icon-stack > * + * { margin-left: -6px; }
 .icon-stack .game-icon { box-shadow: 0 0 0 2px var(--card) !important; }
 
-.picker { position: relative; min-width: 0; }
+.picker { position: relative; min-width: 0; max-width: min(350px, 47vw); }
 .picker-button {
-  height: 42px; max-width: min(350px, 47vw); display: inline-flex; align-items: center; gap: 12px; padding: 0 13px;
+  height: 42px; max-width: 100%; display: inline-flex; align-items: center; gap: 12px; padding: 0 13px;
   border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--card); cursor: pointer; color: inherit; font: inherit;
 }
 .picker-button:hover { background-color: var(--accent); }
@@ -1028,8 +1031,10 @@ details.game-picker summary { cursor: pointer; max-width: 42ch; }
 .banner-dot[aria-current="true"] { background: #fff; width: 20px; }
 @media (prefers-reduced-motion: reduce) { .banner-image { transition: none; } }
 @media (max-width: 860px) {
-  .picker { position: static; }
-  .picker-button { height: 44px; max-width: calc(100vw - 178px); }
+  .picker { position: static; max-width: none; }
+  .picker-button { height: 44px; }
+  #join-game { width: 44px; height: 44px; padding: 0; justify-content: center; }
+  #join-game span { display: none; }
   .picker-menu { left: 12px; }
   .picker-card { min-height: 60px; }
 }

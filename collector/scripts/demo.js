@@ -162,7 +162,7 @@ fake.listen(8099, '127.0.0.1', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stats-demo-'));
   const gamesFile = path.join(dir, 'games.json');
   fs.writeFileSync(gamesFile, JSON.stringify([
-    { id: 'roll-a-car-show', name: 'Roll a Car Show', universeId: 101, store: 'Stats_v1', liveMap: 'StatsLive_v1', journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
+    { id: 'roll-a-car-show', name: 'Roll a Car Show', universeId: 101, placeId: 107364761548326, store: 'Stats_v1', liveMap: 'StatsLive_v1', journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
     { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, slot: 2 },
     { id: 'keyboard-farm', name: 'Keyboard Farm', universeId: null, slot: 5 },
   ]));

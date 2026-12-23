@@ -128,8 +128,10 @@ function gameContext(game, games, db, sources, feed, at) {
   ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
   // When it was made, released and first advertised, and how many days it's been live (the Overview's first card)
   ctx.launch = launchOf(game, read, db, at);
-  // Join server: each server's own place (its heartbeat) or the game's start place (Roblox's games API, games.json "placeId")
+  // Join server: each server's own place (its heartbeat) or the game's start place (Roblox's games API, games.json
+  // "placeId"), which is also where the top bar's Join game goes
   const place = Number(game.placeId) || (db.peer ? db.peer(Number(game.universeId))?.place : null) || null;
+  ctx.place = place;
   ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined, place);
   // What its players favorited on Roblox, after the servers (players.js)
   if (db.favorites) {
@@ -215,7 +217,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       const entry = totals.find((item) => item.game.id === row.game.id);
       const t = entry?.totals;
       return {
-        id: row.game.id, name: row.game.name, slot: row.game.slot, icon: row.game.icon || null, thumbs: row.game.thumbs || [], status: row.status,
+        id: row.game.id, name: row.game.name, slot: row.game.slot, icon: row.game.icon || null, thumbs: row.game.thumbs || [], place: row.place, status: row.status,
         online: row.online, servers: row.servers, returning: row.returning ?? null, away: row.away ?? null,
         players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
         avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
@@ -239,7 +241,9 @@ function prepare(games, db, at) {
   const ids = new Set(games.map((game) => game.id));
   const feed = db.salesSince(at - 86400).filter((sale) => ids.has(sale.game)); // the sales feed: the last 24 hours
   const contexts = games.map((game) => gameContext(game, games, db, sources, feed, at));
-  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: ctx.live ? ctx.live.online : null, servers: ctx.live ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, away: ctx.live ? ctx.live.away : null, launch: ctx.launch || null }));
+  // A game whose panel sends nothing yet has no count: an empty server list there isn't "0 playing"
+  const reports = (ctx) => ctx.live && ctx.status.state !== 'empty';
+  const gameRows = contexts.map((ctx) => ({ game: ctx.game, status: ctx.status, online: reports(ctx) ? ctx.live.online : null, servers: reports(ctx) ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, away: ctx.live ? ctx.live.away : null, launch: ctx.launch || null, place: ctx.place || null }));
   const configured = games.filter((game) => game.universeId);
   const shared = {
     feed,
