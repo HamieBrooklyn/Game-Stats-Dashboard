@@ -12,3 +12,11 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 - To have a change live at once instead of within 10 minutes: on the Mac, `git pull --ff-only` in
   ~/Developer/Game-Stats-Dashboard, then `kill -TERM "$(cat collector/data/collector.pid)"` (launchd starts it
   again).
+
+## Adding a game
+
+- Add it to `collector/games.json`, and on the Mac to `collector/games.local.json` too (when that file exists,
+  it's the one the collector reads), then restart the collector.
+- A new project that isn't ready to be with the others starts cached: `"cached": true` in its entry. The owner
+  brings it out with **Bring out** under Cached in the games list; after that the dashboard's choice wins over
+  the entry. See "Cached games" in the README.

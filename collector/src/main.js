@@ -13,6 +13,7 @@ import { openMinutes, KEEP as MINUTES_KEEP } from './minutes.js';
 import { createServer } from './server.js';
 import { createAuth } from './auth.js';
 import { trackMilestones } from './milestones.js';
+import { isCached } from './cached.js';
 import { createAnalytics, createAnalyticsClient } from './analytics.js';
 import { createAudience, createAudienceClient } from './audience.js';
 import { createAds } from './ads.js';
@@ -50,6 +51,17 @@ export function loadGames(file) {
     shards: 1,
     ...game,
   }));
+}
+
+// Whether collection works, for /health and the dead-man ping. A cached game may not be published or have stats yet:
+// it's listed, but it never fails the check or sends an alert.
+export function healthOf(games, db, at, viewsBuiltAt = 0) {
+  const sources = db.sources();
+  const list = games.map((game) => ({ id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(isCached(game, db) ? { cached: true } : {}) }));
+  const main = list.filter((game) => !game.cached);
+  const watched = main.filter((game) => game.state !== 'unconfigured' && game.state !== 'empty');
+  const failing = main.filter((game) => game.state === 'error' || game.state === 'stale');
+  return { ok: watched.length > 0 && failing.length === 0, games: list, viewsBuiltAt };
 }
 
 const log = (message) => console.log(`${new Date().toISOString()} ${message}`);
@@ -141,14 +153,7 @@ export function main() {
   // Scheduled icons: put on before or during each Roblox event, the primary one back after (icons.js)
   const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
-  function health() {
-    const at = S.now();
-    const sources = db.sources();
-    const list = games.map((game) => ({ id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state }));
-    const watched = list.filter((game) => game.state !== 'unconfigured' && game.state !== 'empty');
-    const failing = list.filter((game) => game.state === 'error' || game.state === 'stale');
-    return { ok: watched.length > 0 && failing.length === 0, games: list, viewsBuiltAt: lastBuild };
-  }
+  const health = () => healthOf(games, db, S.now(), lastBuild);
 
   const auth = createAuth({
     db, games, log,
@@ -196,11 +201,17 @@ export function main() {
     checkMilestones();
     rebuildNow();
   };
+  const setCached = (gameId, cached) => {
+    db.putCachedGame(gameId, cached, S.now());
+    custom = new Map(); // picked ranges were built with the games as they were
+    rebuildNow();
+  };
   const server = createServer({
     auth,
     games,
     saveBenchmarks,
     saveEngaged,
+    setCached,
     setAdStatus: (body, who) => ads.setStatus(body, who, rebuildNow),
     icons,
     allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),

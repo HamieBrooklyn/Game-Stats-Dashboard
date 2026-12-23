@@ -1,9 +1,8 @@
-// Hand-made SVG charts: a line chart (crosshair + tooltip on hover, tap to pin on touch, the slot still in
-// progress dashed, markers for notes and updates), a sparkline, and a data table under each chart.
+// Hand-made SVG charts: a line chart (crosshair + tooltip on hover, tap to pin on touch, arrow keys, the slot still
+// in progress dashed, markers for notes and updates), a sparkline, and a data table under each chart.
 
 import { format, h } from './format.js';
 
-let chartCount = 0;
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}) => {
   const element = document.createElementNS(NS, tag);
@@ -11,13 +10,22 @@ const svg = (tag, attrs = {}) => {
   return element;
 };
 
-// A round number at or above `value`, for an axis top
-function niceCeil(value) {
-  if (value <= 0) return 1;
-  const power = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 2, 2.5, 5, 10]) if (value <= step * power) return step * power;
-  return 10 * power;
+// An axis for values up to `value`: [its top, how many steps], so that every step is a round number of the kind
+// (whole players and Robux, minutes and hours for durations)
+const WHOLE = new Set(['int', 'robux', 'big']);
+const TIME_AXES = [[10, 2], [20, 4], [30, 3], [60, 4], [120, 4], [300, 5], [600, 5], [900, 3], [1200, 4], [1800, 3], [3600, 4], [7200, 4], [10800, 3], [21600, 3], [43200, 4], [86400, 4]];
+function axisFor(value, kind) {
+  if (kind === 'dur') {
+    const axis = TIME_AXES.find(([top]) => value <= top);
+    if (axis) return axis;
+  }
+  if (value <= 0) return [1, 1];
+  const power = 10 ** Math.floor(Math.log10(value) + 1e-9);
+  const [step, steps] = [[1, 5], [1.5, 3], [2, 4], [2.5, 5], [3, 3], [4, 4], [5, 5], [6, 3], [8, 4], [10, 5]].find(([entry]) => value <= entry * power * (1 + 1e-9));
+  const top = WHOLE.has(kind) ? Math.ceil(step * power - 1e-9) : step * power;
+  return [top, WHOLE.has(kind) && top < 5 ? top : steps];
 }
+const axisText = (value, kind) => format(value, ['pct', 'dur', 'usd'].includes(kind) ? kind : kind === 'num' && value < 10 ? 'num' : 'big').replace(/(\.\d*?)0+(?=%?$)/, '$1').replace(/\.(?=%?$)/, '').replace(/^(\d+[mh]) 0[sm]$/, '$1');
 
 export function sparkline(values, color = 'currentColor') {
   const clean = values.map((value) => (typeof value === 'number' ? value : null));
@@ -37,18 +45,17 @@ export function sparkline(values, color = 'currentColor') {
 // series: [{ name, values, color, dashed?, muted? }] (values may hold null = no data)
 // options: { labels, format, partial (last slot still in progress), markers: [{ At, Text, Kind }], height }
 export function lineChart(series, options) {
-  const areaId = `area-${++chartCount}`;
   const labels = options.labels || [];
   const count = labels.length;
   const height = options.height || 180;
-  const pad = { top: 8, right: 8, bottom: 22, left: 40 };
-  const root = h('div', { class: 'chart' });
+  const pad = { top: 10, right: 8, bottom: 22, left: 40 };
+  const root = h('div', { class: 'chart', tabindex: '0', role: 'group', 'aria-label': `${options.title || 'Chart'}. Use the left and right arrow keys to read it.` });
   const tooltip = h('div', { class: 'tooltip', hidden: true, role: 'status' });
   root.append(tooltip);
   const all = series.flatMap((entry) => entry.values).filter((value) => typeof value === 'number');
-  const limit = niceCeil(Math.max(0, ...all));
-  const top = options.format === 'int' ? Math.ceil(limit) : limit;
+  const [top, ticks] = axisFor(Math.max(0, ...all), options.format);
   let pinned = null;
+  let show = () => {};
 
   function draw() {
     root.querySelector('svg')?.remove();
@@ -59,27 +66,26 @@ export function lineChart(series, options) {
     const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, height, role: 'img', 'aria-label': options.title || 'chart' });
 
     const axis = svg('g', { class: 'axis' });
-    const ticks = options.format === 'int' ? (top < 5 ? top : top % 4 === 0 ? 4 : 5) : 4;
     for (let tick = 0; tick <= ticks; tick++) {
       const value = (top / ticks) * tick;
-      axis.append(svg('line', { class: 'gridline', x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value) }));
-      const text = svg('text', { x: pad.left - 6, y: y(value) + 4, 'text-anchor': 'end' });
-      text.textContent = format(value, ['pct', 'dur', 'usd'].includes(options.format) ? options.format : 'big');
+      axis.append(svg('line', { class: tick ? 'gridline' : 'gridline base', x1: pad.left, x2: width - pad.right, y1: y(value), y2: y(value) }));
+      const text = svg('text', { x: pad.left - 8, y: y(value) + 4, 'text-anchor': 'end' });
+      text.textContent = axisText(value, options.format);
       axis.append(text);
     }
-    const intervals = Math.min(count - 1, Math.max(1, Math.floor(plotW / 68)));
-    for (let tick = 0; tick <= intervals; tick++) {
-      const index = intervals ? Math.round(tick * (count - 1) / intervals) : 0;
-      const text = svg('text', { x: x(index), y: height - 6, 'text-anchor': index === 0 ? 'start' : index === count - 1 ? 'end' : 'middle' });
+    // Evenly spaced names, counted back from the newest
+    const every = Math.max(1, Math.ceil((count - 1) / Math.max(1, Math.floor(plotW / 68))));
+    for (let index = count - 1; index >= 0; index -= every) {
+      const text = svg('text', { x: x(index), y: height - 6, 'text-anchor': count > 1 && x(index) - pad.left < 20 ? 'start' : count > 1 && index === count - 1 ? 'end' : 'middle' });
       text.textContent = labels[index];
       axis.append(text);
     }
     chart.append(axis);
 
     for (const marker of options.markers || []) {
-      const mx = pad.left + (count > 1 ? (marker.At / (count - 1)) * plotW : 0);
+      const mx = pad.left + (count > 1 ? Math.min(1, Math.max(0, marker.At / (count - 1))) * plotW : 0);
       // (its note shows in the tooltip when that point is hovered or tapped)
-      chart.append(svg('line', { x1: mx, x2: mx, y1: pad.top, y2: pad.top + plotH, stroke: 'var(--faint)', 'stroke-dasharray': '2 3' }));
+      chart.append(svg('line', { class: 'marker', x1: mx, x2: mx, y1: pad.top, y2: pad.top + plotH }));
     }
 
     for (const entry of series) {
@@ -92,10 +98,6 @@ export function lineChart(series, options) {
         d += `${d && points[index - 1] && index - 1 <= solidEnd ? 'L' : 'M'}${point[0].toFixed(1)},${point[1].toFixed(1)}`;
       });
       if (options.area && entry === series[0]) {
-        const fade = svg('linearGradient', { id: areaId, x1: 0, x2: 0, y1: 0, y2: 1 });
-        fade.append(svg('stop', { offset: 0, 'stop-color': color, 'stop-opacity': .22 }),
-          svg('stop', { offset: 1, 'stop-color': color, 'stop-opacity': .015 }));
-        chart.append(fade);
         // Close each stretch against the baseline separately so gaps stay empty.
         let area = '';
         points.forEach((point, index) => {
@@ -104,7 +106,7 @@ export function lineChart(series, options) {
           area += `L${point[0]},${point[1]}`;
           if (!points[index + 1] || index === solidEnd) area += `L${point[0]},${y(0)}Z`;
         });
-        chart.append(svg('path', { d: area, fill: `url(#${areaId})` }));
+        chart.append(svg('path', { d: area, fill: color, 'fill-opacity': .1 }));
       }
       const attrs = { fill: 'none', stroke: color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
       if (entry.dashed) attrs['stroke-dasharray'] = '4 4';
@@ -113,19 +115,22 @@ export function lineChart(series, options) {
       if (options.partial && !entry.dashed && count > 1 && points[count - 1] && points[count - 2]) {
         chart.append(svg('path', { d: `M${points[count - 2][0]},${points[count - 2][1]}L${points[count - 1][0]},${points[count - 1][1]}`, ...attrs, 'stroke-dasharray': '3 4', opacity: '0.7' }));
       }
+      // A dot where the line is now
+      const lastPoint = points[count - 1];
+      if (lastPoint && !entry.dashed) chart.append(svg('circle', { cx: lastPoint[0], cy: lastPoint[1], r: 3.5, fill: color, stroke: 'var(--plate)', 'stroke-width': 2 }));
     }
 
     const cross = svg('line', { class: 'crosshair', y1: pad.top, y2: pad.top + plotH, visibility: 'hidden' });
     chart.append(cross);
     const dots = series.map((entry) => {
-      const dot = svg('circle', { r: 4, fill: entry.color || 'var(--primary)', stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden' });
+      const dot = svg('circle', { r: 4, fill: entry.color || 'var(--primary)', stroke: 'var(--plate)', 'stroke-width': 2, visibility: 'hidden' });
       chart.append(dot);
       return dot;
     });
     const hit = svg('rect', { x: pad.left, y: 0, width: plotW, height, fill: 'transparent' });
     chart.append(hit);
 
-    function show(index) {
+    show = (index) => {
       if (index === null || index < 0 || index >= count) {
         cross.setAttribute('visibility', 'hidden');
         dots.forEach((dot) => dot.setAttribute('visibility', 'hidden'));
@@ -136,10 +141,10 @@ export function lineChart(series, options) {
       cross.setAttribute('x1', px);
       cross.setAttribute('x2', px);
       cross.setAttribute('visibility', 'visible');
-      tooltip.replaceChildren(h('div', { class: 'tooltip-title' }, labels[index], options.partial && index === count - 1 ? ' · in progress' : ''));
+      tooltip.replaceChildren(h('div', { class: 'tooltip-title' }, labels[index], options.partial && index === count - 1 ? ' (in progress)' : ''));
       // Notes and updates at this point (the dashed vertical lines)
       for (const marker of options.markers || []) {
-        if (Math.round(marker.At) === index) tooltip.append(h('div', { class: 'tooltip-title' }, `${marker.Kind}: ${marker.Text}`));
+        if (Math.min(count - 1, Math.round(marker.At)) === index) tooltip.append(h('div', { class: 'tooltip-title' }, `${marker.Kind}: ${marker.Text}`));
       }
       series.forEach((entry, i) => {
         const value = entry.values[index];
@@ -157,7 +162,7 @@ export function lineChart(series, options) {
       const left = Math.min(Math.max(px, half), width - half);
       tooltip.style.left = `${(left / width) * 100}%`;
       tooltip.style.top = `${pad.top}px`;
-    }
+    };
     const indexAt = (event) => {
       const rect = chart.getBoundingClientRect();
       const px = ((event.clientX - rect.left) / rect.width) * width;
@@ -174,6 +179,17 @@ export function lineChart(series, options) {
     root.prepend(chart);
     if (pinned !== null) show(pinned);
   }
+
+  let key = null; // the point read with the arrow keys
+  root.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, Home: -count, End: count }[event.key];
+    if (event.key === 'Escape' && key !== null) { key = null; show(null); }
+    if (!step) return;
+    event.preventDefault();
+    key = Math.min(count - 1, Math.max(0, (key ?? count - (step > 0 ? 2 : 0)) + step));
+    show(key);
+  });
+  root.addEventListener('blur', () => { if (key !== null) { key = null; show(pinned); } });
 
   // Redraw for the width; stop watching once the chart is gone (the page re-renders on updates)
   const observer = new ResizeObserver(() => (root.isConnected ? draw() : observer.disconnect()));

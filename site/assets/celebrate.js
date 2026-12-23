@@ -1,11 +1,11 @@
 // Celebrations for milestones (the collector's milestones.js says which): a banner, and confetti on a canvas
-// over the page. small: one burst · big: confetti cannons from both corners · epic: cannons, fireworks and a
+// over the page. small: one burst; big: confetti cannons from both corners; epic: cannons, fireworks and a
 // confetti rain. With "reduce motion" on, only the banner shows. One at a time: the next waits for "Nice!".
 
 import { h, timeAgo } from './format.js';
-import { gameMark } from './games.js';
+import { gameMark, shortName } from './games.js';
 
-const COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#8b5cf6', '#facc15', '#22d3ee', '#f43f5e'];
+const COLORS = ['#4781dc', '#ed4f31', '#19a986', '#e8a81c', '#ec4299', '#409322', '#cd5ef6', '#168ab6', '#f4cf3a'];
 const ICONS = { sales: '🛒', ccu: '🔥', engaged: '⭐', players: '🎮', robux: '💰' };
 const GRAVITY = 900; // px/s²
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -208,9 +208,9 @@ function showNext() {
   const banner = h('div', { class: `celebration ${item.Level}`, role: 'status', 'aria-live': 'polite' },
     h('div', { class: 'celebration-icon', 'aria-hidden': 'true' }, ICONS[item.Kind] || '🎉'),
     h('div', { class: 'celebration-body' },
-      h('div', { class: 'celebration-eyebrow' },
+      h('div', { class: 'celebration-game' },
         gameMark({ id: item.Game, name: item.GameName, slot: item.Slot }, 16),
-        `${CHEERS[item.Level] || 'Milestone'} · ${item.GameName}`),
+        `${CHEERS[item.Level] || 'Milestone'} for ${shortName(item.GameName)}`),
       h('div', { class: 'celebration-title' }, item.Title),
       h('div', { class: 'celebration-detail' }, item.Detail, old ? ` Reached ${timeAgo(item.At)}.` : '')),
     button);

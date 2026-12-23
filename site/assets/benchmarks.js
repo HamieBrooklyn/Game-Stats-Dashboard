@@ -3,6 +3,7 @@
 // by the owner. The bar is Roblox's: 0-50th, 50th-90th and 90th-100th, the game's percentile marked on it.
 
 import { h, abbreviate, timeAgo } from './format.js';
+import { stackPanel } from './ui.js';
 import { parseRobloxBenchmarks, toStored, toShown, UNITS } from './benchparse.js';
 
 const WINDOW_LABELS = { 1: 'Daily', 7: '7 day average', 30: '30 day average' };
@@ -36,7 +37,7 @@ const robuxIcon = () => h('span', { class: 'bench-robux', 'aria-label': 'Robux' 
 const valueNode = (value, kind) => h('span', {}, kind === 'robux' && Number.isFinite(value) ? [robuxIcon(), ' '] : null, show(value, kind));
 
 // Orange at the bottom, through yellow, to green from the 50th up (Roblox's colours)
-const toneOf = (pct) => `hsl(${Math.round(28 + (Math.min(Math.max(pct, 0), 50) / 50) * 92)} 68% 50%)`;
+const toneOf = (pct) => `hsl(${Math.round(28 + (Math.min(Math.max(pct, 0), 50) / 50) * 92)} 62% 44%)`;
 
 function changePill(value, prev, daily = false) {
   if (!Number.isFinite(value) || !Number.isFinite(prev) || prev <= 0) return null;
@@ -105,11 +106,11 @@ function benchCard(item, windowLabel, savedAt, daily = false) {
     const rank = Number.isFinite(item.FromRoblox.Percentile) ? ` (${ordinal(item.FromRoblox.Percentile)})` : '';
     foot = h('p', { class: 'bench-foot' }, api
       ? `Roblox's own: ${show(item.FromRoblox.Value, item.Format)}${rank}, ${daily ? 'its latest day' : 'complete days'}`
-      : `Roblox showed ${show(item.FromRoblox.Value, item.Format)}${rank}${day ? ` on ${day}` : ''}`, item.Small ? ' · small sample' : '');
+      : `Roblox showed ${show(item.FromRoblox.Value, item.Format)}${rank}${day ? ` on ${day}` : ''}`, item.Small ? ', small sample' : '');
   } else if (item.Small) foot = h('p', { class: 'bench-foot' }, 'Small sample');
   if (item.Scorecard) {
     const roblox = h('span', { class: 'bench-scorecard', title: "Where Roblox itself places the game on this card, on its latest complete day" }, `Roblox: ${ordinal(item.Scorecard.Percentile)} on ${shortDay(item.Scorecard.Day)}`);
-    foot = foot ? h('p', { class: 'bench-foot' }, ...foot.childNodes, ' · ', roblox) : h('p', { class: 'bench-foot' }, roblox);
+    foot = foot ? h('p', { class: 'bench-foot' }, ...foot.childNodes, /\.$/.test(foot.textContent) ? ' ' : '. ', roblox) : h('p', { class: 'bench-foot' }, roblox);
   }
   const source = item.Source && item.Source.Kind !== 'roblox' ? h('p', { class: `bench-foot bench-source ${item.Source.Kind}` }, `50th / 90th: ${item.Source.Label}`) : null;
   return h('div', { class: 'bench-card' },
@@ -219,15 +220,11 @@ export function benchmarksWidget(widget, ctx = {}) {
     draw();
   });
   const saved = widget.SavedAt ? new Date(widget.SavedAt * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null;
-  return h('section', { class: 'card bench' },
-    h('div', { class: 'bench-top' },
-      h('div', {},
-        h('h2', { class: 'bench-heading' }, 'Benchmarks based on ', h('span', { class: 'bench-basis-pill' }, widget.BasisLabel || 'Roblox-wide numbers')),
-        h('p', { class: 'note' }, h('span', { class: 'dot ok' }), ' Live from the game\'s own stats, every minute. ',
-          widget.RobloxAt ? `Roblox's own numbers read from Roblox hourly (last ${timeAgo(widget.RobloxAt)}). ` : '',
-          widget.HubAt ? `Roblox's 50th and 90th from its benchmark API (${timeAgo(widget.HubAt)}).` : [saved ? `Percentiles from Roblox, copied ${saved}; ` : '', 'each card says where its 50th and 90th come from.'])),
-      h('span', { class: 'spacer' }),
-      picker,
+  return stackPanel('Benchmarks',
+    h('p', { class: 'card-sub' }, `Where the game stands among ${widget.BasisLabel || 'all of Roblox'}. Counted from the game's own stats, every minute. `,
+      widget.RobloxAt ? `Roblox's own numbers are read hourly (last ${timeAgo(widget.RobloxAt)}). ` : '',
+      widget.HubAt ? `The 50th and 90th come from Roblox's benchmark API (${timeAgo(widget.HubAt)}).` : [saved ? `Percentiles from Roblox, copied ${saved}; ` : '', 'each card says where its 50th and 90th come from.']),
+    h('div', { class: 'filters' }, picker,
       ctx.owner && ctx.saveBenchmarks && !widget.HubAt ? h('button', { class: 'button', type: 'button', onclick: () => editor(widget, ctx.saveBenchmarks) }, widget.RobloxAt ? (saved ? "Update Roblox's percentiles" : "Copy in Roblox's percentiles") : saved ? 'Update from Roblox' : 'Copy in from Roblox') : null),
     grid);
 }

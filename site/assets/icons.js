@@ -3,7 +3,7 @@
 // when, and what was switched. The collector does the switching (collector/src/icons.js).
 
 import { h, timeAgo } from './format.js';
-import { card } from './widgets.js';
+import { panel } from './ui.js';
 
 const MAX_IMAGE = 4 * 1024 * 1024;
 const SIDE = 512; // what a cropped or very big image is scaled to
@@ -191,7 +191,7 @@ function draw(data, gameId, base, ctx) {
 
   const parts = [];
   if (!data.ready) {
-    parts.push(card(null, h('p', { class: 'note error' }, 'Icons are switched with the Roblox account cookie: put ROBLOX_CREATOR_COOKIE in collector/.env on the Mac, then restart the collector.')));
+    parts.push(panel(null, h('p', { class: 'note error' }, 'Icons are switched with the Roblox account cookie: put ROBLOX_CREATOR_COOKIE in collector/.env on the Mac, then restart the collector.')));
   }
 
   // --- Now: what's on, the primary icon ---
@@ -208,14 +208,14 @@ function draw(data, gameId, base, ctx) {
   const primaryPick = filePicker(pickPrimary);
   const nowOn = data.now;
   const primary = data.primary;
-  parts.push(card('Icon now',
+  parts.push(panel('Icon now',
     h('div', { class: 'icon-now' },
       h('div', { class: 'icon-slot' },
         picture(nowOn ? pictures.get(nowOn.asset) || data.game.icon : data.game.icon, 96, 'Icon now'),
         h('div', { class: 'icon-slot-text' },
           h('strong', {}, nowOn ? nowOn.label : 'Not managed yet'),
           h('span', { class: 'note' }, data.applied
-            ? `Put on ${timeAgo(data.applied.at)}${data.applied.asset !== nowOn?.asset ? ' · switching within a minute' : ''}`
+            ? `Put on ${timeAgo(data.applied.at)}${data.applied.asset !== nowOn?.asset ? ', switching within a minute' : ''}`
             : nowOn ? 'Goes on within a minute' : 'Add an icon below and the game icon is managed from then on.'))),
       dropZone(h('div', { class: 'icon-slot', title: data.ready ? 'Drop an image here to make it the primary icon' : null },
         picture(primary?.preview, 96, 'Primary icon'),
@@ -232,12 +232,12 @@ function draw(data, gameId, base, ctx) {
     data.eventsError ? h('p', { class: 'note error', style: 'margin-top:10px' }, `Reading the events from Roblox failed: ${data.eventsError}`) : null));
 
   // --- Coming up ---
-  parts.push(card('Coming up',
+  parts.push(panel('Coming up',
     h('p', { class: 'card-sub' }, 'Every switch in the next 45 days, from the events on Roblox. Times are UTC (hover one for your own time). The collector checks every minute.'),
     data.steps.length
       ? h('ol', { class: 'icon-steps' }, data.steps.map((step) => h('li', {},
         picture(pictures.get(step.asset), 36, step.label),
-        h('div', {}, h('strong', {}, step.label), h('div', { class: 'note', title: local(step.at) }, `${when(step.at)} · ${fromNow(step.at)}`)))))
+        h('div', {}, h('strong', {}, step.label), h('div', { class: 'note', title: local(step.at) }, `${when(step.at)}, ${fromNow(step.at)}`)))))
       : h('p', { class: 'note' }, data.icons.length ? 'No switch in the next 45 days: no event on Roblox matches the icons, or they wait for Roblox to approve them.' : 'Nothing scheduled.')));
 
   // --- The icons ---
@@ -256,13 +256,13 @@ function draw(data, gameId, base, ctx) {
             ? 'Roblox rejected the new image; the old one stays.'
             : 'New image: Roblox is reviewing it. The old one stays on until it’s approved.'),
           next.moderation === 'Rejected' ? h('button', { class: 'button small', type: 'button', onclick: (event) => act('edit', { id: icon.id, name: icon.name, hours: icon.hours, target: icon.target, dropReplacement: true }, event.currentTarget) }, 'Dismiss') : null) : null,
-        h('span', { class: 'note' }, `Added by ${icon.by} ${timeAgo(icon.at)}${icon.edited ? ` · edited by ${icon.edited.by} ${timeAgo(icon.edited.at)}` : ''}`)),
+        h('span', { class: 'note' }, `Added by ${icon.by} ${timeAgo(icon.at)}${icon.edited ? `, edited by ${icon.edited.by} ${timeAgo(icon.edited.at)}` : ''}`)),
       h('div', { class: 'icon-card-actions' },
         h('button', { class: 'button small', type: 'button', 'aria-label': `Edit ${icon.name}`, 'aria-disabled': data.ready ? null : 'true', title: 'Change its settings or upload a new image for it', onclick: () => startEdit(icon, ctx) }, 'Edit'),
         h('button', { class: 'button small', type: 'button', 'aria-label': `Delete ${icon.name}`, title: 'Delete (the image stays on Roblox)', onclick: (event) => confirm(`Delete “${icon.name}”? If it's on the game now, the icon it should have goes back on.`) && act('delete', { id: icon.id }, event.currentTarget) }, 'Delete'))),
     (picked) => startEdit(icon, ctx, picked), data.ready);
   };
-  parts.push(dropZone(card(`Event icons (${data.icons.length})`,
+  parts.push(dropZone(panel(`Event icons (${data.icons.length})`,
     data.icons.length
       ? h('div', { class: 'icon-grid' }, [...data.icons].sort((a, b) => b.hours - a.hours).map(iconCard))
       : h('p', { class: 'note' }, 'No event icons yet. Drop an image here to start one.')), (picked) => {
@@ -275,7 +275,7 @@ function draw(data, gameId, base, ctx) {
   parts.push(addForm(data, base, ctx));
 
   // --- Roblox's events ---
-  parts.push(card('Events on Roblox',
+  parts.push(panel('Events on Roblox',
     h('p', { class: 'card-sub' }, `From Creator Hub${data.eventsAt ? `, read ${timeAgo(data.eventsAt)}` : ''}. Make or change events on Roblox; they show here within 10 minutes.`,
       ' ', h('button', { class: 'button small', type: 'button', 'aria-disabled': data.ready ? null : 'true', onclick: (event) => act('refresh', {}, event.currentTarget) }, 'Read again now')),
     data.events.length
@@ -283,18 +283,18 @@ function draw(data, gameId, base, ctx) {
         h('thead', {}, h('tr', {}, ['Event', 'Starts', 'Ends', 'Icons'].map((name) => h('th', {}, name)))),
         h('tbody', {}, data.events.map((event) => h('tr', {},
           h('td', {}, event.title, event.start <= data.at ? h('span', { class: 'status', style: 'margin-left:8px' }, h('span', { class: 'dot ok' }), 'live') : null),
-          h('td', { title: local(event.start) }, `${when(event.start)} · ${fromNow(event.start)}`),
+          h('td', { title: local(event.start) }, `${when(event.start)}, ${fromNow(event.start)}`),
           h('td', { title: local(event.end) }, when(event.end)),
           h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${timingText(icon.hours)} the event${stayText(icon)}`))) : h('span', { class: 'muted' }, 'none')))))))
       : h('p', { class: 'note' }, 'No upcoming events on Roblox.'),
     data.past?.length ? h('details', { class: 'icon-past' },
       h('summary', {}, `Past events (${data.past.length}, last 90 days)`),
       h('p', { class: 'note' }, 'Their names are in the “For” list, so an icon can be for every event with that name, like the next one you make.'),
-      h('ul', { class: 'icon-history' }, data.past.map((event) => h('li', {}, h('span', {}, event.title), h('span', { class: 'note', title: local(event.start) }, `${when(event.start)} · ${timeAgo(event.end)}`))))) : null));
+      h('ul', { class: 'icon-history' }, data.past.map((event) => h('li', {}, h('span', {}, event.title), h('span', { class: 'note', title: local(event.start) }, `${when(event.start)}, ${timeAgo(event.end)}`))))) : null));
 
   // --- What was switched ---
   if (data.history.length) {
-    parts.push(card('Changes',
+    parts.push(panel('Changes',
       h('ul', { class: 'icon-history' }, data.history.map((entry) => h('li', {},
         picture(pictures.get(entry.asset), 24, entry.label),
         h('span', {}, entry.ok ? entry.label : h('span', { class: 'error-text' }, `${entry.label} failed: ${entry.error}`)),
@@ -403,14 +403,14 @@ function addForm(data, base, ctx) {
   const options = [
     h('option', { value: 'all' }, 'Every event'),
     h('optgroup', { label: 'Coming up on Roblox' }, data.events.length
-      ? data.events.map((event) => h('option', { value: `event:${event.id}` }, `Only “${event.title}” · ${when(event.start)}${event.start <= data.at ? ' · live now' : ` · ${fromNow(event.start)}`}`))
+      ? data.events.map((event) => h('option', { value: `event:${event.id}` }, `Only “${event.title}”, ${when(event.start)}${event.start <= data.at ? ' (live now)' : ` (${fromNow(event.start)})`}`))
       : h('option', { disabled: true }, 'No events coming up on Roblox')),
     titles.length ? h('optgroup', { label: 'Every event with this name (later ones too)' }, titles.map((title) => h('option', { value: `title:${title}` }, `Every “${title}” event`))) : null,
   ].filter(Boolean);
   // An edited icon's own event when it's over: kept as it is unless another is picked
   if (editing?.target.kind === 'event' && !data.events.some((event) => event.id === editing.target.value)) {
     const gone = (data.past || []).find((event) => event.id === editing.target.value);
-    options.push(h('option', { value: targetValue(editing.target) }, gone ? `Only “${gone.title}” · ${when(gone.start)} (over)` : 'Only the event it was made for (over)'));
+    options.push(h('option', { value: targetValue(editing.target) }, gone ? `Only “${gone.title}”, ${when(gone.start)} (over)` : 'Only the event it was made for (over)'));
   }
   const target = h('select', { class: 'select', id: 'icon-target', onchange: (event) => { draft.target = event.currentTarget.value; } }, options);
   target.value = [...target.options].some((option) => option.value === draft.target && !option.disabled) ? draft.target : 'all';
@@ -421,10 +421,10 @@ function addForm(data, base, ctx) {
   const redraw = () => ctx.rerender();
   const shown = draft.preview || (editing ? draft.current : null);
   const show = h('button', { class: 'icon-drop', type: 'button', onclick: () => file.click() },
-    shown ? picture(shown, 96, draft.preview ? 'The new image' : 'The current image') : h('span', { class: 'icon-drop-empty' }, '+ Pick or drop an image'),
+    shown ? picture(shown, 96, draft.preview ? 'The new image' : 'The current image') : h('span', { class: 'icon-drop-empty' }, 'Pick or drop an image'),
     h('span', { class: 'note' }, draft.preview
-      ? `${editing ? 'New image, ' : ''}${draft.note} · pick or drop another`
-      : editing ? 'The current image · pick or drop a new one to upload it again' : 'PNG or JPEG, square, 512×512 is best'));
+      ? `${editing ? 'New image, ' : ''}${draft.note}. Pick or drop another`
+      : editing ? 'The current image. Pick or drop a new one to upload it again' : 'PNG or JPEG, square, 512×512 is best'));
   file.addEventListener('change', () => {
     const picked = file.files?.[0];
     file.value = '';
@@ -477,11 +477,11 @@ function addForm(data, base, ctx) {
     h('div', { class: 'icon-actions' }, submit, keepOld, cancel),
     status));
   if (editing) {
-    return dropZone(card(`Edit “${editing.name}”`,
+    return dropZone(panel(`Edit “${editing.name}”`,
       h('p', { class: 'card-sub' }, 'Change the schedule or drop a new image here. The current image stays in use until Roblox approves its replacement.'),
       form), (picked) => loadDraft(picked, ctx));
   }
-  return dropZone(card('Add an event icon',
+  return dropZone(panel('Add an event icon',
     h('p', { class: 'card-sub' }, 'Add each image separately. Countdowns stop when the event starts. If there’s no active live icon, the primary icon returns.'),
     form), (picked) => loadDraft(picked, ctx));
 }

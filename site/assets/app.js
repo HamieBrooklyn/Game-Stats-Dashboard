@@ -1,20 +1,23 @@
-// Game Stats: pages, the API client (sign-in, ETags, polling) and the shell (game picker, range, theme).
-// Everything shown comes from the collector (collector/), which mirrors each game's Spotlight Admin stats.
+// Game Stats: pages, the API client (sign-in, ETags, polling) and the shell (the rail of games, page tabs, range,
+// theme). Everything shown comes from the collector (collector/), which mirrors each game's Spotlight Admin stats.
 
 import { format, h, timeAgo, utcTime } from './format.js';
-import { lineChart, sparkline } from './charts.js';
-import { renderWidgets, card } from './widgets.js';
+import { sparkline } from './charts.js';
+import { renderWidgets, figures } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
-import { setGames, gameMark, gameLabel, joinLink, createPicker, createBanner } from './games.js';
+import { setGames, gameMark, gameLabel, joinLink, shortName, drawRail, masthead } from './games.js';
 import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
+import { board } from './board.js';
+import { buildBricks } from './bricks.js';
+import { panel, stackPanel, sortTable, notice } from './ui.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Monetization', home: 'Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People' };
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People' };
 const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, people: 120 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
-const MAX_GAME_LINES = 3; // game lines on one chart (more stop being tellable apart)
+const RANGED = ['overview', 'funnels', 'money']; // pages the range applies to: Home, Ads and Audience have their own windows
 
 // A remembered pick from localStorage, or null when it's missing or doesn't look right
 function stored(name, valid) {
@@ -32,15 +35,16 @@ const state = {
   range: RANGES.includes(localStorage.getItem('range')) ? localStorage.getItem('range') : '7d',
   dates: stored('rangeDates', (value) => /^\d{4}-\d{2}-\d{2}$/.test(value?.from) && /^\d{4}-\d{2}-\d{2}$/.test(value?.to)), // { from, to } UTC days
   last: stored('rangeLast', (value) => Number.isInteger(value) && value >= 10), // seconds
-  games: [], // from the all-games overview
-  shownGames: new Set(), // game lines added to the online chart
+  games: [], // the main list, from the all-games overview
+  cached: [], // games put away: only listed under Cached
+  loaded: false,
+  online: null, // everyone playing now, over the main list
   feedbackFilter: { sentiment: '', status: '', search: '' },
 };
 
 const content = document.getElementById('content');
-const rangeGroup = document.getElementById('range');
-const asOf = document.getElementById('as-of');
 const connection = document.getElementById('connection');
+const connectionPhone = document.getElementById('connection-phone');
 
 // --- Sign-in and the API ---
 // Roblox sign-in leaves an HttpOnly cookie (sent with every request); the owner's secret gives a token kept in
@@ -96,6 +100,7 @@ function signIn() {
     error.textContent = AUTH_ERRORS[authError] || 'Sign-in failed. Try again.';
     error.hidden = false;
   }
+  buildBricks(document.getElementById('bricks'));
   signingIn = new Promise((resolve) => {
     const submit = async (event) => {
       event.preventDefault();
@@ -144,13 +149,13 @@ async function api(path) {
     return api(path);
   }
   if (response.status === 304 && cached) {
-    setConnection('ok', 'Connected');
+    setConnection('ok');
     return { data: cached.data, changed: false };
   }
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `The collector answered ${response.status}.`);
   const data = await response.json();
   cache.set(path, { etag: response.headers.get('ETag'), data });
-  setConnection('ok', 'Connected');
+  setConnection('ok');
   return { data, changed: true };
 }
 
@@ -161,15 +166,24 @@ async function apiPost(path, body) {
   return data;
 }
 
-let offline = false;
+// One status line for both: are we connected, and how fresh are the numbers
+let offline = null; // the reason, while it is
 let lastAt = null;
-function setConnection(kind, text) {
-  connection.replaceChildren(h('span', { class: `dot ${kind}` }), text);
-  const wasOffline = offline;
-  offline = kind === 'error';
-  asOf.classList.toggle('offline', offline);
-  if (offline) asOf.replaceChildren(h('span', { class: 'dot error' }), 'Offline · showing the last numbers');
-  else if (wasOffline) setAsOf(lastAt); // back: the time again, even if nothing changed meanwhile
+function setConnection(kind, text = '') {
+  offline = kind === 'error' ? text : null;
+  drawStatus();
+}
+function setAsOf(at) {
+  lastAt = at;
+  drawStatus();
+}
+function drawStatus() {
+  const dot = () => h('span', { class: `dot ${offline ? 'error' : lastAt ? 'ok' : 'pending'}` });
+  connection.replaceChildren(dot(), offline ? `${offline}. Showing the last numbers.` : lastAt ? `Updated ${utcTime(lastAt)}` : 'Connecting…');
+  connection.title = lastAt ? `Built ${timeAgo(lastAt)}. Days and hours are UTC, like the in-game panel.` : '';
+  connectionPhone.replaceChildren(dot(), offline ? 'Offline' : lastAt ? utcTime(lastAt).replace(' UTC', '') : '');
+  connectionPhone.title = connection.textContent;
+  for (const node of [connection, connectionPhone]) node.classList.toggle('offline', Boolean(offline));
 }
 
 // --- Shell ---
@@ -192,26 +206,29 @@ function rangeQuery() {
   return `range=${state.range === 'dates' || state.range === 'last' ? '7d' : state.range}`;
 }
 
-// The range in words, under the all-games tiles
+// The range in words, over what it applies to
 function rangeWords() {
   if (state.range === 'dates' && state.dates) return rangeText(dayOfText(state.dates.from), dayOfText(state.dates.to));
-  if (state.range === 'last' && state.last) return `last ${lastText(state.last)}`;
-  return { '24h': 'last 24 hours', '7d': 'last 7 days', '30d': 'last 30 days', update: 'since each update' }[state.range] || 'last 7 days';
+  if (state.range === 'last' && state.last) return `Last ${lastText(state.last)}`;
+  return { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days', update: state.game === 'all' ? "Since each game's update" : 'Since the update' }[state.range] || 'Last 7 days';
 }
 
-// The game picker (a card for every game, with its Roblox icon) and the banner of the games' thumbnails
-const gamePicker = createPicker(document.getElementById('game'), (id) => go(state.page, id));
-const banner = createBanner(document.getElementById('banner'));
+// What the all-games overview says about the games: the rail, the names and the icons all come from it
+function takeGames(data) {
+  state.games = data.games;
+  state.cached = data.cached || [];
+  state.online = data.kpis.online;
+  state.loaded = true;
+  setGames([...state.games, ...state.cached]);
+  syncShell();
+}
 
-// The picker's and the banner's titles, icons and players stay fresh on the pages that don't load every game
+// The rail's players, titles and icons stay fresh on the pages that don't load every game
 setInterval(async () => {
   if (!me || document.hidden || (state.game === 'all' && ['overview', 'live'].includes(state.page))) return;
   try {
     const { data, changed } = await api('/v1/overview?range=24h');
-    if (changed && data?.games) {
-      state.games = data.games;
-      syncShell();
-    }
+    if (changed) takeGames(data);
   } catch {
     // offline or signed out: the next try, or the page itself, says so
   }
@@ -219,156 +236,194 @@ setInterval(async () => {
 
 // The dialog the date and "Last ..." pickers open in
 const picker = document.body.appendChild(h('dialog', { id: 'picker' }));
+// The page is drawn again under it, so the range button that opened it takes the focus back once it's on the page
+let refocusRange = false;
+picker.addEventListener('close', () => { refocusRange = !content.contains(document.activeElement); });
 
-// Keep one navigation tree. On narrow screens the modal supplies focus trapping and Escape.
+// One rail: beside the page on a wide screen, in a dialog (focus kept inside, Escape closes) on a phone
 const drawer = document.getElementById('drawer');
-const sidebar = document.querySelector('.sidebar');
+const rail = document.getElementById('rail');
+const app = document.querySelector('.app');
 const narrow = matchMedia('(max-width: 860px)');
-function placeNavigation() {
-  drawer.close();
-  if (narrow.matches) drawer.append(sidebar);
-  else drawer.before(sidebar);
+function placeRail() {
+  if (drawer.open) drawer.close();
+  if (narrow.matches) drawer.append(rail);
+  else app.prepend(rail);
 }
-placeNavigation();
-narrow.addEventListener('change', placeNavigation);
-document.getElementById('open-nav').addEventListener('click', () => drawer.showModal());
-document.getElementById('close-nav').addEventListener('click', () => drawer.close());
+placeRail();
+narrow.addEventListener('change', placeRail);
+const openRail = document.getElementById('open-rail');
+openRail.addEventListener('click', () => drawer.showModal());
+document.getElementById('close-rail').addEventListener('click', () => drawer.close());
 drawer.addEventListener('click', (event) => {
   if (event.target === drawer || event.target.closest('a')) drawer.close();
 });
 
+// The page tabs. On a phone they're the bar at the bottom: four of them, the rest behind More.
+const pages = document.getElementById('pages');
+const more = document.getElementById('more-pages');
+function openMore(open) {
+  pages.classList.toggle('open', open);
+  more.setAttribute('aria-expanded', String(open));
+}
+more.addEventListener('click', () => openMore(!pages.classList.contains('open')));
+document.addEventListener('click', (event) => { if (!pages.contains(event.target)) openMore(false); });
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && pages.classList.contains('open')) { openMore(false); more.focus(); } });
+
+const withGame = (page, id = state.game) => `#/${page}${id !== 'all' ? `?game=${encodeURIComponent(id)}` : ''}`;
+const isOwner = () => me?.role === 'owner';
+
 function syncShell() {
-  document.getElementById('page-title').textContent = PAGES[state.page];
-  document.title = `${PAGES[state.page]} · Game Stats`;
-  document.getElementById('initial').textContent = me?.name?.slice(0, 1).toUpperCase() || '';
-  for (const link of document.querySelectorAll('.nav-item[data-page]')) {
+  const game = gameById(state.game);
+  document.title = `${game && state.page !== 'people' ? `${shortName(game.name)}, ` : ''}${PAGES[state.page]} | Game Stats`;
+  // In a game's pages everything takes its colour
+  if (game && state.page !== 'people') document.documentElement.dataset.slot = String(game.slot || 1);
+  else delete document.documentElement.dataset.slot;
+  for (const link of pages.querySelectorAll('a[data-page]')) {
     const page = link.dataset.page;
-    link.href = `#/${page}${state.game !== 'all' ? `?game=${encodeURIComponent(state.game)}` : ''}`;
+    link.href = withGame(page);
     if (page === state.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  const owner = me?.role === 'owner';
-  document.querySelector('.nav-item[data-page="people"]').hidden = !owner;
-  document.getElementById('who').textContent = me ? `${me.name}${me.username ? ` (@${me.username})` : ''}` : '';
-  rangeGroup.hidden = ['live', 'icons', 'feedback', 'people', 'home', 'ads', 'audience'].includes(state.page); // Home, Ads and Audience have their own windows
+  pages.querySelector('[data-page="people"]').hidden = !isOwner();
+  const later = pages.querySelector('.later[aria-current]');
+  more.classList.toggle('current', Boolean(later));
+  more.querySelector('span').textContent = later ? PAGES[state.page] : 'More';
+  document.getElementById('who').textContent = me ? me.name : '';
+  document.getElementById('who').title = me?.username ? `@${me.username}` : '';
+  drawRail(document.getElementById('rail-games'), {
+    games: state.games, cached: state.cached, current: state.page === 'people' ? null : state.game, total: state.online,
+    link: (id) => withGame(state.page === 'people' ? 'overview' : state.page, id),
+    bringOut: isOwner() ? (cachedGame) => setCached(cachedGame, false) : null,
+  });
+  openRail.replaceChildren(...(game && state.page !== 'people'
+    ? [gameMark(game, 32), h('span', {}, shortName(game.name))]
+    : [h('span', { class: 'all-mark', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')), h('span', {}, 'All games')]),
+  h('span', { class: 'phone-count' }, format((game && state.page !== 'people' ? game.online : state.online) ?? null, 'int')));
+  openRail.setAttribute('aria-label', `Choose a game. Now: ${game ? game.name : 'all games'}`);
+}
+
+// --- The range: one group of buttons that lives in the page bar of whichever page is up ---
+const rangeGroup = h('div', { class: 'segmented range', role: 'group', 'aria-label': 'Range' },
+  [['24h', '24h', 'Last 24 hours'], ['7d', '7d', 'Last 7 days'], ['30d', '30d', 'Last 30 days'], ['update', 'Update', "Since each game's latest update"], ['dates', 'Dates', 'Pick days from the calendar'], ['last', 'Last…', 'Any stretch of time up to now']]
+    .map(([range, label, title]) => h('button', { type: 'button', 'data-range': range, title }, label)));
+function syncRange() {
   for (const button of rangeGroup.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.range === state.range));
   // The picked ranges' buttons say what's picked
   rangeGroup.querySelector('[data-range="dates"]').textContent = state.range === 'dates' && state.dates ? rangeText(dayOfText(state.dates.from), dayOfText(state.dates.to)) : 'Dates';
   rangeGroup.querySelector('[data-range="last"]').textContent = state.range === 'last' && state.last ? `Last ${lastText(state.last)}` : 'Last…';
-  setGames(state.games);
-  gamePicker.update(state.games, state.game);
-  gamePicker.hidden = state.page === 'people';
-  syncJoin();
-  banner.hidden = state.page !== 'overview';
-  if (state.page === 'overview') banner.update(state.game === 'all' ? state.games : state.games.filter((game) => game.id === state.game));
 }
 
-// Join game: next to the picker on every page while one game is in view (also the J key)
-const joinGame = document.getElementById('join-game');
-function syncJoin() {
-  const game = state.page === 'people' ? null : gameById(state.game);
-  joinGame.hidden = !game?.place;
-  if (joinGame.hidden) return joinGame.removeAttribute('href');
-  joinGame.href = joinLink(game.place);
-  joinGame.title = `Join ${game.name} in Roblox (J)`;
-  joinGame.setAttribute('aria-label', `Join game: ${game.name}`);
+// The line over a page's contents: what it is, and the range when it has one
+function pageBar(title, { level = 'h1', note = null } = {}) {
+  const ranged = RANGED.includes(state.page);
+  if (ranged) syncRange();
+  return h('div', { class: 'page-bar' }, h('div', {}, h(level, {}, title), note ? h('p', { class: 'note' }, note) : null), ranged ? rangeGroup : null);
 }
+
+// --- One game: its masthead, joining it, and the cache ---
+// Join game is on every page of a game (also the J key)
 document.addEventListener('keydown', (event) => {
   if (event.key?.toLowerCase() !== 'j' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
-  if (joinGame.hidden || document.querySelector('dialog[open]') || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
-  joinGame.click();
+  if (document.querySelector('dialog[open]') || event.target.closest?.('input, select, textarea, [contenteditable]')) return;
+  content.querySelector('.join-game')?.click();
 });
 
+const isCached = (game) => state.cached.some((entry) => entry.id === game.id);
+
+// Moves a game into the cache or back into the main list, for everyone and for good (the collector keeps it).
+// The collector rebuilds every page before it answers, which takes a few seconds: until then the notice says so.
+let moving = false;
+async function setCached(game, cached) {
+  if (moving) return;
+  moving = true;
+  if (drawer.open) drawer.close(); // the notice, with its Undo, is under it
+  notice(cached ? `Moving ${shortName(game.name)} to the cache…` : `Bringing ${shortName(game.name)} out of the cache…`, { stay: true });
+  try {
+    await apiPost('/v1/admin/games/cached', { game: game.id, cached });
+    cache.clear(); // every all-games page changes with it
+    takeGames((await api(`/v1/overview?${rangeQuery()}`)).data);
+  } catch (error) {
+    return notice(error.message);
+  } finally {
+    moving = false;
+  }
+  notice(cached ? `${shortName(game.name)} is in the cache now` : `${shortName(game.name)} is back in the main list`,
+    { label: 'Undo', run: () => setCached(game, !cached) });
+  render({ quiet: true, fresh: true });
+}
+
+function gameHead(game, status = game.status, options = {}) {
+  const cached = isCached(game);
+  return masthead(game, status, {
+    ...options,
+    actions: [
+      game.place ? h('a', { class: 'button join-game', href: joinLink(game.place), title: `Join ${game.name} in Roblox (J)` }, 'Join game') : null,
+      cached ? h('span', { class: 'mast-cached', title: 'Kept out of the main list, the totals and every all-games page. Its stats are still collected.' }, 'Cached') : null,
+      isOwner() ? h('button', {
+        class: 'button', type: 'button', onclick: () => setCached(game, !cached),
+        title: cached ? 'Show it in the main list and count it in the totals again' : 'Take it out of the main list and the totals. Its stats are still collected, and you find it under Cached.',
+      }, cached ? 'Bring out of cache' : 'Move to cache') : null,
+    ].filter(Boolean),
+  });
+}
+
 const gameColor = (game) => `var(--game-${game.slot || 1})`;
-const gameById = (id) => state.games.find((game) => game.id === id);
+const gameById = (id) => state.games.find((game) => game.id === id) || state.cached.find((game) => game.id === id) || null;
 
-function statusBadge(status) {
-  return h('span', { class: 'status', title: status.detail || '' }, h('span', { class: `dot ${status.state}` }), status.label);
-}
-
-function setAsOf(at) {
-  lastAt = at;
-  if (offline) return;
-  asOf.replaceChildren(at ? `As of ${utcTime(at)}` : '');
-  asOf.title = at ? `Built ${timeAgo(at)}. Days and hours are UTC, like the in-game panel.` : '';
-}
-
-// Puts nodes on the page (null ones skipped: replaceChildren would print "null")
+// Puts nodes on the page (null ones skipped: replaceChildren would print "null"). The range buttons keep the focus.
 function show(...nodes) {
+  const focused = rangeGroup.contains(document.activeElement) ? document.activeElement : null;
   content.replaceChildren(...nodes.flat().filter((node) => node !== null && node !== undefined && node !== false));
+  if (focused && content.contains(focused)) focused.focus({ preventScroll: true });
+  else if (refocusRange && content.contains(rangeGroup)) rangeGroup.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  if (content.contains(rangeGroup)) refocusRange = false;
 }
 
 function message(text, tone = '') {
-  return h('div', { class: 'card empty' }, h('p', { class: `note ${tone}`, style: 'font-size:13px' }, text));
+  return panel(null, h('p', { class: `note ${tone}` }, text));
 }
 
 function skeleton() {
-  return [h('div', { class: 'skeleton', style: 'height:86px' }), h('div', { class: 'skeleton', style: 'height:240px' })];
+  return [h('div', { class: 'skeleton tall' }), h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' })];
 }
 
 // --- Pages ---
-const metricPaths = [
-  'M15 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 7M18 14a5 5 0 0 1 4 5v1',
-  'M15 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1M12 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 10h6m-3-3v6',
-  'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 2',
-  'M12 2 21 7v10l-9 5-9-5V7ZM9.5 9.5h5v5h-5z',
-  'M5 19 19 5M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
-  'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
-];
-function metricIcon(index) {
-  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  icon.setAttribute('viewBox', '0 0 24 24');
-  icon.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(icon.namespaceURI, 'path');
-  path.setAttribute('d', metricPaths[index]);
-  icon.append(path);
-  return icon;
-}
+const coverageNote = (coverage) => (coverage.reporting < coverage.total
+  ? `${coverage.reporting} of ${coverage.total} games are reporting, so totals only have those.` : null);
 
 async function overviewAll(quiet, token) {
   const { data, changed } = await api(`/v1/overview?${rangeQuery()}`);
   if (token !== renderToken || (quiet && !changed)) return;
-  state.games = data.games;
-  syncShell();
+  takeGames(data);
   setAsOf(data.at);
+  if (!data.games.length) return show(noMainGames());
   const k = data.kpis;
-  const rangeLabel = rangeWords();
-  const tiles = h('div', { class: 'tiles' }, [
-    ['Players', k.playersSummed, 'int', 'Each game counts its players once; a person in two games counts twice'],
-    ['New players', k.newPlayers, 'int'],
-    ['Avg session', k.avgSession, 'dur'],
-    ['Robux spent', k.robux, 'robux', 'Robux players spent (you keep about 70%)'],
-    ['Payer conversion', k.conversion, 'pct', 'Paying player-days ÷ player-days'],
-    ['D1 retention', k.d1, 'pct', 'New players back the next day, of the days old enough to know'],
-  ].map(([label, value, kind, hint], i) => h('div', { class: 'tile', title: hint || '' },
-    metricIcon(i),
-    h('div', { class: 'tile-label' }, label), h('div', { class: 'tile-value' }, format(value, kind)),
-    h('div', { class: 'tile-foot' }, label === 'Players' ? 'Sum across games' : rangeLabel))));
-  const coverage = data.coverage.reporting < data.coverage.total
-    ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting. Totals include only those games.`)
-    : null;
-  const since = state.range === 'update'
-    ? h('p', { class: 'note' }, "Each game counts from its own latest update (the Games table says which), compared with the same time just before it.")
-    : null;
-  tiles.classList.add('overview-metrics');
-  const reporting = data.games.filter((game) => game.status.state !== 'unconfigured');
-  const count = reporting.length && reporting.every((game) => Number.isFinite(game.servers))
-    ? reporting.reduce((total, game) => total + game.servers, 0)
-    : null;
-  const now = h('section', { class: 'now' },
-    h('h2', {}, Number.isFinite(k.online) ? h('span', { class: 'live-dot' }) : null, 'Playing now'),
-    h('strong', {}, k.online?.toLocaleString() ?? '—'),
-    count !== null ? h('span', {}, `${count.toLocaleString()} active server${count === 1 ? '' : 's'}`) : null,
-    h('a', { href: '#/live' }, 'View live', h('span', { 'aria-hidden': 'true' }, '↗')));
-  show(h('div', { class: 'overview-live' }, onlineCard(data.online), now),
-    tiles, since, gamesTable(data.games, coverage), engagedCard(data.engaged, engagedContext()), recentMilestones(data.milestones));
+  show(
+    h('h1', { class: 'sr-only' }, 'Overview of every game'),
+    board({ online: data.online, games: data.games, now: k.online }),
+    pageBar(rangeWords(), { level: 'h2', note: [coverageNote(data.coverage), state.range === 'update' ? 'Each game counts from its own latest update, against the same time just before it.' : null].filter(Boolean).join(' ') || null }),
+    figures([
+      { label: 'Players', value: format(k.playersSummed, 'int'), title: 'Each game counts its players once; a person in two games counts twice' },
+      { label: 'New players', value: format(k.newPlayers, 'int') },
+      { label: 'Average session', value: format(k.avgSession, 'dur') },
+      { label: 'Robux spent', value: format(k.robux, 'robux'), title: 'Robux players spent (you keep about 70%)' },
+      { label: 'Payer conversion', value: format(k.conversion, 'pct'), title: 'Paying player-days ÷ player-days' },
+      { label: 'D1 retention', value: format(k.d1, 'pct'), title: 'New players back the next day, of the days old enough to know' },
+    ]),
+    gamesTable(data.games), engagedCard(data.engaged, engagedContext()), recentMilestones(data.milestones));
+}
+
+function noMainGames() {
+  return message(state.cached.length
+    ? 'Every game is in the cache. Open one under Cached in the list of games, or bring it out to see it here.'
+    : 'No games yet. Add one to collector/games.json and restart the collector.');
 }
 
 // The latest milestones of every game (each game's Overview has them all, and what's next)
 function recentMilestones(items) {
   if (!items) return null;
-  return card(null,
-    h('h3', { class: 'card-title' }, 'Milestones', h('span', { class: 'meta' }, 'the latest, all games · a game\'s Overview shows what\'s next')),
+  return panel('Milestones', h('p', { class: 'card-sub' }, "The latest of every game. A game's own Overview shows what's next."),
     items.length
       ? h('ul', { class: 'milestone-list' }, items.map((item) => milestoneRow(item, { withGame: true })))
       : h('p', { class: 'note' }, 'Nothing yet. The first sale and 100 playing at once get a party.'));
@@ -377,7 +432,7 @@ function recentMilestones(items) {
 // Roblox's highly engaged players, copied in by the owner: saved, then the page again (and its party, if any)
 function engagedContext() {
   return {
-    owner: me?.role === 'owner',
+    owner: isOwner(),
     saveEngaged: async (body) => {
       await apiPost('/v1/admin/engaged', body);
       for (const key of [...cache.keys()]) if (key.startsWith('/v1/overview') || key.startsWith(`/v1/games/${encodeURIComponent(body.game)}/overview`)) cache.delete(key);
@@ -387,81 +442,33 @@ function engagedContext() {
   };
 }
 
-// Players online over 24 hours: the total, plus up to MAX_GAME_LINES games picked with the chips
-function onlineCard(online) {
-  const host = h('div');
-  const chips = h('div', { class: 'compare-options' });
-  const toggle = h('summary');
-  const compare = h('details', { class: 'compare' }, toggle, chips);
-  compare.addEventListener('focusout', (event) => {
-    if (event.relatedTarget && !compare.contains(event.relatedTarget)) compare.open = false;
-  });
-  compare.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { compare.open = false; toggle.focus(); }
-  });
-  const draw = () => {
-    const series = [{ name: 'All games', values: online.total, color: 'var(--primary)' }];
-    for (const entry of online.series) {
-      const game = state.games.find((item) => item.name === entry.Name);
-      if (game && state.shownGames.has(game.id)) series.push({ name: entry.Name, values: entry.Values, color: gameColor(game) });
-    }
-    toggle.textContent = series.length > 1 ? `Compare (${series.length - 1})` : 'Compare games';
-    chips.replaceChildren(...online.series.map((entry) => {
-      const game = state.games.find((item) => item.name === entry.Name);
-      if (!game) return null;
-      const on = state.shownGames.has(game.id);
-      return h('button', {
-        class: 'chip', type: 'button', 'aria-pressed': String(on),
-        disabled: !on && state.shownGames.size >= MAX_GAME_LINES ? true : null,
-        onclick: (event) => {
-          const index = [...chips.children].indexOf(event.currentTarget);
-          if (on) state.shownGames.delete(game.id);
-          else state.shownGames.add(game.id);
-          draw();
-          chips.children[index]?.focus({ preventScroll: true });
-        },
-      }, gameMark(game, 20), game.name);
-    }));
-    host.replaceChildren(lineChart(series, { labels: online.labels, format: 'int', title: 'Players online', area: true, height: 190 }));
-  };
-  draw();
-  const hasSamples = online.total.some((value) => value !== null);
-  return h('section', { class: 'card activity' },
-    h('div', { class: 'activity-head' },
-      h('div', {}, h('h2', { class: 'card-title' }, 'Players online'),
-        h('p', { class: 'note', title: 'Gaps indicate the collector was offline.' }, 'Last 24 hours · 5-minute averages in UTC')),
-      hasSamples && online.series.length ? compare : null),
-    hasSamples ? host : h('p', { class: 'note' }, 'No samples yet: the collector takes one every 15 seconds.'));
+// A row of a table that goes to a game's page
+const rowLink = (page, game) => ({
+  class: 'row-link', tabindex: '0',
+  onclick: (event) => { if (!event.target.closest('a')) go(page, game.id); },
+  onkeydown: (event) => { if (event.key === 'Enter' && event.target === event.currentTarget) go(page, game.id); },
+});
+const gameLink = (page, game, size) => h('a', { class: 'game-link', href: withGame(page, game.id), tabindex: '-1' }, gameLabel(game, size));
+
+const gamesSort = { key: 'players', descending: true };
+function gamesTable(games) {
+  const column = (key, name, kind, title) => ({ key, name, title, value: (game) => game[key], cell: (game) => format(game[key], kind) });
+  return stackPanel('Games', sortTable([
+    { key: 'name', name: 'Game', text: true, value: (game) => shortName(game.name), cell: (game) => gameLink('overview', game, 28) },
+    column('players', 'Players', 'int'), column('newPlayers', 'New', 'int'), column('avgSession', 'Average session', 'dur'),
+    column('robux', 'Robux', 'robux'), column('d1', 'D1', 'pct', 'New players back the next day'),
+    { ...column('daysLive', 'Days live', 'int'), cell: (game) => h('span', { title: game.released !== null ? `Released ${dayText(game.released)} (UTC)` : 'Not released yet' }, format(game.daysLive, 'int')) },
+    { key: 'spark', name: 'Players each day', sortable: false, cell: (game) => (game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : '') },
+    ...(state.range === 'update' ? [{
+      key: 'since', name: 'Since', value: (game) => game.since?.at ?? null,
+      cell: (game) => h('span', { title: game.since ? `${game.since.text} went live ${new Date(game.since.at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'No update recorded yet: the last 30 days' }, game.since ? `${game.since.text}, ${timeAgo(game.since.at)}` : '—'),
+    }] : []),
+  ], games, gamesSort, (game) => rowLink('overview', game)));
 }
 
-function gamesTable(games, coverage) {
-  const withSince = state.range === 'update';
-  const rows = games.map((game) => h('tr', {
-    class: game.status.state === 'unconfigured' ? '' : 'row-link',
-    tabindex: game.status.state === 'unconfigured' ? null : '0',
-    onclick: () => game.status.state !== 'unconfigured' && go('overview', game.id),
-    onkeydown: (event) => { if (event.key === 'Enter' && game.status.state !== 'unconfigured') go('overview', game.id); },
-  },
-  h('td', {}, gameLabel(game, 28)),
-  h('td', {}, statusBadge(game.status)),
-  h('td', { class: 'n' }, format(game.online, 'int')),
-  h('td', { class: 'n' }, format(game.players, 'int')),
-  h('td', { class: 'n' }, format(game.newPlayers, 'int')),
-  h('td', { class: 'n' }, format(game.avgSession, 'dur')),
-  h('td', { class: 'n' }, format(game.robux, 'robux')),
-  h('td', { class: 'n' }, format(game.d1, 'pct')),
-  h('td', { class: 'n', title: game.released !== null ? `Released ${new Date(game.released * 86400000).toISOString().slice(0, 10)} (UTC)` : 'Not released yet' }, game.daysLive === null ? '—' : `${game.daysLive} d`),
-  h('td', {}, game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : ''),
-  withSince ? h('td', { title: game.since ? `${game.since.text} went live ${new Date(game.since.at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC` : 'No update recorded yet: the last 30 days' }, game.since ? `${game.since.text}, ${timeAgo(game.since.at)}` : '—') : null));
-  return card(null, h('div', { class: 'games-title' }, h('h2', { class: 'card-title' }, 'Games'), coverage),
-    h('div', { class: 'table-wrap' }, h('table', {},
-    h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Players', 'New', 'Avg session', 'Robux', 'D1', 'Live', 'Trend', ...(withSince ? ['Since'] : [])].map((name, index) => h('th', { class: index >= 2 && index <= 8 ? 'n' : '' }, name)))),
-    h('tbody', {}, rows))));
-}
-
-function overviewOrder(widget) {
-  return { Text: 0, Tiles: 1, Line: 2 }[widget.Type] ?? 3;
-}
+// The range's numbers and trends come before what's true for all time
+const OVERVIEW_ORDER = { Text: 0, Tiles: 1, Line: 2, Engaged: 3 };
+const overviewOrder = (widget) => OVERVIEW_ORDER[widget.Type] ?? 4;
 
 async function gamePage(tab, withRange, quiet, token) {
   const game = gameById(state.game);
@@ -469,21 +476,15 @@ async function gamePage(tab, withRange, quiet, token) {
   const { data, changed } = await api(path);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
-  const head = h('div', { class: 'game-head' },
-    gameMark({ ...data.game, slot: data.game.slot || game?.slot }, 28),
-    h('strong', {}, data.game.name), statusBadge(data.status),
-    data.status.state !== 'ok' ? h('span', { class: 'note' }, data.status.detail) : null);
-  const body = h('div', { class: 'widget-stack' });
-  // Keep the range notes, totals and trends together before the lifetime information.
   const overview = tab === 'overview';
-  const widgets = overview
-    ? [...data.widgets].sort((a, b) => overviewOrder(a) - overviewOrder(b))
-    : data.widgets;
-  if (overview) body.classList.add('game-overview');
+  const head = gameHead({ ...game, ...data.game, slot: data.game.slot || game?.slot }, data.status,
+    { tall: overview, launch: overview ? data.widgets.find((widget) => widget.Type === 'Launch') : null });
+  const body = h('div', { class: 'widget-stack' });
+  const widgets = overview ? [...data.widgets].sort((a, b) => overviewOrder(a) - overviewOrder(b)) : data.widgets;
   renderWidgets(widgets, body, {
     ...engagedContext(),
     ...adControls(),
-    owner: me?.role === 'owner',
+    owner: isOwner(),
     // A player's details on the Live page (only kept while they're online)
     loadPlayer: async (gameId, userId) => (await api(`/v1/games/${encodeURIComponent(gameId)}/players/${encodeURIComponent(userId)}`)).data,
     // Roblox's benchmarks, copied in by the owner: saved, then the page again with them
@@ -493,33 +494,30 @@ async function gamePage(tab, withRange, quiet, token) {
       render({ quiet: true });
     },
   });
-  show(head, body);
+  show(head, pageBar(overview ? rangeWords() : PAGES[tab], { level: 'h2', note: withRange && !overview ? rangeWords() : null }), body);
 }
 
+// Funnels and icons are per game: which one?
 function pickGame(page) {
-  const ready = state.games.filter((game) => game.status.state !== 'unconfigured' && game.status.state !== 'empty');
-  show(card('Pick a game', h('p', { class: 'note', style: 'margin-bottom:10px' }, `${PAGES[page]} are per game.`),
+  const ready = state.games.filter((game) => page === 'icons' || (game.status.state !== 'unconfigured' && game.status.state !== 'empty'));
+  show(pageBar(PAGES[page], { note: `Each game has its own ${PAGES[page].toLowerCase()}. Pick one.` }),
     ready.length
-      ? h('div', { class: 'game-choices' }, ready.map((game) => h('button', { class: 'chip', type: 'button', onclick: () => go(page, game.id) },
-        gameMark(game, 40), game.name)))
-      : h('p', { class: 'note' }, 'No game is reporting stats yet.')));
+      ? panel(null, h('div', { class: 'game-choices' }, ready.map((game) => h('a', { href: withGame(page, game.id) }, gameMark(game, 48), h('span', {}, shortName(game.name))))))
+      : state.games.length ? message('No game is reporting stats yet.') : noMainGames());
 }
 
-// Monetization across every game (each game's own page says why for its suggestions)
+// Money across every game (each game's own page says why for its suggestions)
 async function moneyAll(quiet, token) {
   const { data, changed } = await api(`/v1/money?${rangeQuery()}`);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(data.at);
   const body = h('div', { class: 'widget-stack' });
   renderWidgets(data.widgets, body);
-  const coverage = data.coverage.reporting < data.coverage.total
-    ? h('p', { class: 'note' }, `${data.coverage.reporting} of ${data.coverage.total} games are reporting. Totals include only those games.`)
-    : null;
-  show(coverage, body);
+  show(pageBar(PAGES.money, { note: [`${rangeWords()}, all games.`, coverageNote(data.coverage)].filter(Boolean).join(' ') }), body);
 }
 
 function adControls() {
-  if (me?.role !== 'owner' || state.page !== 'ads') return {};
+  if (!isOwner() || state.page !== 'ads') return {};
   return {
     async changeAdStatus(body) {
       try {
@@ -540,41 +538,34 @@ async function promoAll(page, quiet, token) {
   setAsOf(data.at);
   const body = h('div', { class: 'widget-stack' });
   renderWidgets(data.widgets, body, { allGames: true, ...adControls() });
-  show(body);
+  show(pageBar(PAGES[page], { note: 'All games' }), body);
 }
 
+const liveSort = { key: 'online', descending: true };
 async function liveAll(quiet, token) {
-  const { data, changed } = await api(`/v1/overview?range=24h`);
+  const { data, changed } = await api('/v1/overview?range=24h');
   if (token !== renderToken || (quiet && !changed)) return;
-  state.games = data.games;
-  syncShell();
+  takeGames(data);
   setAsOf(data.at);
   const rows = data.games.filter((game) => game.status.state !== 'unconfigured');
-  show(
-    h('div', { class: 'tiles' }, [
-      h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Playing now'), h('div', { class: 'tile-value' }, format(data.kpis.online, 'int')), h('div', { class: 'tile-foot' }, 'all games')),
-      h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Servers'), h('div', { class: 'tile-value' }, format(rows.reduce((sum, game) => sum + (game.servers || 0), 0), 'int')), h('div', { class: 'tile-foot' }, 'running now')),
-      h('div', { class: 'tile' }, h('div', { class: 'tile-label' }, 'Returning players'), h('div', { class: 'tile-value' }, format(rows.some((game) => Number.isFinite(game.returning)) ? rows.reduce((sum, game) => sum + (game.returning || 0), 0) : null, 'int')), h('div', { class: 'tile-foot' }, 'playing now, back again')),
-    ]),
-    // Each game's own live count, next to the combined one above
-    rows.length ? h('div', { class: 'tiles', 'aria-label': 'Playing now, by game' }, rows.map((game) => h('div', {
-      class: 'tile row-link', tabindex: '0', title: `${game.name}: open its Live page`,
-      onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id),
-    },
-    h('div', { class: 'tile-label' }, gameLabel(game, 18)),
-    h('div', { class: 'tile-value' }, format(game.online, 'int')),
-    h('div', { class: 'tile-foot' }, game.status.state !== 'ok' ? statusBadge(game.status)
-      : `playing now${Number.isFinite(game.servers) ? ` · ${format(game.servers, 'int')} server${game.servers === 1 ? '' : 's'}` : ''}`)))) : null,
-    onlineCard(data.online),
-    card('Right now', h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Game', 'Status', 'Online', 'Returning', 'Away', 'Servers'].map((name, index) => h('th', { class: index >= 2 ? 'n' : '' }, name)))),
-      h('tbody', {}, rows.map((game) => h('tr', { class: 'row-link', tabindex: '0', onclick: () => go('live', game.id), onkeydown: (event) => event.key === 'Enter' && go('live', game.id) },
-        h('td', {}, gameLabel(game, 28)),
-        h('td', {}, statusBadge(game.status)),
-        h('td', { class: 'n' }, format(game.online, 'int')),
-        h('td', { class: 'n', title: 'Players online now who played before' }, format(game.returning, 'int')),
-        h('td', { class: 'n', title: "AFK (no input for 2+ minutes) or tabbed out; — for a game whose Spotlight Admin doesn't send it yet" }, format(game.away, 'int')),
-        h('td', { class: 'n' }, format(game.servers, 'int')))))))));
+  if (!rows.length) return show(pageBar(PAGES.live), noMainGames());
+  const sum = (key) => (rows.some((game) => Number.isFinite(game[key])) ? rows.reduce((total, game) => total + (game[key] || 0), 0) : null);
+  const top = Math.max(1, ...rows.map((game) => game.online || 0));
+  const count = (key, name, title) => ({ key, name, title, value: (game) => game[key], cell: (game) => format(game[key], 'int') });
+  const table = stackPanel('Right now', sortTable([
+    { key: 'name', name: 'Game', text: true, value: (game) => shortName(game.name), cell: (game) => h('span', { class: 'live-game' }, gameLink('live', game, 40), game.status.state !== 'ok' ? h('span', { class: 'status', title: game.status.detail || '' }, h('span', { class: `dot ${game.status.state}` }), game.status.label) : null) },
+    { key: 'online', name: 'Playing now', value: (game) => game.online, cell: (game) => h('span', { class: 'live-now' }, h('span', { class: 'live-bar', 'aria-hidden': 'true' }, h('i', { style: `width:${((game.online || 0) / top) * 100}%;background:${gameColor(game)}` })), h('strong', {}, format(game.online, 'int'))) },
+    count('servers', 'Servers'), count('returning', 'Returning', 'Players online now who played before'),
+    count('away', 'Away', "AFK (no input for 2+ minutes) or tabbed out; — for a game whose Spotlight Admin doesn't send it yet"),
+  ], rows, liveSort, (game) => rowLink('live', game)));
+  table.classList.add('live-table');
+  show(pageBar(PAGES.live, { note: 'All games, read every 15 seconds.' }),
+    figures([
+      { label: 'Playing now', value: format(data.kpis.online, 'int') },
+      { label: 'Servers', value: format(sum('servers'), 'int') },
+      { label: 'Returning players', value: format(sum('returning'), 'int'), title: 'Players online now who played before' },
+      { label: 'Away', value: format(sum('away'), 'int'), title: 'AFK (no input for 2+ minutes) or tabbed out' },
+    ]), table);
 }
 
 // Scheduled icons (icons.js). A refresh leaves the page alone while an image is picked or uploading.
@@ -589,7 +580,7 @@ async function iconsView(game, quiet, token) {
   });
   if (token !== renderToken) return;
   setAsOf(Math.floor(Date.now() / 1000));
-  show(h('div', { class: 'game-head' }, gameMark(game, 28), h('strong', {}, game.name)), ...parts);
+  show(gameHead(game), pageBar(PAGES.icons, { level: 'h2' }), h('div', { class: 'widget-stack' }, parts));
 }
 
 async function feedbackPage(quiet, token) {
@@ -598,38 +589,36 @@ async function feedbackPage(quiet, token) {
   setAsOf(Math.floor(Date.now() / 1000));
   const filter = state.feedbackFilter;
   const list = h('div', { class: 'feedback-list' });
+  const game = gameById(state.game);
+  const inView = data.items.filter((item) => (game ? item.game === game.id : !item.cached));
   const draw = () => {
     const words = filter.search.trim().toLowerCase();
-    const items = data.items.filter((item) =>
-      (state.game === 'all' || item.game === state.game)
-      && (!filter.sentiment || item.sentiment === filter.sentiment)
+    const items = inView.filter((item) =>
+      (!filter.sentiment || item.sentiment === filter.sentiment)
       && (!filter.status || item.status === filter.status)
       && (!words || `${item.text} ${item.name} ${item.displayName} ${item.tags.join(' ')}`.toLowerCase().includes(words)));
     list.replaceChildren(...(items.length ? items.slice(0, 200).map((item) => {
-      const game = gameById(item.game);
-      return h('article', { class: 'card feedback' },
-        h('div', { class: 'feedback-head' },
-          game ? gameMark(game, 16) : null,
-          h('span', {}, item.gameName),
-          h('span', {}, '·'),
-          h('span', { title: `@${item.name}` }, item.displayName || item.name),
-          item.sentiment ? h('span', { class: 'sentiment' }, item.sentiment) : null,
-          item.platform ? h('span', { class: 'tag' }, item.platform) : null,
-          item.tags.map((tag) => h('span', { class: 'tag' }, tag)),
-          h('span', { class: 'spacer' }),
-          item.status ? h('span', { class: 'tag' }, item.status, item.resolvedBy ? ` · ${item.resolvedBy}` : '') : null,
-          h('time', { datetime: new Date(item.at * 1000).toISOString(), title: new Date(item.at * 1000).toUTCString() }, timeAgo(item.at))),
-        h('p', { class: 'feedback-text', style: 'margin:0' }, item.text)); // text only: never rendered as HTML
-    }) : [message('No feedback matches.')]));
+      const from = gameById(item.game);
+      return h('article', { class: 'feedback' },
+        h('p', { class: 'feedback-text' }, item.text), // text only: never rendered as HTML
+        h('div', { class: 'feedback-about' },
+          game ? null : gameLabel(from || { name: item.gameName }, 18),
+          h('strong', { title: `@${item.name}` }, item.displayName || item.name),
+          h('time', { datetime: new Date(item.at * 1000).toISOString(), title: new Date(item.at * 1000).toUTCString() }, timeAgo(item.at)),
+          [item.sentiment, item.platform, ...item.tags].filter(Boolean).map((tag) => h('span', { class: 'tag' }, tag)),
+          item.status ? h('span', { class: 'tag' }, item.resolvedBy ? `${item.status} by ${item.resolvedBy}` : item.status) : null));
+    }) : [h('p', { class: 'note' }, inView.length ? 'No feedback matches.' : 'No feedback yet.')]));
   };
   const select = (key, label, values) => h('select', { class: 'select', 'aria-label': label, onchange: (event) => { filter[key] = event.target.value; draw(); } },
     h('option', { value: '' }, label), values.map((value) => h('option', { value, selected: filter[key] === value ? true : null }, value)));
-  const unique = (field) => [...new Set(data.items.map((item) => item[field]).filter(Boolean))].sort();
-  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search text, player or tag', value: filter.search, style: 'flex:1;min-width:180px', oninput: (event) => { filter.search = event.target.value; draw(); } });
+  const unique = (field) => [...new Set(inView.map((item) => item[field]).filter(Boolean))].sort();
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search text, player or tag', value: filter.search, oninput: (event) => { filter.search = event.target.value; draw(); } });
   show(
-    h('div', { class: 'filters' }, select('sentiment', 'Any sentiment', unique('sentiment')), select('status', 'Any status', unique('status')), search),
-    data.games.length ? null : h('p', { class: 'note' }, 'No game has a feedback source set up yet (games.json "feedback").'),
-    list);
+    game ? gameHead(game) : null,
+    pageBar(PAGES.feedback, { level: game ? 'h2' : 'h1', note: game ? null : 'All games' }),
+    panel(null, h('div', { class: 'filters feedback-filters' }, search, select('sentiment', 'Any sentiment', unique('sentiment')), select('status', 'Any status', unique('status'))),
+      data.games.length ? null : h('p', { class: 'note' }, 'No game has a feedback source set up yet (games.json "feedback").'),
+      list));
   draw();
 }
 
@@ -724,36 +713,33 @@ async function peoplePage(quiet, token) {
         })() : ''))))))
     : h('p', { class: 'note' }, 'No invites yet.');
 
-  show(
-    card('Invite someone',
+  show(pageBar(PAGES.people),
+    panel('Invite someone',
       h('p', { class: 'card-sub' }, "They open the link and sign in with Roblox. Roblox asks which experiences to share; they see those of yours, plus the games you tick for them under People (group games often don't come through Roblox's screen)."),
       me.roblox ? null : h('p', { class: 'note error' }, "Roblox sign-in isn't set up yet, so invites can't be used (see the README)."),
       form, result),
-    card('People', members),
-    card('Invite links', invites));
+    stackPanel('Who has access', members),
+    stackPanel('Invite links', invites));
 }
 
 // --- Rendering and polling ---
 let timer = null;
 let renderToken = 0;
 
-async function render({ quiet = false } = {}) {
+async function render({ quiet = false, fresh = false } = {}) {
   const token = ++renderToken;
   clearTimeout(timer);
   syncShell();
   if (!quiet) show(...skeleton());
+  if (fresh) quiet = false; // drawn again whatever changed, without the placeholders
   try {
     if (me && me.games && !me.games.length) {
       return show(message("Your Roblox account didn't share any of this dashboard's games. Sign out, sign in again, and on Roblox's screen tick the games you work on.", ''));
     }
+    if (!state.loaded) takeGames((await api(`/v1/overview?${rangeQuery()}`)).data);
     if (state.page === 'people') {
-      if (me?.role !== 'owner') return go('overview');
+      if (!isOwner()) return go('overview');
       return await peoplePage(quiet, token);
-    }
-    if (!state.games.length) {
-      const { data } = await api(`/v1/overview?${rangeQuery()}`);
-      state.games = data.games;
-      syncShell();
     }
     if (token !== renderToken) return;
     const game = state.game !== 'all' ? gameById(state.game) : null;
@@ -796,11 +782,7 @@ async function checkMilestones() {
 }
 setInterval(checkMilestones, MILESTONE_CHECK * 1000);
 
-window.addEventListener('hashchange', () => { readHash(); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; render(); });
-document.addEventListener('click', (event) => {
-  const compare = content.querySelector('.compare[open]');
-  if (compare && !compare.contains(event.target)) compare.open = false;
-});
+window.addEventListener('hashchange', () => { readHash(); openMore(false); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render({ quiet: true }); checkMilestones(); } else clearTimeout(timer); });
 function setRange(range) {
   state.range = range;
@@ -843,7 +825,7 @@ rangeGroup.addEventListener('click', async (event) => {
   }
   if (range !== state.range) setRange(range);
 });
-document.getElementById('refresh').addEventListener('click', () => { cache.clear(); render(); });
+for (const id of ['refresh', 'refresh-phone']) document.getElementById(id).addEventListener('click', () => { cache.clear(); render({ quiet: true, fresh: true }); });
 document.getElementById('sign-out').addEventListener('click', async () => {
   await fetch(`${API}/auth/logout`, { method: 'POST' }).catch(() => {});
   sessionStorage.removeItem('session');

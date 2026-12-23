@@ -35,28 +35,33 @@ function sumCohorts(cohorts) {
   return totals;
 }
 
-// Every step id with a counter under `prefix#<funnel>:` that the funnel no longer has (removed steps)
-function oldSteps(totals, funnel, prefix) {
-  const start = `${prefix}#${funnel.Id}:`;
-  const list = [];
+// Every step with a player counter (`f#<funnel>:<step>`), by funnel: one pass over the counters, however many
+// funnels there are (a game has tens of thousands of counters, and every view build comes through here)
+function countedSteps(totals) {
+  const byFunnel = new Map();
   for (const name of Object.keys(totals)) {
-    if (name.startsWith(start) && !name.includes('|')) {
-      const stepId = name.slice(start.length);
-      if (!stepIndex(funnel, stepId) && !list.includes(stepId)) list.push(stepId);
-    }
+    if (!name.startsWith('f#') || name.includes('|')) continue;
+    const colon = name.indexOf(':');
+    if (colon < 0) continue;
+    const funnelId = name.slice(2, colon);
+    if (!byFunnel.has(funnelId)) byFunnel.set(funnelId, []);
+    byFunnel.get(funnelId).push(name.slice(colon + 1));
   }
-  return list.sort();
+  return byFunnel;
 }
+
+// The counted steps the funnel no longer has (removed steps)
+const oldSteps = (counted, funnel) => (counted.get(funnel.Id) || []).filter((stepId) => !stepIndex(funnel, stepId)).sort();
 
 function sinceText(defs, key) {
   const since = defs && typeof defs.Since === 'object' ? defs.Since[key] : undefined;
   return typeof since === 'number' ? formatDay(since) : '-';
 }
 
-function onceWidgets(funnel, input, totals) {
+function onceWidgets(funnel, input, totals, counted) {
   const value = (prefix, stepId) => totals[`${prefix}#${stepKey(funnel.Id, stepId)}${input.suffix}`] || 0;
   const ids = funnel.Steps.map((step) => ({ Id: step.Id, Label: step.Label, Old: false }));
-  for (const stepId of oldSteps(totals, funnel, 'f')) ids.push({ Id: stepId, Label: `${labelOf(stepId)} (removed)`, Old: true });
+  for (const stepId of oldSteps(counted, funnel)) ids.push({ Id: stepId, Label: `${labelOf(stepId)} (removed)`, Old: true });
   const steps = [], rows = [], quits = [];
   let first = 0, previous = null;
   ids.forEach((step, index) => {
@@ -170,7 +175,8 @@ export function buildFunnelView(input) {
       'muted',
     ),
   ];
-  for (const funnel of input.funnels) if (funnel.Kind === 'Once') widgets.push(...onceWidgets(funnel, input, totals));
+  const counted = countedSteps(totals);
+  for (const funnel of input.funnels) if (funnel.Kind === 'Once') widgets.push(...onceWidgets(funnel, input, totals, counted));
   widgets.push(...journeyWidgets(input, journeyFunnel));
   widgets.push({ Type: 'Section', Title: 'Repeat funnels' });
   let any = false;

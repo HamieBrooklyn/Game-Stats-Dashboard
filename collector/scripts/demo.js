@@ -165,6 +165,7 @@ fake.listen(8099, '127.0.0.1', async () => {
     { id: 'roll-a-car-show', name: 'Roll a Car Show', universeId: 101, placeId: 107364761548326, store: 'Stats_v1', liveMap: 'StatsLive_v1', journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
     { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, slot: 2 },
     { id: 'keyboard-farm', name: 'Keyboard Farm', universeId: null, slot: 5 },
+    { id: 'brand-new', name: 'Brand New Project', universeId: null, slot: 6, cached: true },
   ]));
   Object.assign(process.env, {
     OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',

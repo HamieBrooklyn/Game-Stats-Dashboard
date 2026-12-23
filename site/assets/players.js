@@ -10,6 +10,7 @@
 
 import { format, h, timeAgo } from './format.js';
 import { joinLink } from './games.js';
+import { stackPanel } from './ui.js';
 
 const focus = { game: null, server: null, player: null }; // player: user id (or name, when it has none)
 let filter = 'all'; // 'all' | 'returning' | 'new'
@@ -71,7 +72,7 @@ function kindLine(person) {
     const bits = [person.Legacy ? `${ordinal(person.Session)} visit since stats began (played before them too)` : `${ordinal(person.Session)} visit`];
     if (person.Days > 1) bits.push(`played on ${person.Days} days`);
     if (person.LastVisitAt) bits.push(`last here ${timeAgo(person.LastVisitAt)}`);
-    return bits.join(' · ');
+    return bits.join(', ');
   }
   if (person.Kind === 'new') return person.Note || 'First visit';
   return person.Note || "Their save hasn't been read yet (within a minute or so).";
@@ -105,15 +106,15 @@ function detailBody(data) {
       avatar(person, 72),
       h('div', { class: 'pd-who' },
         h('h2', {}, person.DisplayName || person.Name),
-        h('div', { class: 'muted' }, `@${person.Name}`, person.UserId ? ` · ${person.UserId}` : ''),
+        h('div', { class: 'muted' }, `@${person.Name}`, person.UserId ? `, user ${person.UserId}` : ''),
         h('div', { class: 'pd-kind' }, h('span', { class: `flag ${person.Kind === 'returning' ? 'good' : ''}` }, KIND_TEXT[person.Kind]), h('span', {}, kindLine(person))),
-        h('div', { class: 'muted' }, `In server ${person.Server || '—'}${person.ServerPrivate ? ' (private)' : ''}`, person.SeenFrom ? ` · online since ${timeAgo(person.SeenFrom).replace(' ago', '')}` : '')),
-      h('button', { class: 'button icon-button pd-close', type: 'button', 'aria-label': 'Close', onclick: () => dialog.close() }, '✕')),
+        h('div', { class: 'muted' }, `In server ${person.Server || '—'}${person.ServerPrivate ? ' (private)' : ''}`, person.SeenFrom ? `, online for ${timeAgo(person.SeenFrom).replace(' ago', '')}` : '')),
+      h('button', { class: 'icon-button pd-close', type: 'button', 'aria-label': 'Close', onclick: () => dialog.close() }, '✕')),
   ];
   if (stats) {
     const visits = person.Session || stats.Sessions || 0;
     nodes.push(h('div', { class: 'pd-facts' },
-      fact('First played', `${dateText(stats.FirstJoinAt)}${stats.FirstJoinAt ? ` · ${timeAgo(stats.FirstJoinAt)}` : ''}`),
+      fact('First played', `${dateText(stats.FirstJoinAt)}${stats.FirstJoinAt ? ` (${timeAgo(stats.FirstJoinAt)})` : ''}`),
       fact('Visits', format(visits, 'int')),
       fact('Days played', format(person.Days ?? stats.Days, 'int')),
       fact('Time played', format(stats.Playtime, 'dur')),
@@ -165,7 +166,7 @@ function detailBody(data) {
   }
   nodes.push(h('div', { class: 'pd-foot' },
     h('span', { class: 'note' }, data.readAt ? `Save read ${timeAgo(data.readAt)}; read again every 5 minutes while they're online.` : ''),
-    profile ? h('a', { class: 'button', href: profile, target: '_blank', rel: 'noopener noreferrer' }, 'Roblox profile ↗') : null));
+    profile ? h('a', { class: 'button', href: profile, target: '_blank', rel: 'noopener noreferrer' }, 'Roblox profile') : null));
   return nodes;
 }
 
@@ -189,7 +190,7 @@ async function openPlayer(game, person, ctx) {
     dialog.replaceChildren(
       h('div', { class: 'pd-head' }, avatar(person, 72), h('div', { class: 'pd-who' }, h('h2', {}, person.DisplayName || person.Name),
         h('p', { class: 'note' }, /not found/i.test(error.message) ? 'They just left: details are only kept for players who are online.' : error.message)),
-        h('button', { class: 'button icon-button pd-close', type: 'button', 'aria-label': 'Close', onclick: () => dialog.close() }, '✕')));
+        h('button', { class: 'icon-button pd-close', type: 'button', 'aria-label': 'Close', onclick: () => dialog.close() }, '✕')));
   }
 }
 
@@ -199,7 +200,7 @@ export function serversWidget(widget, ctx = {}) {
   if (focus.game !== game) Object.assign(focus, { game, server: null, player: null });
   const servers = widget.Servers || [];
   if (focus.server && !servers.some((server) => server.Id === focus.server)) focus.server = null;
-  const root = h('section', { class: 'card servers-card' });
+  const root = h('div', { class: 'swap' });
   // Roblox's link into one server: its place and job id (opens the Roblox app, or asks to install it)
   const joinUrl = (server) => (server.Place ? joinLink(server.Place, server.Id) : null);
   const joinButton = (server, label = 'Join server') => {
@@ -234,15 +235,15 @@ export function serversWidget(widget, ctx = {}) {
         awayChip('Idle', 'AFK', widget.Idle, 'No input for 2 minutes or more'),
         awayChip('Tabbed', 'Tabbed out', widget.Tabbed, "Roblox's window isn't focused (another app, or the app in the background)"))
       : null;
+    const title = [h('h2', { class: 'card-title' }, focus.server ? `Server ${focus.server.slice(0, 8)}` : 'Servers'),
+      h('p', { class: 'card-sub' }, widget.Known ? `${format(widget.Returning, 'int')} of the ${format(widget.Known, 'int')} players we know are back. ` : 'Reading who they are… ', 'Click a player to focus them, again for everything about them.')];
     const head = h('div', { class: 'servers-head' },
-      h('h3', { class: 'card-title' }, focus.server ? `Server ${focus.server.slice(0, 8)}` : 'Servers',
-        h('span', { class: 'meta' }, widget.Known ? `${format(widget.Returning, 'int')} of ${format(widget.Known, 'int')} players are back` : 'Reading who they are…')),
       h('div', { class: 'filters' },
         chip('all', 'Everyone', widget.Online),
         chip('returning', 'Returning', widget.Returning),
         chip('new', 'New', widget.New),
-        focus.server ? h('button', { class: 'button small', type: 'button', onclick: () => { focus.server = null; draw(); } }, '← All servers') : null));
-    if (!servers.length) return root.replaceChildren(head, h('p', { class: 'note' }, 'No servers running right now.'));
+        focus.server ? h('button', { class: 'button small', type: 'button', onclick: () => { focus.server = null; draw(); } }, 'All servers') : null));
+    if (!servers.length) return root.replaceChildren(stackPanel(null, title, h('p', { class: 'note' }, 'No servers running right now.')));
     if (awayRow) head.append(awayRow);
     if (sourceRow) head.append(sourceRow);
     const cards = shown.map((server) => {
@@ -250,19 +251,19 @@ export function serversWidget(widget, ctx = {}) {
       const focused = people.find((person) => keyOf(person) === focus.player);
       const share = server.Returning + server.New ? server.Returning / (server.Returning + server.New) : null;
       return h('article', { class: `srv${focus.server ? ' wide' : ''}` },
-        h('button', { class: 'srv-head', type: 'button', title: focus.server ? 'Show every server' : 'Show only this server',
+        h('div', { class: 'srv-top' }, h('button', { class: 'srv-head', type: 'button', title: focus.server ? 'Show every server' : 'Show only this server',
           onclick: () => { focus.server = focus.server ? null : server.Id; draw(); } },
           h('span', { class: 'srv-id' }, server.Short),
           server.Private ? h('span', { class: 'flag' }, 'Private') : null,
           server.Outdated ? h('span', { class: 'flag bad' }, 'Old version') : null,
           h('span', { class: 'spacer' }),
           h('span', { class: 'srv-count' }, `${format(server.Players, 'int')} player${server.Players === 1 ? '' : 's'}`)),
+          joinButton(server, 'Join')),
         h('div', { class: 'srv-meta' },
           h('span', {}, `v${server.Version}`), h('span', {}, `up ${format(server.Uptime, 'dur')}`), h('span', {}, `${format(server.Fps, 'int')} FPS`),
           server.Idle + server.Tabbed ? h('span', { class: 'srv-away', title: [server.Idle ? `${server.Idle} AFK` : null, server.Tabbed ? `${server.Tabbed} tabbed out` : null].filter(Boolean).join(' · ') },
             h('span', { class: 'away-dot Idle', 'aria-hidden': 'true' }), `${server.Idle + server.Tabbed} away`) : null,
-          share !== null ? h('span', { class: 'srv-back' }, h('span', { class: 'srv-back-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${share * 100}%` })), `${server.Returning} back · ${server.New} new`) : null,
-          joinButton(server)),
+          share !== null ? h('span', { class: 'srv-back' }, h('span', { class: 'srv-back-bar', 'aria-hidden': 'true' }, h('span', { style: `width:${share * 100}%` })), `${server.Returning} back, ${server.New} new`) : null),
         people.length
           ? h('div', { class: 'srv-people' }, people.map((person) => {
             const key = keyOf(person);
@@ -287,7 +288,7 @@ export function serversWidget(widget, ctx = {}) {
               h('strong', {}, focused.DisplayName || focused.Name),
               h('span', { class: 'muted' }, `@${focused.Name}`)),
             h('button', { class: 'button small pl-focus-close', type: 'button', 'aria-label': 'Unfocus', onclick: () => { focus.player = null; draw(); } }, '✕')),
-          h('div', { class: 'pl-focus-kind' }, h('span', { class: `kind-dot ${focused.Kind}` }), `${KIND_TEXT[focused.Kind]}${focused.Kind === 'unknown' ? '' : ` · ${kindLine(focused)}`}`),
+          h('div', { class: 'pl-focus-kind' }, h('span', { class: `kind-dot ${focused.Kind}` }), `${KIND_TEXT[focused.Kind]}${focused.Kind === 'unknown' ? '' : `: ${kindLine(focused)}`}`),
           // The rest as short labelled facts, two to a row in a narrow card
           h('dl', { class: 'pl-focus-facts' },
             [
@@ -305,16 +306,15 @@ export function serversWidget(widget, ctx = {}) {
             server.Place ? joinButton(server) : null,
             h('button', { class: 'button small primary', type: 'button', onclick: () => openPlayer(game, focused, ctx) }, 'Everything about them'))) : null);
     });
-    root.replaceChildren(head,
+    root.replaceChildren(stackPanel(null, title, head,
       h('div', { class: 'legend servers-legend' },
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot returning' }), 'Returning (×visits; + played before stats)'),
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot new' }), 'New'),
         h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot unknown' }), 'Not read yet'),
         presence ? h('span', { class: 'legend-item', title: 'No input (keys, mouse, touch, gamepad) for 2 minutes or more' }, h('span', { class: 'pl-away Idle static' }, 'AFK'), 'no input for 2+ min') : null,
         presence ? h('span', { class: 'legend-item', title: "Roblox's window isn't focused: another app or tab, or the app in the background" }, h('span', { class: 'pl-away Tabbed static' }, 'Tab'), 'tabbed out') : null,
-        h('span', { class: 'note' }, 'Click a player to focus them, again for everything about them.'),
         sources.length ? h('span', { class: 'note' }, "Under each name: how they first found the game, as Roblox counts it (their first visit's way in, not today's).") : null),
-      h('div', { class: `srv-grid${focus.server ? ' one' : ''}` }, cards));
+      h('div', { class: `srv-grid${focus.server ? ' one' : ''}` }, cards)));
   };
   draw();
   return root;
@@ -331,8 +331,8 @@ const gameUrl = (game) => (game.Place ? `https://www.roblox.com/games/${game.Pla
 
 function gameIcon(game, size = 32) {
   return game.Icon
-    ? h('img', { class: 'game-icon', src: game.Icon, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', width: size, height: size, style: `--size:${size}px` })
-    : h('span', { class: 'game-icon missing', style: `--size:${size}px`, 'aria-hidden': 'true' }, (game.Name || '?').slice(0, 1));
+    ? h('img', { class: 'game-pic', src: game.Icon, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', width: size, height: size, style: `--size:${size}px` })
+    : h('span', { class: 'game-pic missing', style: `--size:${size}px`, 'aria-hidden': 'true' }, (game.Name || '?').slice(0, 1));
 }
 
 function gameName(game) {
@@ -351,7 +351,7 @@ function leans(rows, data, label) {
 }
 
 export function tasteWidget(widget) {
-  const root = h('section', { class: 'card taste-card' });
+  const root = h('div', { class: 'swap' });
   const draw = () => {
     const data = taste.window === 'week' ? widget.Week : widget.Now;
     const group = data[GROUP_SIZE[taste.group]] > 0 ? taste.group : 'all';
@@ -366,24 +366,24 @@ export function tasteWidget(widget) {
       h('div', { class: 'segmented', role: 'group', 'aria-label': 'Players' }, windowButton('now', 'Online now'), windowButton('week', 'Last 7 days')),
       h('div', { class: 'filters' }, chip('all', 'Everyone', data.Players), chip('returning', 'Returning', data.Returning), chip('new', 'New', data.New)));
     const head = [
-      h('h3', { class: 'card-title' }, widget.Title, h('span', { class: 'meta' }, 'the games they favorited on Roblox')),
+      h('h2', { class: 'card-title' }, widget.Title),
       controls,
-      h('p', { class: 'note' }, coverage, ' A share is how many of them favorited it. Favorites only show what they liked enough to favorite, not everything they play.'),
+      h('p', { class: 'card-sub' }, coverage, ' A share is how many of them favorited it. Favorites only show what they liked enough to favorite, not everything they play.'),
     ];
-    if (!size) return root.replaceChildren(...head, h('p', { class: 'note empty' }, taste.window === 'week' ? 'No favorites read yet this week.' : 'No favorites read yet for the players online.'));
+    if (!size) return root.replaceChildren(stackPanel(null, ...head, h('p', { class: 'note empty' }, taste.window === 'week' ? 'No favorites read yet this week.' : 'No favorites read yet for the players online.')));
 
     const genres = [...data.Genres].filter((row) => countOf(row) > 0).sort((a, b) => countOf(b) - countOf(a)).slice(0, 10);
     const games = [...data.Games].filter((row) => countOf(row) > 0).sort((a, b) => countOf(b) - countOf(a)).slice(0, 15);
     const topShare = Math.max(0.01, ...genres.map((row) => countOf(row) / size), ...games.map((row) => countOf(row) / size));
     const split = (row) => (group === 'all' && data.Returning >= MIN_SPLIT && data.New >= MIN_SPLIT
-      ? h('span', { class: 'taste-split muted', title: 'Share of returning players · share of new players' },
+      ? h('span', { class: 'taste-split muted', title: 'Share of returning players, then of new players' },
         h('span', { class: 'kind-dot returning' }), shareText(row.ReturningCount / data.Returning), ' ',
         h('span', { class: 'kind-dot new' }), shareText(row.NewCount / data.New))
       : null);
     const bar = (share) => h('div', { class: 'bar-track' }, h('div', { class: `bar-fill ${group}`, style: `width:${(share / topShare) * 100}%` }));
 
     const genreList = h('div', {},
-      h('h4', { class: 'taste-sub' }, 'Genres'),
+      h('h3', { class: 'taste-sub' }, 'Genres'),
       genres.length ? h('div', { class: 'bars' }, genres.map((row) => h('div', { class: 'bar-row taste-genre' },
         h('span', { class: 'bar-label', title: row.Genre }, row.Genre),
         bar(countOf(row) / size),
@@ -391,12 +391,12 @@ export function tasteWidget(widget) {
         split(row) || h('span'))))
         : h('p', { class: 'note' }, 'Genres come in as their games are looked up (a few minutes).'));
     const gameList = h('div', {},
-      h('h4', { class: 'taste-sub' }, 'Games'),
+      h('h3', { class: 'taste-sub' }, 'Games'),
       h('ol', { class: 'taste-games' }, games.map((row) => h('li', {},
         gameIcon(row),
         h('div', { class: 'taste-game-text' },
           h('div', { class: 'taste-game-name' }, gameName(row), row.Ours ? h('span', { class: 'flag good' }, 'Ours') : null),
-          h('div', { class: 'muted' }, [row.Genre, row.Sub].filter(Boolean).join(' · ') || ' '),
+          h('div', { class: 'muted' }, [row.Genre, row.Sub].filter(Boolean).join(', ') || ' '),
           bar(countOf(row) / size)),
         h('div', { class: 'taste-game-num' }, h('strong', {}, shareText(countOf(row) / size)), h('span', { class: 'muted' }, format(countOf(row), 'int')), split(row))))));
 
@@ -405,20 +405,20 @@ export function tasteWidget(widget) {
       ...leans(data.Games, data, (row) => row.Name).map((item) => ({ ...item, kind: 'Game' }))];
     const side = (sign) => all.filter((item) => Math.sign(item.diff) === sign).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 6);
     const leanList = (title, items, dot) => h('div', { class: 'taste-lean' },
-      h('h4', { class: 'taste-sub' }, h('span', { class: `kind-dot ${dot}` }), title),
+      h('h3', { class: 'taste-sub' }, h('span', { class: `kind-dot ${dot}` }), title),
       items.length ? h('ul', {}, items.map((item) => h('li', {},
         h('span', { class: 'taste-lean-name' }, item.kind === 'Game' ? gameIcon(item.row, 20) : h('span', { class: 'tag' }, 'Genre'), item.kind === 'Game' ? gameName(item.row) : item.label),
-        h('span', { class: 'muted', title: 'Share of returning players · share of new players' }, `${shareText(item.r)} vs ${shareText(item.n)}`),
+        h('span', { class: 'muted', title: 'Share of returning players, then of new players' }, `${shareText(item.r)} vs ${shareText(item.n)}`),
         h('strong', {}, `+${Math.round(Math.abs(item.diff) * 100)} pts`))))
         : h('p', { class: 'note' }, 'No clear difference.'));
     const compare = data.Returning >= MIN_SPLIT && data.New >= MIN_SPLIT
       ? h('div', {},
-        h('h4', { class: 'taste-sub taste-compare-title' }, 'Returning vs new'),
+        h('h3', { class: 'taste-sub taste-compare-title' }, 'Returning vs new'),
         h('p', { class: 'note' }, 'What one group favorites more than the other, in points of share. With few players, a few points is chance.'),
         h('div', { class: 'grid-2 taste-leans' }, leanList('Returning players favorite more', side(1), 'returning'), leanList('New players favorite more', side(-1), 'new')))
       : h('p', { class: 'note' }, `Returning and new are compared once each group has ${MIN_SPLIT} players with favorites read (now ${format(data.Returning, 'int')} and ${format(data.New, 'int')}).`);
 
-    root.replaceChildren(...head, h('div', { class: 'grid-2' }, genreList, gameList), compare);
+    root.replaceChildren(stackPanel(null, ...head, h('div', { class: 'grid-2' }, genreList, gameList), compare));
   };
   draw();
   return root;
@@ -433,6 +433,6 @@ export function favoritesSection(favorites) {
       gameIcon(game, 36),
       h('div', { class: 'taste-game-text' },
         h('div', { class: 'taste-game-name' }, gameName(game), game.Ours ? h('span', { class: 'flag good' }, 'Ours') : null),
-        h('div', { class: 'muted' }, [game.Genre, game.Sub].filter(Boolean).join(' · ') || ' '))))),
+        h('div', { class: 'muted' }, [game.Genre, game.Sub].filter(Boolean).join(', ') || ' '))))),
     h('p', { class: 'note' }, `${format(favorites.Count, 'int')} favorited${favorites.Count > favorites.Games.length ? `, the newest ${favorites.Games.length} shown` : ''}; read ${timeAgo(favorites.ReadAt)}, again after a week.`));
 }

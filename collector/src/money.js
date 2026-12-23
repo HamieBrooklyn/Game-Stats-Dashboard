@@ -1,4 +1,4 @@
-// The Monetization page, on top of the Money tab (query.js moneyTab stays an exact port of the in-game panel; this
+// The Money page, on top of the Money tab (query.js moneyTab stays an exact port of the in-game panel; this
 // file never changes one of its numbers, it adds and arranges):
 // - Sales right now: this hour, the hour before and today (the buckets), and the sales feed (poller.js).
 // - Each item over time, its price now, and every price change the 60 days of day buckets show: an item's price

@@ -3,10 +3,7 @@
 
 import { format, h, timeAgo } from './format.js';
 import { gameLabel } from './games.js';
-
-function card(title, ...children) {
-  return h('section', { class: 'card' }, title ? h('h3', { class: 'card-title' }, title) : null, ...children);
-}
+import { notice, stackPanel } from './ui.js';
 
 const fact = (label, value) => h('div', { class: 'fact' }, h('div', { class: 'fact-label' }, label), h('div', { class: 'fact-value' }, value));
 const lower = (text) => (text ? String(text).toLowerCase().replace(/_/g, ' ') : null);
@@ -67,10 +64,7 @@ function statusButton(group, ad, changeStatus) {
         await changeStatus({ game: group.Game, campaign: group.Id, target: ad ? 'ad' : 'campaign', ad: ad?.Id,
           status: resume ? 'ACTIVE' : 'PAUSED', budget: group.Budget });
         dialog.close();
-        const notice = h('div', { class: 'ad-result', role: 'status' },
-          `${ad ? 'Ad' : 'Campaign'} ${resume ? 'enabled' : 'paused'} · ${group.Campaign}`);
-        document.body.append(notice);
-        setTimeout(() => notice.remove(), 4500);
+        notice(`${ad ? 'Ad' : 'Campaign'} ${resume ? 'resumed' : 'paused'}: ${group.Campaign}`);
       } catch (error) {
         message.textContent = error.message;
         message.hidden = false;
@@ -105,7 +99,7 @@ function creative(group, ad, changeStatus) {
         text ? h('span', { class: `flag ${tone}` }, text) : null),
       ad.Reported ? h('div', { class: 'promo-stats' },
         fact('Impressions', format(ad.Impressions, 'int')), fact('Clicks', format(ad.Clicks, 'int')),
-        fact('Click rate', format(ad.ClickRate, 'pct')), fact('Click rate · 6h', format(ad.Last6, 'pct')),
+        fact('Click rate', format(ad.ClickRate, 'pct')), fact('Click rate, 6h', format(ad.Last6, 'pct')),
         fact('Spend', dollars(ad.Spend)), fact('Cost per click', dollars(ad.CostPerClick)))
         : h('p', { class: 'note' }, 'No numbers reported in the last 24 hours.'),
       ad.Reported ? h('div', { class: 'fact-label' }, `${format(ad.Share, 'pct')} of campaign impressions`, share(ad.Share)) : null,
@@ -120,7 +114,7 @@ function projection(group) {
   if (!f) return h('p', { class: 'note' }, 'Forecast needs 100 impressions across at least two completed hours in the last six.');
   return h('p', { class: 'ad-forecast' },
     h('strong', {}, f.Seconds < 21600 ? 'Estimated until campaign ends' : 'Estimated next 6 hours'),
-    ` · ${dollars(f.Spend)} spend · ${format(f.Impressions, 'int')} impressions · ${format(f.Clicks, 'int')} clicks`,
+    `: ${dollars(f.Spend)} spent, ${format(f.Impressions, 'int')} impressions and ${format(f.Clicks, 'int')} clicks`,
     h('span', { class: 'muted' }, ` if the pace of the last ${f.Hours} full hours holds.`));
 }
 
@@ -138,11 +132,12 @@ function campaignGroup(group, ctx) {
     h('div', { class: 'ad-head' },
       h('div', { class: 'ad-name' },
         ctx.allGames ? h('a', { href: `#/ads?game=${encodeURIComponent(group.Game)}` }, gameLabel({ id: group.Game, name: group.GameName }, 20)) : null,
-        h('h4', {}, group.Campaign)),
+        h('h3', {}, group.Campaign)),
       statusButton(group, null, ctx.changeAdStatus)),
-    h('div', { class: 'note' }, summary.join(' · ')),
+    h('div', { class: 'ad-summary' }, summary.map((text) => h('span', {}, text))),
     group.Impressions ? h('div', { class: 'ad-totals' },
-      `${format(group.Impressions, 'int')} impressions · ${format(group.Clicks, 'int')} clicks · ${format(group.ClickRate, 'pct')} click rate · ${dollars(group.Spend)} spent`) : null,
+      fact('Impressions', format(group.Impressions, 'int')), fact('Clicks', format(group.Clicks, 'int')),
+      fact('Click rate', format(group.ClickRate, 'pct')), fact('Spent', dollars(group.Spend))) : null,
     projection(group),
     live.length ? grid(live) : null,
     rest.length ? disclosure(group.Id, `Other ads (${rest.length})`, [grid(rest)]) : null);
@@ -163,7 +158,7 @@ function adImages(widget, ctx = {}) {
       sections[i].focus({ preventScroll: true });
       sections[i].scrollIntoView({ block: 'start' });
     } }, ctx.allGames && gameCounts.get(group.Game) === 1 ? gameLabel({ id: group.Game, name: group.GameName }) : group.Campaign, ` (${group.Live})`))) : null;
-  return card([title, widget.Checked ? h('span', { class: 'meta' }, `Checked ${dateText(widget.Checked)}`) : null],
+  return stackPanel([title, widget.Checked ? h('span', { class: 'meta' }, `Checked ${dateText(widget.Checked)}`) : null],
     h('p', { class: 'card-sub' }, 'Stats cover the last 24 hours unless marked. We flag higher or lower click rates when the campaign average falls outside the ad’s 90% confidence interval.'),
     uncertain ? h('p', { class: 'note error' }, 'Some delivery statuses could not be verified. Check Ads Manager for the latest status.') : null,
     !count && !uncertain ? h('p', { class: 'note' }, 'No ads are serving right now.') : null,
@@ -178,8 +173,8 @@ function homeThumbs(widget) {
   const sub = test
     ? `A thumbnail test with ${test.count} thumbnail${test.count === 1 ? '' : 's'} is on${test.since ? ` (since ${new Date(test.since * 1000).toISOString().slice(0, 10)}, ${timeAgo(test.since)})` : ''}: Roblox shows each kind of player the one that works best for them, so one that's lower overall can still win some players.`
     : 'No thumbnail test is on: Home shows the first thumbnail.';
-  if (!items.length) return card(widget.Title, h('p', { class: 'card-sub' }, sub), h('p', { class: 'note' }, 'No thumbnail numbers yet.'));
-  return card(widget.Title,
+  if (!items.length) return stackPanel(widget.Title, h('p', { class: 'card-sub' }, sub), h('p', { class: 'note' }, 'No thumbnail numbers yet.'));
+  return stackPanel(widget.Title,
     h('p', { class: 'card-sub' }, `${sub} Play-through over Roblox's last 7 days of hours, against the game's ${format(widget.Rate7, 'pct')}; "clearly" means beyond a 90% interval.`),
     h('div', { class: 'promo-grid' }, items.map((item) => {
       const [tone, text] = VERDICT[item.Verdict] || [];

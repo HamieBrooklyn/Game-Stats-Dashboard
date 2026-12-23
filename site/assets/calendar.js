@@ -3,6 +3,7 @@
 // the day it was created on Roblox (an outlined flag), and today. Data: the collector's /calendar view.
 
 import { format, h } from './format.js';
+import { shortName } from './games.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -53,8 +54,8 @@ export function openCalendar(dialog, { data, from, to, multi, onApply }) {
   const title = h('h2', {}, 'Pick dates');
   const sub = h('p', { class: 'note' }, `UTC days, up to ${data.maxDays}. Click the first day, then the last.`);
   const monthLabel = h('strong', { class: 'cal-month' });
-  const prev = h('button', { class: 'button icon-button', type: 'button', 'aria-label': 'Month before', onclick: () => { month--; draw(); } }, '‹');
-  const next = h('button', { class: 'button icon-button', type: 'button', 'aria-label': 'Month after', onclick: () => { month++; draw(); } }, '›');
+  const prev = h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Month before', onclick: () => { month--; draw(); } }, '‹');
+  const next = h('button', { class: 'icon-button', type: 'button', 'aria-label': 'Month after', onclick: () => { month++; draw(); } }, '›');
   const grid = h('div', { class: 'cal-grid', role: 'grid' });
   const detail = h('div', { class: 'cal-detail', 'aria-live': 'polite' });
   const summary = h('span', { class: 'cal-summary' });
@@ -91,14 +92,14 @@ export function openCalendar(dialog, { data, from, to, multi, onApply }) {
 
   function describe(day) {
     const entry = players.get(day);
-    const lines = [h('strong', {}, `${WEEKDAYS[(dateOf(day).getUTCDay() + 6) % 7]} ${shortDay(day)}${day === today ? ' · today' : ''}`)];
-    lines.push(h('span', {}, entry ? `${format(entry.Players, 'int')} players · ${format(entry.Robux, 'robux')}` : day < first ? 'Before the collector has stats' : 'No players'));
+    const lines = [h('strong', {}, `${WEEKDAYS[(dateOf(day).getUTCDay() + 6) % 7]} ${shortDay(day)}${day === today ? ', today' : ''}`)];
+    lines.push(h('span', {}, entry ? `${format(entry.Players, 'int')} players, ${format(entry.Robux, 'robux')}` : day < first ? 'Before the collector has stats' : 'No players'));
     for (const release of released.get(day) || []) lines.push(h('span', {}, flag(gameColor(release.Slot)), `${multi ? `${release.GameName} ` : ''}released (first day with 10+ new players)`));
     for (const release of created.get(day) || []) lines.push(h('span', {}, flag(gameColor(release.Slot), true), `${multi ? `${release.GameName} ` : ''}created on Roblox`));
     // The day's newest updates first
     const list = [...(updates.get(day) || [])].reverse();
     for (const update of list.slice(0, MAX_LINES)) {
-      lines.push(h('span', {}, h('span', { class: 'cal-dot', style: `background:${gameColor(update.Slot)}` }), `${update.Text} at ${clock(update.At)} UTC${multi ? ` · ${update.GameName}` : ''}`));
+      lines.push(h('span', {}, h('span', { class: 'cal-dot', style: `background:${gameColor(update.Slot)}` }), `${update.Text} at ${clock(update.At)} UTC${multi ? ` in ${shortName(update.GameName)}` : ''}`));
     }
     if (list.length > MAX_LINES) lines.push(h('span', {}, `and ${list.length - MAX_LINES} earlier update${list.length - MAX_LINES === 1 ? '' : 's'} that day`));
     detail.replaceChildren(...lines);
@@ -162,7 +163,7 @@ export function openCalendar(dialog, { data, from, to, multi, onApply }) {
     const count = picked ? picked[1] - picked[0] + 1 : 0;
     summary.textContent = !picked ? 'Nothing picked yet'
       : end === null ? `From ${shortDay(start)}: now click the last day`
-        : count > data.maxDays ? `${count} days: at most ${data.maxDays}` : `${rangeText(picked[0], picked[1])} · ${count} day${count === 1 ? '' : 's'}`;
+        : count > data.maxDays ? `${count} days: at most ${data.maxDays}` : `${rangeText(picked[0], picked[1])}, ${count} day${count === 1 ? '' : 's'}`;
     summary.classList.toggle('error', count > data.maxDays);
     apply.disabled = !picked || end === null || count > data.maxDays;
   }
@@ -238,7 +239,7 @@ export function openLast(dialog, { seconds, onApply }) {
     onApply(value);
   });
   dialog.className = 'last-dialog';
-  dialog.replaceChildren(h('h2', {}, 'Last …'), h('p', { class: 'note' }, 'Any stretch of time up to now, against the same length just before it.'), form);
+  dialog.replaceChildren(h('h2', {}, 'Last…'), h('p', { class: 'note' }, 'Any stretch of time up to now, against the same length just before it.'), form);
   check();
   dialog.showModal();
   amount.focus();

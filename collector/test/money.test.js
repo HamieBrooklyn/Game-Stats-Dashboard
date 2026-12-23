@@ -1,4 +1,4 @@
-// The Monetization page: the Money tab's port, price runs and changes, the suggestions, and the sales feed
+// The Money page: the Money tab's port, price runs and changes, the suggestions, and the sales feed
 // (deltas between reads of an hour bucket, never counted twice).
 
 import test from 'node:test';
@@ -164,7 +164,7 @@ test('sales feed: deltas between reads, overlapping reads and restarts never cou
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('views: the Monetization pages, and the all-games one only from the person\'s games', async () => {
+test('views: the Money pages, and the all-games one only from the person\'s games', async () => {
   const { db, dir } = await tempDb();
   const { buildViews } = await import('../src/views.js');
   const at = S.now();

@@ -45,6 +45,9 @@ export function openDatabase(file) {
     -- Roblox's benchmarks (50th/90th percentiles and Roblox's own numbers) the owner copied in, per game (JSON;
     -- benchmarks.js). Only Roblox can count them, so they can't be read back from anywhere: backed up with the rest.
     CREATE TABLE IF NOT EXISTS benchmarks (game TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    -- Games moved in or out of the cache on the dashboard (cached.js): the owner's choice, which wins over the
+    -- "cached" a game starts with in games.json. No row = never moved.
+    CREATE TABLE IF NOT EXISTS cached_games (game TEXT PRIMARY KEY, cached INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     -- Other games in our games' Roblox genres (peers.js), and ours (own = 1): their genre and their last sample
     CREATE TABLE IF NOT EXISTS peers (
       universe INTEGER PRIMARY KEY, name TEXT, genre1 TEXT, genre2 TEXT, own INTEGER NOT NULL DEFAULT 0,
@@ -189,6 +192,9 @@ export function openDatabase(file) {
     useInvite: db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE id = ? AND used_by IS NULL AND revoked = 0'),
     revokeInvite: db.prepare('UPDATE invites SET revoked = 1 WHERE id = ? AND used_by IS NULL'),
     invites: db.prepare('SELECT id, role, note, created_at, expires_at, used_by, used_at, revoked FROM invites ORDER BY id DESC LIMIT 200'),
+    cachedGame: db.prepare('SELECT cached FROM cached_games WHERE game = ?'),
+    putCachedGame: db.prepare(`INSERT INTO cached_games (game, cached, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT (game) DO UPDATE SET cached = excluded.cached, updated_at = excluded.updated_at`),
     benchmarks: db.prepare('SELECT value, updated_at FROM benchmarks WHERE game = ?'),
     putBenchmarks: db.prepare(`INSERT INTO benchmarks (game, value, updated_at) VALUES (?, ?, ?)
       ON CONFLICT (game) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`),
@@ -333,6 +339,14 @@ export function openDatabase(file) {
     },
     invites() {
       return statements.invites.all();
+    },
+    // true / false once the owner moved the game in or out of the cache, null while they haven't
+    cachedGame(game) {
+      const row = statements.cachedGame.get(game);
+      return row ? row.cached === 1 : null;
+    },
+    putCachedGame(game, cached, at) {
+      statements.putCachedGame.run(game, cached ? 1 : 0, at);
     },
     // { basis, metrics, at } or null
     benchmarks(game) {

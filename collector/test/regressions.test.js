@@ -222,7 +222,7 @@ test('the Mac serves the site itself, and only the site', async () => {
   fs.mkdirSync(path.join(siteDir, 'assets'));
   fs.writeFileSync(path.join(siteDir, 'index.html'), '<title>x</title><script type="module" src="assets/app.js"></script>');
   fs.writeFileSync(path.join(siteDir, 'assets', 'app.js'), 'ok()');
-  const styles = { 'mark.svg': 'image/svg+xml', 'jakarta.woff2': 'font/woff2', 'islands.webp': 'image/webp' };
+  const styles = { 'mark.svg': 'image/svg+xml', 'mona-sans.woff2': 'font/woff2', 'photo.webp': 'image/webp' };
   for (const name of Object.keys(styles)) fs.writeFileSync(path.join(siteDir, 'assets', name), 'asset');
   for (const name of ['privacy', 'terms']) fs.writeFileSync(path.join(siteDir, name + '.html'), name);
   fs.writeFileSync(path.join(siteDir, 'secret.txt'), 'no');
