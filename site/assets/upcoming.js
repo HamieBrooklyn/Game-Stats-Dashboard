@@ -1,4 +1,4 @@
-// Each game's next Roblox event: a tag with its date, and a card with the event itself on hover (or a click where the
+// Each game's next Roblox event: a tag with its date and time, and a card with the event itself on hover (or a click where the
 // tag is a button). The mark on the tag is how far the update for it is, filling up as it gets there: a dashed ring
 // (the game doesn't say), an empty ring (not published), half (published, not on every server), full (on every server).
 
@@ -11,11 +11,11 @@ const shortDate = (at) => new Date(at * 1000).toLocaleDateString([], { month: 's
 const longDate = (at) => new Date(at * 1000).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
 const nowSeconds = () => Date.now() / 1000;
 
-// "Today 18:00", "Tomorrow 18:00", "Dec 26" (long: "Sat, Dec 26, 18:00"), in this browser's time
+// "Today 18:00", "Tomorrow 18:00", "Dec 26, 18:00" (long: "Sat, Dec 26, 18:00"), in this browser's time
 function dateText(at, long = false) {
   if (day(at) === day(nowSeconds())) return `Today ${clock(at)}`;
   if (day(at) === day(nowSeconds() + DAY)) return `Tomorrow ${clock(at)}`;
-  return long ? `${longDate(at)}, ${clock(at)}` : shortDate(at);
+  return `${long ? longDate(at) : shortDate(at)}, ${clock(at)}`;
 }
 function until(at) {
   const minutes = Math.max(1, Math.ceil((at - nowSeconds()) / 60));
