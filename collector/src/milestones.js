@@ -119,6 +119,7 @@ export function trackMilestones(games, db, at = S.now(), isReady = () => true) {
     }
     const top = {};
     for (const item of fresh) top[item.kind] = Math.max(top[item.kind] || 0, item.value);
+    if (!first && !fresh.length) continue;
     db.transaction(() => {
       for (const { kind, value } of fresh) {
         // The time it was reached: the first sample at that many players online if there is one, else now

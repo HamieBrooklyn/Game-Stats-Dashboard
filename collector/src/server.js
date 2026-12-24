@@ -267,19 +267,19 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
           if (url.pathname === '/v1/admin/invites/revoke') return send(response, 200, { ok: auth.revokeInvite(body.id) }, cors);
           if (url.pathname === '/v1/admin/benchmarks' && saveBenchmarks) {
             const { game, value } = cleanBenchmarks(body, games);
-            saveBenchmarks(game, value);
+            await saveBenchmarks(game, value);
             log(`benchmarks for ${game} saved by ${who.name}`);
             return send(response, 200, { ok: true }, cors);
           }
           if (url.pathname === '/v1/admin/engaged' && saveEngaged) {
             const { game, count } = cleanEngaged(body, games);
-            saveEngaged(game, count);
+            await saveEngaged(game, count);
             log(`highly engaged players for ${game} (${count}) saved by ${who.name}`);
             return send(response, 200, { ok: true }, cors);
           }
           if (url.pathname === '/v1/admin/games/cached' && setCached) {
             const { game, cached } = cleanCached(body, games);
-            setCached(game, cached);
+            await setCached(game, cached);
             log(`${game} ${cached ? 'cached' : 'brought out of the cache'} by ${who.name}`);
             return send(response, 200, { ok: true, game, cached }, cors);
           }
@@ -336,7 +336,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
       }
       if (request.method !== 'GET') return send(response, 404, { error: 'not found' }, cors);
-      const view = getView(url.pathname, url.searchParams, who);
+      const view = await getView(url.pathname, url.searchParams, who);
       if (!view) return send(response, 404, { error: 'not found' }, cors);
       if (request.headers['if-none-match'] === view.etag) return send(response, 304, undefined, { ...cors, ETag: view.etag });
       return send(response, 200, view.json, { ...cors, ETag: view.etag, 'Access-Control-Expose-Headers': 'ETag' });

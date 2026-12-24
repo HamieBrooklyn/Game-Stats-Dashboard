@@ -107,7 +107,7 @@ export function createPoller({ games, client, db, log, onChange, minutes = null 
     }
     let budget = BACKFILL_PER_MINUTE;
     for (const key of keys) {
-      const cached = db.entry(game.id, key);
+      const cached = db.entryInfo(game.id, key);
       if (current.has(key)) {
         await read(game, key, at);
       } else if ((!cached || !cached.final) && budget > 0) {

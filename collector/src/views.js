@@ -495,13 +495,14 @@ export function viewGate(allViews, scopedViews, customViews = null, ownPages = (
     const range = params.get('range');
     const game = /^\/v1\/games\/([^/]+)\//.exec(pathname);
     if (game && who.games && !who.games.includes(game[1])) return null;
+    const pick = (views, key) => (typeof views?.then === 'function' ? views.then((built) => built.get(key) || null) : views.get(key) || null);
     if (range === S.DATES || range === S.LAST) {
       const custom = customViews && parseCustom(params);
       if (!custom || !/^\/v1\/(overview|money|games\/[^/]+\/(overview|funnels|money))$/.test(pathname)) return null;
-      return customViews(custom, game ? [decodeURIComponent(game[1])] : who.games).get(`${pathname}?range=${custom.key}`) || null;
+      return pick(customViews(custom, game ? [decodeURIComponent(game[1])] : who.games), `${pathname}?range=${custom.key}`);
     }
     const key = range ? `${pathname}?range=${range}` : pathname;
     const views = game && ownPages(decodeURIComponent(game[1])) ? scopedViews([decodeURIComponent(game[1])]) : game || !who.games ? allViews() : scopedViews(who.games);
-    return views.get(key) || null;
+    return pick(views, key);
   };
 }

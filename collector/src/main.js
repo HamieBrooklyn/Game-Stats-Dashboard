@@ -8,11 +8,11 @@ import { openDatabase } from './db.js';
 import { createClient } from './opencloud.js';
 import { createPoller } from './poller.js';
 import { createPeers } from './peers.js';
-import { buildViews, buildCustomViews, friendRow, gameStatus, viewGate } from './views.js';
+import { gameStatus, viewGate } from './views.js';
+import { createBuilder, createWorker } from './builder.js';
 import { openMinutes, KEEP as MINUTES_KEEP } from './minutes.js';
 import { createServer } from './server.js';
 import { createAuth } from './auth.js';
-import { trackMilestones } from './milestones.js';
 import { isCached } from './cached.js';
 import { createPushed } from './pushed.js';
 import { createSetup } from './setup.js';
@@ -98,60 +98,12 @@ export function main() {
   const pidFile = path.join(dataDir, 'collector.pid');
   fs.writeFileSync(pidFile, String(process.pid));
   const client = createClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY);
-  // Milestones reached since the last build are saved before the views are built, so they show at once.
-  // Only games reading normally are checked: a game that's still loading would look like it had nothing yet.
-  const checkMilestones = () => {
-    try {
-      const at = S.now();
-      const sources = db.sources();
-      const added = trackMilestones(games, db, at, (game) => gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state === 'ok');
-      for (const item of added) if (!item.quiet) log(`milestone: ${item.game} reached ${item.kind} ${item.value}`);
-    } catch (error) {
-      log(`checking milestones failed: ${error.stack || error}`);
-    }
-  };
-
   // Friends' games: added on the "Add a game" page, they send their own stats (pushed.js). Never counted with ours.
-  const pushed = createPushed({ db, minutes, log, onChange: (id) => touch(id), owns: (id) => Boolean(db.member(id)) });
-  const every = () => [...games, ...pushed.games];
-  // What the owner's list shows of them. One that can't be shown is left out: it never stops our own pages.
-  const friendRows = () => pushed.games.flatMap((game) => {
-    try {
-      return [friendRow(game, db)];
-    } catch (error) {
-      log(`${game.id}: can't be listed: ${error.message}`);
-      return [];
-    }
-  });
-
-  let views = new Map(); // our games' pages, built after every read
-  // Built when someone asks, for just the games they see (or one friend's game): "<game ids>" -> { at, views }. Kept
-  // until one of those games changed, and for a few seconds at least.
-  let scoped = new Map();
-  const changed = new Map(); // game id -> when its stats last changed (ms); ours all change with a rebuild
-  let ownChanged = 0;
-  const touch = (id) => changed.set(id, Date.now());
-  const SCOPED_LEAST = 5000, SCOPED_MOST = 60 * 1000;
-  let lastBuild = 0;
-  let buildQueued = false;
-  const build = () => {
-    views = buildViews(games, db, S.now(), friendRows());
-    lastBuild = S.now();
-    ownChanged = Date.now();
-  };
-  const rebuild = () => {
-    if (buildQueued) return;
-    buildQueued = true;
-    setTimeout(() => {
-      buildQueued = false;
-      try {
-        checkMilestones();
-        build();
-      } catch (error) {
-        log(`building views failed: ${error.stack || error}`);
-      }
-    }, Math.max(0, 5000 - (Date.now() - lastBuild * 1000)));
-  };
+  const pushed = createPushed({ db, minutes, log, onChange: (id) => builder.touch(id), owns: (id) => Boolean(db.member(id)) });
+  // Every page is built in a thread of its own, after every read and when somebody asks (builder.js)
+  const worker = createWorker({ file: path.join(dataDir, 'stats.db'), minutesFile: minutes ? path.join(dataDir, 'minutes.db') : null, db, log });
+  const builder = createBuilder({ worker, games, friends: pushed.games, log });
+  const { rebuild, touch, rebuildNow } = builder;
 
   // Each game's Roblox title, icon and thumbnails (the title becomes game.name before the first build)
   const looks = createLooks({ games, db, log, onChange: rebuild, fetchJson: publicJson });
@@ -179,7 +131,7 @@ export function main() {
   // Scheduled icons: put on before or during each Roblox event, the primary one back after (icons.js)
   const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
-  const health = () => healthOf(games, db, S.now(), lastBuild);
+  const health = () => healthOf(games, db, S.now(), builder.builtAt());
 
   const auth = createAuth({
     db, games, pushed: pushed.games, log,
@@ -192,50 +144,19 @@ export function main() {
       base: process.env.ROBLOX_APIS_BASE,
     },
   });
-  // Picked ranges (dates, "Last ..."): built when asked, for just the games asked about, kept a minute
-  let custom = new Map(); // "<range key>|<game ids>" -> { at, views }
-  const customViews = (range, allowed) => {
-    const key = `${range.key}|${allowed ? [...allowed].sort().join(',') : '*'}`;
-    const at = S.now();
-    const saved = custom.get(key);
-    if (saved && at - saved.at < 60) return saved.views;
-    if (custom.size > 40) custom = new Map();
-    const built = allowed ? buildCustomViews(every().filter((game) => allowed.includes(game.id)), db, range, at, minutes) : buildCustomViews(games, db, range, at, minutes, friendRows());
-    custom.set(key, { at, views: built });
-    return built;
-  };
-  const scopedViews = (allowed) => {
-    const key = [...allowed].sort().join(',');
-    const now = Date.now();
-    const saved = scoped.get(key);
-    if (saved) {
-      const news = Math.max(...allowed.map((id) => (pushed.get(id) ? changed.get(id) || 0 : ownChanged)), 0);
-      if (now - saved.at < SCOPED_LEAST || (news <= saved.at && now - saved.at < SCOPED_MOST)) return saved.views;
-    }
-    if (scoped.size > 50) scoped = new Map();
-    const built = buildViews(every().filter((game) => allowed.includes(game.id)), db);
-    scoped.set(key, { at: now, views: built });
-    return built;
-  };
-  const getView = viewGate(() => views, scopedViews, customViews, (id) => Boolean(pushed.get(id)));
-  // Owner actions need fresh views before the response, without the background rebuild delay.
-  const rebuildNow = () => {
-    build();
-    scoped = new Map();
-  };
+  const getView = viewGate(builder.allViews, builder.someViews, builder.customViews, (id) => Boolean(pushed.get(id)));
+  // (An owner's change is answered once the pages have it)
   const saveBenchmarks = (gameId, value) => {
     db.putBenchmarks(gameId, value, S.now());
-    rebuildNow();
+    return rebuildNow();
   };
   const saveEngaged = (gameId, count) => {
     db.addEngaged(gameId, count, S.now());
-    checkMilestones();
-    rebuildNow();
+    return rebuildNow();
   };
   const setCached = (gameId, cached) => {
     db.putCachedGame(gameId, cached, S.now());
-    custom = new Map(); // picked ranges were built with the games as they were
-    rebuildNow();
+    return rebuildNow();
   };
   const setup = createSetup({
     db, pushed, roblox: createRobloxGames(), publicUrl: process.env.PUBLIC_URL || `http://127.0.0.1:${process.env.PORT || 8090}`, repo: process.env.GAME_STATS_REPO || undefined,
@@ -249,7 +170,14 @@ export function main() {
     saveBenchmarks,
     saveEngaged,
     setCached,
-    setAdStatus: (body, who) => ads.setStatus(body, who, rebuildNow),
+    async setAdStatus(body, who) {
+      let saved = false;
+      try {
+        return await ads.setStatus(body, who, () => { saved = true; });
+      } finally {
+        if (saved) await rebuildNow();
+      }
+    },
     icons,
     allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
     siteDir: path.resolve(ROOT, '..', 'site'),
@@ -272,8 +200,7 @@ export function main() {
   home.start();
   players.start();
   ideal.start();
-  checkMilestones();
-  build();
+  builder.start();
 
   // Housekeeping: the dead-man ping, online samples and the sales feed kept 35 days, the daily backup
   const timers = [];
@@ -293,11 +220,7 @@ export function main() {
     } catch (error) {
       log(`pruning minute changes failed: ${error.message}`);
     }
-    try {
-      db.backup(path.join(dataDir, 'backups'));
-    } catch (error) {
-      log(`backup failed: ${error.message}`);
-    }
+    builder.backup(path.join(dataDir, 'backups')).catch((error) => log(`backup failed: ${error.message}`));
   }, 3600 * 1000));
 
   const shutdown = (signal) => {
@@ -315,6 +238,7 @@ export function main() {
     ideal.stop();
     players.stop();
     for (const timer of timers) clearInterval(timer);
+    worker.stop();
     server.close(() => {
       db.close();
       minutes?.close();

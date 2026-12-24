@@ -24,3 +24,9 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 - A new project that isn't ready to be with the others starts cached: `"cached": true` in its entry. The owner
   brings it out with **Bring out** under Cached in the games list; after that the dashboard's choice wins over
   the entry. See "Cached games" in the README.
+
+## Never block the collector
+
+One slow thing in the collector's own thread stops everything: pages, sign-in, friends' stats coming in. Anything that
+adds up a lot of data runs in `collector/src/build-worker.js` (its own thread and database connection, started by
+`builder.js`). `db.entry` gives buckets without their dimension keys (`|C=SE`): only the file has those.

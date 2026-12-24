@@ -6,6 +6,20 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 
+// A bucket (hour, day) or cohort without its dimension keys ("robux#VIP|C=SE"). Nothing here reads those, and they're
+// about 99% of a busy game's data, so only the file keeps them (entries). What's read back and kept in memory is this
+// (the slim table has it ready, so it needn't be made from the whole bucket again).
+const DIMENSIONED = /^(?:[HD]\d+_\d+|C\d+)$/;
+const plainKeys = (counters) => Object.fromEntries(Object.entries(counters).filter(([name]) => !name.includes('|')));
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+export function slimOf(key, value) {
+  if (!DIMENSIONED.test(key) || !isObject(value)) return value;
+  if (key[0] === 'C') return Object.keys(value).some((name) => name.includes('|')) ? plainKeys(value) : value;
+  return isObject(value.c) && Object.keys(value.c).some((name) => name.includes('|')) ? { ...value, c: plainKeys(value.c) } : value;
+}
+
+// Opened twice: by the collector (main.js), which saves what it reads, and by the thread that builds the pages
+// (build-worker.js). Each remembers what it parsed, so the first tells the second what changed (takeChanges, forget).
 export function openDatabase(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -20,6 +34,8 @@ export function openDatabase(file) {
     CREATE TABLE IF NOT EXISTS ccu (game TEXT NOT NULL, t INTEGER NOT NULL, players INTEGER NOT NULL, servers INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS ccu_game_t ON ccu (game, t);
     CREATE INDEX IF NOT EXISTS ccu_t ON ccu (t);
+    CREATE INDEX IF NOT EXISTS ccu_peak ON ccu (game, players);
+    CREATE TABLE IF NOT EXISTS slim (game TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, fetched_at INTEGER NOT NULL, PRIMARY KEY (game, key));
     CREATE TABLE IF NOT EXISTS feedback (game TEXT NOT NULL, id INTEGER NOT NULL, value TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (game, id));
     CREATE INDEX IF NOT EXISTS feedback_at ON feedback (at);
     -- Sales seen between two reads of an hour bucket: count of item, for robux in all, bought between t_from and t_to
@@ -179,6 +195,10 @@ export function openDatabase(file) {
     getEntry: db.prepare('SELECT value, fetched_at, final FROM entries WHERE game = ? AND key = ?'),
     putEntry: db.prepare(`INSERT INTO entries (game, key, value, fetched_at, final) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (game, key) DO UPDATE SET value = excluded.value, fetched_at = excluded.fetched_at, final = excluded.final`),
+    entryInfo: db.prepare('SELECT fetched_at, final FROM entries WHERE game = ? AND key = ?'),
+    getSlim: db.prepare('SELECT s.value, e.fetched_at, e.final FROM slim s JOIN entries e ON e.game = s.game AND e.key = s.key AND e.fetched_at = s.fetched_at WHERE s.game = ? AND s.key = ?'),
+    putSlim: db.prepare('INSERT OR REPLACE INTO slim (game, key, value, fetched_at) SELECT game, key, ?, fetched_at FROM entries WHERE game = ? AND key = ? AND fetched_at = ?'),
+    dropSlim: db.prepare('DELETE FROM slim WHERE game = ? AND key = ?'),
     addCcu: db.prepare('INSERT INTO ccu (game, t, players, servers) VALUES (?, ?, ?, ?)'),
     ccuSince: db.prepare('SELECT game, t, players FROM ccu WHERE t >= ? ORDER BY t'),
     ccuBetween: db.prepare('SELECT t, players FROM ccu WHERE game = ? AND t >= ? AND t < ? ORDER BY t'),
@@ -274,6 +294,8 @@ export function openDatabase(file) {
 
   // In-memory copy of parsed entries, so views don't parse JSON on every build
   const parsed = new Map();
+  let changes = new Set(); // what putEntry changed since takeChanges
+  let unslimmed = []; // read whole because the slim table didn't have it (saved by before that table): saveSlim
   let peerVersion = 0;
   const peerCache = new Map();
 
@@ -282,14 +304,48 @@ export function openDatabase(file) {
     entry(game, key) {
       const cacheKey = `${game}\u0000${key}`;
       if (parsed.has(cacheKey)) return parsed.get(cacheKey);
-      const row = statements.getEntry.get(game, key);
-      const result = row ? { value: row.value === null ? null : JSON.parse(row.value), fetchedAt: row.fetched_at, final: row.final === 1 } : undefined;
+      let row = DIMENSIONED.test(key) ? statements.getSlim.get(game, key) : undefined;
+      let value;
+      if (row) value = JSON.parse(row.value);
+      else if ((row = statements.getEntry.get(game, key))) {
+        const whole = row.value === null ? null : JSON.parse(row.value);
+        value = slimOf(key, whole);
+        if (value !== whole) unslimmed.push([JSON.stringify(value), game, key, row.fetched_at]);
+      }
+      const result = row ? { value, fetchedAt: row.fetched_at, final: row.final === 1 } : undefined;
       parsed.set(cacheKey, result);
       return result;
     },
+    // When an entry was read, without reading it: { fetchedAt, final } or undefined
+    entryInfo(game, key) {
+      const saved = parsed.get(`${game}\u0000${key}`);
+      if (saved) return saved;
+      const row = statements.entryInfo.get(game, key);
+      return row && { fetchedAt: row.fetched_at, final: row.final === 1 };
+    },
     putEntry(game, key, value, fetchedAt, final) {
+      const slim = slimOf(key, value);
       statements.putEntry.run(game, key, value === null ? null : JSON.stringify(value), fetchedAt, final ? 1 : 0);
-      parsed.set(`${game}\u0000${key}`, { value, fetchedAt, final });
+      if (slim !== value) statements.putSlim.run(JSON.stringify(slim), game, key, fetchedAt);
+      else if (DIMENSIONED.test(key)) statements.dropSlim.run(game, key);
+      parsed.set(`${game}\u0000${key}`, { value: slim, fetchedAt, final });
+      changes.add(`${game}\u0000${key}`);
+    },
+    // What this connection changed since the last time, for the other one to forget
+    takeChanges() {
+      const taken = { keys: [...changes], peerVersion };
+      changes = new Set();
+      return taken;
+    },
+    forget({ keys, peerVersion: version }) {
+      for (const key of keys) parsed.delete(key);
+      peerVersion = version;
+    },
+    // Saves the slim copies that were missing (a write, so never inside a read's transaction)
+    saveSlim() {
+      const list = unslimmed;
+      unslimmed = [];
+      for (let index = 0; index < list.length; index += 50) this.transaction(() => list.slice(index, index + 50).forEach((row) => statements.putSlim.run(...row)));
     },
     addCcu(game, t, players, servers) {
       statements.addCcu.run(game, t, players, servers);
@@ -372,7 +428,11 @@ export function openDatabase(file) {
           if (db.prepare(`PRAGMA table_info(${name})`).all().some((column) => column.name === 'game')) db.prepare(`DELETE FROM ${name} WHERE game = ?`).run(game);
         }
       });
-      for (const key of [...parsed.keys()]) if (key.startsWith(`${game}\u0000`)) parsed.delete(key);
+      for (const key of [...parsed.keys()]) {
+        if (!key.startsWith(`${game}\u0000`)) continue;
+        parsed.delete(key);
+        changes.add(key);
+      }
     },
     sourceOk(game, source, t) {
       statements.ok.run(game, source, t);
@@ -652,6 +712,15 @@ export function openDatabase(file) {
     countSeen(game, since) {
       return statements.countSeen.get(game, since).n;
     },
+    // Every read in `fn` sees the database as it was when it began, whatever is saved meanwhile
+    snapshot(fn) {
+      db.exec('BEGIN');
+      try {
+        return fn();
+      } finally {
+        db.exec('COMMIT');
+      }
+    },
     transaction(fn) {
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -667,7 +736,10 @@ export function openDatabase(file) {
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, `stats-${new Date().toISOString().slice(0, 10)}.db`);
       if (fs.existsSync(file)) return;
-      db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+      const making = `${file}.making`; // a stop halfway never leaves half a backup under the real name
+      fs.rmSync(making, { force: true });
+      db.exec(`VACUUM INTO '${making.replace(/'/g, "''")}'`);
+      fs.renameSync(making, file);
       const old = fs.readdirSync(dir).filter((name) => /^stats-\d{4}-\d{2}-\d{2}\.db$/.test(name)).sort();
       for (const name of old.slice(0, Math.max(old.length - keep, 0))) fs.rmSync(path.join(dir, name));
     },

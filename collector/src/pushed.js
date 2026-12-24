@@ -192,7 +192,7 @@ export function createPushed({ db, minutes = null, log = () => {}, onChange = ()
   // not for good yet), and the slow ones every 10 minutes
   function wanted(game, at) {
     const age = (key) => {
-      const entry = db.entry(game.id, key);
+      const entry = db.entryInfo(game.id, key);
       return entry ? (entry.final ? -1 : at - entry.fetchedAt) : Infinity;
     };
     const current = [], back = [];

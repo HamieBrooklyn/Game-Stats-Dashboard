@@ -18,7 +18,7 @@ const ADS_API = '/ads-management/v1';
 const EVERY = 5 * 60 * 1000;
 const STALE = 3 * EVERY / 1000; // three missed polls, in seconds
 const FIRST_DELAY = 30 * 1000;
-const REREAD_HOURS = 6; // hours read again every time (Roblox can still add to them)
+const REREAD_HOURS = 24; // hours read again every time (Roblox can still add to them, sometimes hours late)
 const BACKFILL_DAYS = 7; // read once per game, in BACKFILL_CHUNK-hour pieces (Roblox limits a query's data points)
 const BACKFILL_CHUNK = 48;
 const DAYS_EVERY = 3600; // Roblox's daily plays: hourly is plenty
@@ -353,6 +353,23 @@ export function adsData(game, db, at = S.now()) {
   return { game, campaigns, rows, days, checked: snapshot?.at };
 }
 
+// Roblox can be hours late with its hourly numbers, for every game at once: the last hours are there, with next to
+// nothing in them. The first hour that looks like that (null: none), judged by ads that are running now.
+export function lateSince(campaigns, rows, at) {
+  const hour = S.hourOf(at);
+  const running = new Set(campaigns.filter((campaign) => serving(campaign, at)).flatMap((campaign) => campaign.ads.map((ad) => ad.id)));
+  const byHour = new Map();
+  for (const row of rows) if (running.has(String(row.ad))) byHour.set(row.hour, (byHour.get(row.hour) || 0) + row.impressions);
+  let since = null, most = 0;
+  for (let from = hour - 1; from >= hour - 18; from--) {
+    most = Math.max(most, byHour.get(from) || 0);
+    const before = Array.from({ length: 6 }, (_, index) => byHour.get(from - 1 - index) || 0).sort((a, b) => a - b);
+    const usual = (before[2] + before[3]) / 2;
+    if (usual >= 200 && most < usual * 0.15) since = from;
+  }
+  return since;
+}
+
 // The Ads page's widgets for one game (list of one) or several (the all-games page): tiles for today so far,
 // clicks and spend per hour, every campaign, live ads grouped by campaign, and Roblox's days
 export function adsWidgets(list, db, at, { perGame = false } = {}) {
@@ -402,12 +419,17 @@ export function adsWidgets(list, db, at, { perGame = false } = {}) {
     const sum = all.filter((row) => row.hour === h - shift).reduce((total, row) => total + row[field], 0);
     return sum;
   });
+  const late = lateSince(campaigns, all, at);
+  const lateNote = late !== null && {
+    Type: 'Text',
+    Text: `Roblox has reported almost nothing since ${hourLabel(late)} UTC. When ads are still running, that usually means its numbers are late: ${late < today * 24 + 1 ? 'today and the last hours read' : 'the last hours read'} too low for now. They're read again every 5 minutes, so they fill in here as soon as Roblox has them.`,
+  };
   const line = (title, field, format) => ({
     Type: 'Line', Title: title, Format: format, Partial: true, Labels: hours.map(hourLabel),
     Series: [{ Name: 'Last 24 hours', Values: perHour(field) }, { Name: '24 hours before', Values: perHour(field, 24) }],
   });
   return [
-    note, tiles, adImages(campaigns, all, db, at, list[0]?.checked),
+    ...(lateNote ? [lateNote] : []), note, tiles, adImages(campaigns, all, db, at, list[0]?.checked),
     line('Ad clicks per hour', 'clicks', 'int'), line('Spend per hour (USD)', 'spend', 'usd'),
     campaignTable(campaigns, all, at, perGame), robloxDays(list, today),
   ];
