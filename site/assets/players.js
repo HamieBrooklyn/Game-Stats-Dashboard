@@ -326,7 +326,7 @@ export function serversWidget(widget, ctx = {}) {
 function bubblesPanel(game, servers, ctx) {
   const people = servers.flatMap((server) => server.People);
   return stackPanel("Who's playing",
-    h('p', { class: 'card-sub' }, 'The bigger the bubble, the better the player is for us: time played, Robux spent and how close they are to our ideal player. Click one for everything about them.'),
+    h('p', { class: 'card-sub' }, 'The bigger the bubble, the better the player is for us: time played, Robux spent and how close they are to our ideal player. Click one for everything about them, or drag and throw them around.'),
     bubbleField(game, people, (person) => openPlayer(game, person, ctx)),
     h('div', { class: 'legend' },
       h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot returning' }), 'Returning'),

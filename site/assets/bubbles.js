@@ -2,7 +2,7 @@
 // is for us (Fit, collector/src/ideal.js: time played, Robux, closeness to the ideal player), the bigger the bubble.
 // All of them fall towards the middle, the big ones hardest, and push each other away; now and then one shoves its
 // neighbours, so it never settles. A player who joins pops up, one who leaves goes in a puff.
-// Hover (or tap) for who it is, click for everything about them.
+// Hover (or tap) for who it is, click for everything about them, drag to push the others around, let go to throw.
 //
 // The page is drawn again every 15 seconds, so there's one field, kept here: its canvas moves into the new page and
 // goes on where it was. It only runs while it's on screen; with reduced motion it's a still picture.
@@ -11,6 +11,9 @@ import { format, h } from './format.js';
 
 const MAX_BUBBLES = 400; // the best ones, when more are playing
 const STEP = 1 / 60;
+const DRAG_FROM = 5; // pixels moved before a press is a drag and not a click
+const MAX_THROW = 1700; // pixels a second
+const FLYING = 1; // seconds a thrown one can't be stopped by the pointer it was thrown from
 const FILL = 0.42; // of the field covered by bubbles, at most
 const RING_TEXT = { ideal: 'Ideal', core: 'Core', casual: 'Casual' };
 const KIND_TEXT = { returning: 'returning', new: 'new' };
@@ -44,6 +47,8 @@ function createField() {
   let width = 0, height = 0, ratio = 1;
   let colors = {}, colorsAt = 0;
   let pointer = null, held = null, tapped = null;
+  let grab = null; // the bubble being dragged: { bubble, dx, dy (from the pointer), from, moved, trail }
+  let dragged = false; // the last press was a drag: its click doesn't open anyone
   let running = false, seen = true, last = 0, spare = 0, clock = 0, nextShove = 1;
 
   // Canvas can't use the page's colour variables, so they're read through an element
@@ -102,6 +107,7 @@ function createField() {
     bubbles.delete(bubble.key);
     list.splice(list.indexOf(bubble), 1);
     if (held === bubble) held = null;
+    if (grab?.bubble === bubble) grab = null;
     if (still.matches || bubble.pop < 0.2) return;
     const radius = bubble.radius;
     puffs.push({
@@ -124,6 +130,8 @@ function createField() {
     }
   }
 
+  const limit = (speed) => Math.max(-MAX_THROW, Math.min(MAX_THROW, speed));
+
   function step(dt) {
     clock += dt;
     const cx = width / 2, cy = height / 2;
@@ -137,8 +145,18 @@ function createField() {
       bubble.pop = Math.max(0, bubble.pop + bubble.popSpeed * dt);
       bubble.size = (bubble.size ?? bubble.target) + (bubble.target - (bubble.size ?? bubble.target)) * (1 - Math.exp(-4 * dt));
       bubble.radius = bubble.size * bubble.pop;
+      if (bubble.flying > 0) bubble.flying -= dt;
+      if (grab?.bubble === bubble && grab.moved) {
+        // It follows the pointer with a real speed, so what it runs into is knocked away
+        const speed = 22;
+        bubble.vx = limit((pointer.x + grab.dx - bubble.x) * speed);
+        bubble.vy = limit((pointer.y + grab.dy - bubble.y) * speed);
+        bubble.x += bubble.vx * dt;
+        bubble.y += bubble.vy * dt;
+        continue;
+      }
       if (bubble === held) { bubble.vx = bubble.vy = 0; continue; }
-      const pull = 2.6 + 5 * ((bubble.person.Fit?.Score ?? 0) / 100);
+      const pull = (2.6 + 5 * ((bubble.person.Fit?.Score ?? 0) / 100)) * (bubble.flying > 0 ? 0.3 : 1);
       const angle = bubble.phase + clock * bubble.pace;
       bubble.vx = (bubble.vx + (-(bubble.x - cx) * pull * wide + Math.cos(angle) * 34) * dt) * drag;
       bubble.vy = (bubble.vy + (-(bubble.y - cy) * pull * tall + Math.sin(angle * 1.3) * 34) * dt) * drag;
@@ -161,6 +179,9 @@ function createField() {
     puffs = puffs.filter((puff) => puff.age < 0.6);
   }
 
+  // A thrown one hits as if it were much heavier, so it goes through the crowd instead of stopping at it
+  const lightness = (bubble) => 1 / ((bubble.radius * bubble.radius + 1) * (bubble.flying > 0 ? 8 : 1));
+
   function collide() {
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
@@ -176,7 +197,7 @@ function createField() {
         if (distance < 0.01) { dx = 0.01; dy = 0; distance = 0.01; }
         const nx = dx / distance, ny = dy / distance;
         // The bigger one moves less; the one under the pointer not at all
-        const wa = a === held ? 0 : 1 / (a.radius * a.radius + 1), wb = b === held ? 0 : 1 / (b.radius * b.radius + 1);
+        const wa = a === held ? 0 : lightness(a), wb = b === held ? 0 : lightness(b);
         const weight = wa + wb;
         const overlap = ((room - distance) * 0.6) / weight;
         a.x -= nx * overlap * wa; a.y -= ny * overlap * wa;
@@ -189,11 +210,11 @@ function createField() {
       }
     }
     for (const bubble of list) {
-      const edge = bubble.radius + 2;
-      if (bubble.x < edge) { bubble.x = edge; bubble.vx = Math.abs(bubble.vx) * 0.5; }
-      if (bubble.x > width - edge) { bubble.x = width - edge; bubble.vx = -Math.abs(bubble.vx) * 0.5; }
-      if (bubble.y < edge) { bubble.y = edge; bubble.vy = Math.abs(bubble.vy) * 0.5; }
-      if (bubble.y > height - edge) { bubble.y = height - edge; bubble.vy = -Math.abs(bubble.vy) * 0.5; }
+      const edge = bubble.radius + 2, back = bubble.flying > 0 ? 0.8 : 0.5;
+      if (bubble.x < edge) { bubble.x = edge; bubble.vx = Math.abs(bubble.vx) * back; }
+      if (bubble.x > width - edge) { bubble.x = width - edge; bubble.vx = -Math.abs(bubble.vx) * back; }
+      if (bubble.y < edge) { bubble.y = edge; bubble.vy = Math.abs(bubble.vy) * back; }
+      if (bubble.y > height - edge) { bubble.y = height - edge; bubble.vy = -Math.abs(bubble.vy) * back; }
     }
   }
 
@@ -274,16 +295,17 @@ function createField() {
   function point() {
     const before = held;
     held = null;
-    if (pointer) {
+    if (grab) held = grab.bubble;
+    else if (pointer) {
       // The one held keeps the pointer until it's clearly off it
-      if (before && bubbles.has(before.key) && Math.hypot(before.x - pointer.x, before.y - pointer.y) <= before.radius + 3) held = before;
+      if (before && bubbles.has(before.key) && Math.hypot(before.x - pointer.x, before.y - pointer.y) <= before.radius + 3 && !(before.flying > 0)) held = before;
       for (let index = list.length - 1; !held && index >= 0; index--) {
         const bubble = list[index];
-        if (!(bubble.wait > 0) && Math.hypot(bubble.x - pointer.x, bubble.y - pointer.y) <= bubble.radius) held = bubble;
+        if (!(bubble.wait > 0 || bubble.flying > 0) && Math.hypot(bubble.x - pointer.x, bubble.y - pointer.y) <= bubble.radius) held = bubble;
       }
     }
-    if (held !== before) canvas.style.cursor = held ? 'pointer' : '';
-    if (!held) { tooltip.hidden = true; tooltip.person = null; return; }
+    canvas.style.cursor = grab?.moved ? 'grabbing' : held ? 'grab' : '';
+    if (!held || grab?.moved) { tooltip.hidden = true; tooltip.person = null; return; }
     if (tooltip.person !== held.person) {
       tooltip.person = held.person;
       tooltip.replaceChildren(...describe(held.person));
@@ -299,22 +321,57 @@ function createField() {
   function movePointer(event) {
     const box = canvas.getBoundingClientRect();
     pointer = { x: event.clientX - box.left, y: event.clientY - box.top };
-    if (still.matches) { point(); draw(); }
+    if (grab) {
+      if (!grab.moved && Math.hypot(pointer.x - grab.from.x, pointer.y - grab.from.y) > DRAG_FROM) grab.moved = dragged = true;
+      grab.trail = [...grab.trail.filter((spot, index, all) => spot.at > event.timeStamp - 90 || index === all.length - 1), { ...pointer, at: event.timeStamp }];
+    }
+    if (!still.matches) return;
+    if (grab?.moved) step(STEP);
+    point();
+    draw();
   }
-  canvas.addEventListener('pointermove', movePointer);
+
+  // Let go: it flies on at the speed the pointer had just then (none, when it was held still first)
+  function release(event, thrown) {
+    if (!grab || event.pointerId !== grab.pointer) return;
+    const { bubble, moved, trail } = grab;
+    grab = null;
+    const box = canvas.getBoundingClientRect();
+    const away = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+    if (away || (moved && event.pointerType !== 'mouse')) pointer = null;
+    if (!moved) return;
+    const first = trail[0], end = trail[trail.length - 1];
+    const throwing = thrown && trail.length > 1 && event.timeStamp - end.at < 90;
+    const time = Math.max(0.016, (end.at - first.at) / 1000);
+    bubble.vx = throwing ? limit((end.x - first.x) / time) : 0;
+    bubble.vy = throwing ? limit((end.y - first.y) / time) : 0;
+    if (Math.hypot(bubble.vx, bubble.vy) > 60) { bubble.flying = FLYING; held = null; }
+    if (still.matches) { bubble.vx = bubble.vy = bubble.flying = 0; point(); draw(); }
+  }
+
+  canvas.addEventListener('pointermove', (event) => { if (!grab) movePointer(event); });
   canvas.addEventListener('pointerdown', (event) => {
+    if (grab || event.button !== 0) return;
     // A first tap says who it is, the next one opens them; a mouse has already hovered
     tapped = event.pointerType === 'mouse' ? null : { held };
+    dragged = false;
     movePointer(event);
     point();
+    if (held) grab = { bubble: held, pointer: event.pointerId, dx: held.x - pointer.x, dy: held.y - pointer.y, from: { ...pointer }, moved: false, trail: [] };
   });
+  // On the window: a drag goes on outside the field, and when the page is drawn again under it
+  addEventListener('pointermove', (event) => { if (grab?.pointer === event.pointerId) movePointer(event); });
+  addEventListener('pointerup', (event) => release(event, true));
+  addEventListener('pointercancel', (event) => release(event, false));
+  // A finger on a bubble drags it; anywhere else it scrolls the page
+  canvas.addEventListener('touchmove', (event) => { if (grab && event.cancelable) event.preventDefault(); }, { passive: false });
   canvas.addEventListener('pointerleave', (event) => {
-    if (event.pointerType !== 'mouse') return; // a finger lifted: what it tapped stays up
+    if (grab || event.pointerType !== 'mouse') return; // a finger lifted: what it tapped stays up
     pointer = null;
     if (still.matches) { point(); draw(); }
   });
   canvas.addEventListener('click', () => {
-    if (held && (!tapped || tapped.held === held)) onOpen?.(held.person);
+    if (!dragged && held && (!tapped || tapped.held === held)) onOpen?.(held.person);
   });
   document.addEventListener('pointerdown', (event) => { if (event.target !== canvas) pointer = null; });
 
@@ -334,6 +391,7 @@ function createField() {
   function start() {
     if (still.matches) return settle();
     if (running) return;
+    if (nextShove === Infinity) nextShove = clock + 1; // was a still picture
     running = true;
     last = performance.now();
     spare = 0;
@@ -346,7 +404,6 @@ function createField() {
     for (const bubble of list) { bubble.wait = 0; bubble.pop = 1; bubble.popSpeed = 0; bubble.size = bubble.target; }
     nextShove = Infinity;
     for (let index = 0; index < 240; index++) step(STEP);
-    nextShove = clock + 1;
     point();
     draw();
   }
@@ -384,7 +441,7 @@ function createField() {
         bubbles.clear();
         list = [];
         puffs = [];
-        held = pointer = null;
+        held = pointer = grab = null;
       }
       const now = new Map();
       const ranked = [...people].sort((a, b) => (b.Fit?.Score ?? -1) - (a.Fit?.Score ?? -1));

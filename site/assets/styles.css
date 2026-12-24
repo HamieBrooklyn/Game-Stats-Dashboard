@@ -524,7 +524,7 @@ a.lane:focus-visible { outline-offset: -3px; }
 .kind-dot.new, .pl-new { --kind: var(--new); }
 .pl-unknown { --kind: var(--field); }
 .bubbles { position: relative; }
-.bubbles canvas { display: block; width: 100%; height: clamp(320px, 46cqi, 520px); touch-action: pan-y; }
+.bubbles canvas { display: block; width: 100%; height: clamp(320px, 46cqi, 520px); touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .bubbles-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; }
 .servers-head { display: grid; gap: 8px; }
 .src-filters-label { font-size: 13px; width: 116px; }
