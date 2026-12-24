@@ -473,6 +473,23 @@ export function awayOf(server, name, at = S.now()) {
   return { Kind: entry.Kind, Since: Math.min(entry.Since, at) };
 }
 
+// Who's friends with whom in a server, from its heartbeat (Spotlight Admin's Friends, pairs of names): name -> the
+// names of their friends there. A game whose copy doesn't send it has none.
+export function friendsOf(server) {
+  const here = new Set(Array.isArray(server?.Names) ? server.Names : []);
+  const out = new Map();
+  const add = (name, friend) => {
+    if (!out.has(name)) out.set(name, []);
+    if (!out.get(name).includes(friend)) out.get(name).push(friend);
+  };
+  for (const pair of Array.isArray(server?.Friends) ? server.Friends : []) {
+    if (!Array.isArray(pair) || pair[0] === pair[1] || !here.has(pair[0]) || !here.has(pair[1])) continue;
+    add(pair[0], pair[1]);
+    add(pair[1], pair[0]);
+  }
+  return out;
+}
+
 // The Live tab (Tabs.Live): the servers from MemoryStore with who's in each (personFor: players.js personOf,
 // their avatar and whether they're back; awayOf, whether they're tabbed out or AFK), and the 24-hour peak line. Each public server has the place to join it in
 // (its heartbeat's Place, else the game's start place `place`).
@@ -487,7 +504,8 @@ export function liveTab(game, read, servers, at = S.now(), personFor = (name) =>
   const rows = list.map((server) => {
     online += server.Players;
     if (server.Private) privateCount++;
-    const people = (Array.isArray(server.Names) ? server.Names : []).filter((name) => typeof name === 'string' && name).map((name) => ({ ...personFor(name, server), Away: awayOf(server, name, at) }));
+    const friends = friendsOf(server);
+    const people = (Array.isArray(server.Names) ? server.Names : []).filter((name) => typeof name === 'string' && name).map((name) => ({ ...personFor(name, server), Away: awayOf(server, name, at), ...(friends.has(name) ? { Friends: friends.get(name) } : {}) }));
     const away = { Tabbed: 0, Idle: 0 };
     for (const person of people) if (person.Away) away[person.Away.Kind]++;
     tabbed += away.Tabbed;

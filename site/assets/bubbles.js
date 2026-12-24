@@ -2,6 +2,7 @@
 // is for us (Fit, collector/src/ideal.js: time played, Robux, closeness to the ideal player), the bigger the bubble.
 // All of them fall towards the middle, the big ones hardest, and push each other away; now and then one shoves its
 // neighbours, so it never settles. A player who joins pops up, one who leaves goes in a puff.
+// Players in the same server who are friends on Roblox hang on a chain, so they stay close to each other.
 // Hover (or tap) for who it is, click for everything about them, drag to push the others around, let go to throw.
 //
 // The page is drawn again every 15 seconds, so there's one field, kept here: its canvas moves into the new page and
@@ -32,6 +33,33 @@ export function fieldScale(radii, width, height) {
   return area > 0 ? Math.min(2, Math.sqrt((FILL * width * height) / area)) : 1;
 }
 
+// Which friends get a chain between them, from everyone's Friends (names): enough to hold each group of friends
+// together, without a loop. With a chain between every two of them a big group could never lie still. Always the same
+// ones for the same players, at most three on one player while the group can still be joined up that way.
+const MAX_CHAINS = 3;
+export function chainsOf(people) {
+  const here = new Set(people.map(keyOf));
+  const pairs = people.flatMap((person) => (person.Friends || []).map((name) => [keyOf(person), name.toLowerCase()]))
+    .filter(([a, b]) => a < b && here.has(b))
+    .sort((x, y) => (x[0] + ' ' + x[1] < y[0] + ' ' + y[1] ? -1 : 1));
+  const group = new Map(), count = new Map(), out = [];
+  const top = (key) => {
+    while (group.has(key)) key = group.get(key);
+    return key;
+  };
+  for (const most of [MAX_CHAINS, Infinity]) {
+    for (const [a, b] of pairs) {
+      const from = top(a), to = top(b);
+      if (from === to || (count.get(a) || 0) >= most || (count.get(b) || 0) >= most) continue;
+      group.set(from, to);
+      count.set(a, (count.get(a) || 0) + 1);
+      count.set(b, (count.get(b) || 0) + 1);
+      out.push([a, b]);
+    }
+  }
+  return out;
+}
+
 function createField() {
   const canvas = h('canvas', { role: 'img' });
   const context = canvas.getContext('2d');
@@ -43,6 +71,7 @@ function createField() {
   const bubbles = new Map(); // key -> bubble
   let list = []; // the same, in the order they're drawn
   let puffs = [];
+  let chains = []; // [{ a, b }]: bubbles of friends
   let game = null, onOpen = null;
   let width = 0, height = 0, ratio = 1;
   let colors = {}, colorsAt = 0;
@@ -96,7 +125,7 @@ function createField() {
     const bubble = {
       person, key: keyOf(person), wait, pop: 0, popSpeed: 0, radius: 0, target: 0, picture: null, url: null,
       x: width / 2 + Math.cos(angle) * out * (width / 2), y: height / 2 + Math.sin(angle) * out * (height / 2),
-      vx: 0, vy: 0, phase: random(0, TAU), pace: random(0.25, 0.6),
+      vx: 0, vy: 0, phase: random(0, TAU), pace: random(0.25, 0.6), chained: new Set(), reeled: false, slip: 0,
     };
     bubbles.set(bubble.key, bubble);
     list.push(bubble);
@@ -106,6 +135,8 @@ function createField() {
   function leave(bubble) {
     bubbles.delete(bubble.key);
     list.splice(list.indexOf(bubble), 1);
+    chains = chains.filter((chain) => chain.a !== bubble && chain.b !== bubble);
+    for (const other of bubble.chained) other.chained.delete(bubble);
     if (held === bubble) held = null;
     if (grab?.bubble === bubble) grab = null;
     if (still.matches || bubble.pop < 0.2) return;
@@ -173,14 +204,56 @@ function createField() {
       }
       nextShove = clock + random(0.5, 1.3);
     }
-    collide();
-    collide();
+    // Quick to let go of the crowd, slow to push again: at the edge of a stretched chain they'd tremble otherwise
+    for (const bubble of list) {
+      bubble.slip += ((bubble.reeled ? 1 : 0) - bubble.slip) * (bubble.reeled ? 0.2 : 0.04);
+      bubble.reeled = false;
+    }
+    for (let round = 0; round < 2; round++) {
+      hold();
+      collide();
+    }
     for (const puff of puffs) puff.age += dt;
     puffs = puffs.filter((puff) => puff.age < 0.6);
   }
 
   // A thrown one hits as if it were much heavier, so it goes through the crowd instead of stopping at it
   const lightness = (bubble) => 1 / ((bubble.radius * bubble.radius + 1) * (bubble.flying > 0 ? 8 : 1));
+
+  // A chain's size, and how far apart it lets its two get (edge to edge): never so close that it can't be seen
+  const chainSize = (a, b) => Math.max(0.55, Math.min(1, (a.radius + b.radius) / 70));
+  const CHAIN_SHORT = 16, CHAIN_LONG = 30;
+
+  // Chains pull their two back together and push whoever is in between aside; the one under the pointer drags the other along
+  function hold() {
+    for (const { a, b } of chains) {
+      if (a.wait > 0 || b.wait > 0) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy) || 1;
+      const over = distance - (a.radius + b.radius + CHAIN_LONG * chainSize(a, b));
+      if (over <= 0) continue;
+      if (over > 12) a.reeled = b.reeled = true;
+      const wa = a === held ? 0 : lightness(a), wb = b === held ? 0 : lightness(b), weight = wa + wb;
+      const nx = dx / distance, ny = dy / distance;
+      const pull = Math.min(over * 0.3, 9) / weight; // from far away it reels them in instead of jumping
+      a.x += nx * pull * wa; a.y += ny * pull * wa;
+      b.x -= nx * pull * wb; b.y -= ny * pull * wb;
+      if (over > 12) for (const other of list) {
+        if (other === a || other === b || other === held || other.wait > 0) continue;
+        const ox = other.x - a.x, oy = other.y - a.y, along = ox * nx + oy * ny;
+        if (along <= 0 || along >= distance) continue;
+        const beside = oy * nx - ox * ny, room = other.radius + 6 - Math.abs(beside);
+        if (room <= 0) continue;
+        const aside = Math.min(room * 0.2, 3) * (beside < 0 ? -1 : 1);
+        other.x -= ny * aside;
+        other.y += nx * aside;
+      }
+      const parting = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (parting <= 0) continue;
+      const tug = parting / weight;
+      a.vx += nx * tug * wa; a.vy += ny * tug * wa;
+      b.vx -= nx * tug * wb; b.vy -= ny * tug * wb;
+    }
+  }
 
   function collide() {
     for (let i = 0; i < list.length; i++) {
@@ -189,7 +262,7 @@ function createField() {
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
         if (b.wait > 0) continue;
-        const room = a.radius + b.radius + 2;
+        const room = a.radius + b.radius + (a.chained.has(b) ? CHAIN_SHORT * chainSize(a, b) : 2);
         let dx = b.x - a.x, dy = b.y - a.y;
         if (dx > room || dx < -room || dy > room || dy < -room) continue;
         let distance = Math.hypot(dx, dy);
@@ -199,11 +272,13 @@ function createField() {
         // The bigger one moves less; the one under the pointer not at all
         const wa = a === held ? 0 : lightness(a), wb = b === held ? 0 : lightness(b);
         const weight = wa + wb;
-        const overlap = ((room - distance) * 0.6) / weight;
+        // On their way back to a friend they slip past the others, or two groups could hang in each other's chains
+        const slip = a.chained.has(b) ? 0 : Math.max(a.slip, b.slip);
+        const overlap = ((room - distance) * (0.6 - 0.45 * slip)) / weight;
         a.x -= nx * overlap * wa; a.y -= ny * overlap * wa;
         b.x += nx * overlap * wb; b.y += ny * overlap * wb;
         const closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (closing >= 0) continue;
+        if (closing >= 0 || slip > 0.5) continue;
         const bounce = (-1.45 * closing) / weight;
         a.vx -= nx * bounce * wa; a.vy -= ny * bounce * wa;
         b.vx += nx * bounce * wb; b.vy += ny * bounce * wb;
@@ -245,10 +320,34 @@ function createField() {
     context.stroke();
   }
 
+  // Links, flat and edge-on by turns, from one bubble's edge to the other's
+  function drawChain({ a, b }) {
+    if (a.wait > 0 || b.wait > 0) return;
+    const angle = Math.atan2(b.y - a.y, b.x - a.x), size = chainSize(a, b);
+    const from = a.radius - 3, length = Math.hypot(b.x - a.x, b.y - a.y) - from - b.radius + 3;
+    if (length <= 0) return;
+    const links = Math.max(3, Math.round(length / (7 * size)) | 1), each = length / links;
+    context.save();
+    context.translate(a.x, a.y);
+    context.rotate(angle);
+    context.lineCap = 'round';
+    context.strokeStyle = colors.soft;
+    for (let index = 0; index < links; index++) {
+      const x = from + (index + 0.5) * each;
+      context.beginPath();
+      context.lineWidth = (index % 2 ? 3 : 2) * size;
+      if (index % 2) { context.moveTo(x - each * 0.55, 0); context.lineTo(x + each * 0.55, 0); }
+      else context.ellipse(x, 0, each * 0.78, 4 * size, 0, 0, TAU);
+      context.stroke();
+    }
+    context.restore();
+  }
+
   function draw() {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
     context.imageSmoothingQuality = 'high';
+    for (const chain of chains) drawChain(chain);
     for (const bubble of list) {
       if (bubble.wait > 0 || bubble === held) continue;
       drawBubble(bubble, bubble.radius, bubble.person.Away ? 0.5 : 1);
@@ -280,6 +379,7 @@ function createField() {
     const name = person.DisplayName || person.Name;
     const fit = person.Fit;
     const kind = KIND_TEXT[person.Kind];
+    const friends = (person.Friends || []).map((name) => bubbles.get(name.toLowerCase())?.person).filter(Boolean).map((friend) => friend.DisplayName || friend.Name);
     return [
       h('div', { class: 'tooltip-title' }, name, name !== person.Name ? ` @${person.Name}` : '', kind ? `, ${kind}` : ''),
       ...(fit ? [
@@ -289,6 +389,7 @@ function createField() {
         row('Audience match', `${Math.round(fit.Audience * 100)}%`),
         row('Ring', RING_TEXT[fit.Ring]),
       ] : [h('div', { class: 'muted' }, person.Note || "Their save hasn't been read yet")]),
+      friends.length ? row('Friends here', friends.length > 2 ? `${friends.slice(0, 2).join(', ')} and ${friends.length - 2} more` : friends.join(', ')) : null,
     ];
   }
 
@@ -308,7 +409,7 @@ function createField() {
     if (!held || grab?.moved) { tooltip.hidden = true; tooltip.person = null; return; }
     if (tooltip.person !== held.person) {
       tooltip.person = held.person;
-      tooltip.replaceChildren(...describe(held.person));
+      tooltip.replaceChildren(...describe(held.person).filter(Boolean));
     }
     tooltip.hidden = false;
     // Above it, or below when there's no room above; never off the sides
@@ -441,6 +542,7 @@ function createField() {
         bubbles.clear();
         list = [];
         puffs = [];
+        chains = [];
         held = pointer = grab = null;
       }
       const now = new Map();
@@ -454,6 +556,9 @@ function createField() {
         bubble.person = person;
         loadPicture(bubble);
       }
+      chains = chainsOf(list.map((bubble) => bubble.person)).map(([a, b]) => ({ a: bubbles.get(a), b: bubbles.get(b) }));
+      for (const bubble of list) bubble.chained.clear();
+      for (const { a, b } of chains) { a.chained.add(b); b.chained.add(a); }
       rescale();
       empty.hidden = list.length > 0;
       canvas.setAttribute('aria-label', `${list.length} player${list.length === 1 ? '' : 's'} online as bubbles, bigger the better they are for us. The same players are listed by server below.`);

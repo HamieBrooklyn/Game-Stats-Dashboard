@@ -332,6 +332,7 @@ function bubblesPanel(game, servers, ctx) {
       h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot returning' }), 'Returning'),
       h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot new' }), 'New'),
       h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot unknown' }), 'Not read yet'),
+      people.some((person) => person.Friends?.length) ? h('span', { class: 'legend-item' }, 'Chained: friends on Roblox') : null,
       people.some((person) => person.Away) ? h('span', { class: 'legend-item' }, 'Faded: AFK or tabbed out') : null));
 }
 

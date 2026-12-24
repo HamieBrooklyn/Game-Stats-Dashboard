@@ -140,6 +140,15 @@ test('join server: the place the server runs in, else the game\'s start place; n
   assert.equal(places(null)['job-b'], null, 'no start place known yet');
 });
 
+test('friends: the heartbeat\'s pairs, both ways, only between players who are there', () => {
+  const at = 1_900_000_000;
+  const server = { Id: 'job-a', Players: 4, Names: ['Alpha', 'Beta', 'Gamma', 'Delta'], Version: 1, Uptime: 10, Fps: 60, Private: false, At: at };
+  const friendsIn = (Friends) => liveTab({ id: 'g' }, () => null, [{ ...server, Friends }], at).widgets.find((entry) => entry.Type === 'Servers').Servers[0].People.map((person) => person.Friends ?? null);
+  assert.deepEqual(friendsIn([['Beta', 'Alpha'], ['Alpha', 'Beta'], ['Gamma', 'Beta'], ['Gamma', 'Gone'], ['Delta', 'Delta'], 'Alpha', null]), [['Beta'], ['Alpha', 'Gamma'], ['Beta'], null]);
+  assert.deepEqual(friendsIn([]), [null, null, null, null]);
+  assert.deepEqual(friendsIn(undefined), [null, null, null, null], 'a game that doesn\'t send it');
+});
+
 test('a tick: names from the journey log and Roblox, avatars, saves; then the Live views', async () => {
   const db = tempDb();
   const at = S.now();
