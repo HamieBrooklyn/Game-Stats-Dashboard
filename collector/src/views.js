@@ -15,7 +15,7 @@ import { milestonesWidget, engagedWidget, engagedEntry, reachedOf } from './mile
 import { adsData, adsWidgets } from './ads.js';
 import { homeData, homeWidgets } from './home.js';
 import { personOf, playerDetail, tasteWidget } from './players.js';
-import { audienceData, audienceWidgets } from './ideal.js';
+import { audienceData, audienceWidgets, fitReader } from './ideal.js';
 import { isCached, mainGames } from './cached.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
@@ -143,7 +143,13 @@ function gameContext(game, games, db, sources, feed, at) {
   // "placeId"), which is also where the top bar's Join game goes
   const place = Number(game.placeId) || (db.peer ? db.peer(Number(game.universeId))?.place : null) || null;
   ctx.place = place;
-  ctx.live = liveTab(game, read, servers, at, db.player ? (name, server) => personOf(name, server, db, game, at) : undefined, place);
+  // Each player online with how good they are for us (Fit: ideal.js), the size of their bubble
+  const fit = db.player && db.promo && servers?.length ? fitReader(game, db) : () => null;
+  const personFor = (name, server) => {
+    const person = personOf(name, server, db, game, at);
+    return { ...person, Fit: fit(person.UserId) };
+  };
+  ctx.live = liveTab(game, read, servers, at, db.player ? personFor : undefined, place);
   // What its players favorited on Roblox, after the servers (players.js)
   if (db.favorites && !game.push) {
     const after = ctx.live.widgets.findIndex((widget) => widget.Type === 'Servers');

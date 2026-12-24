@@ -4,11 +4,13 @@
 // click again or "More" for everything their save says (a dialog). Click a server's name to see only it.
 // Who's AFK (no input for 2 minutes) or tabbed out (Roblox's window not focused) is dimmed, with a tag saying
 // for how long, and is a filter too (games on a Spotlight Admin copy that sends it).
+// Over them, everyone online as bubbles, bigger the better they are for us (bubbles.js).
 // The focus survives the page's 15-second refreshes. "Join server" (on a server, or a focused player) opens Roblox
 // in that very server. Below it, "Your players also like" (tasteWidget): the games
 // and genres they favorited on Roblox, for everyone, returning or new players, online now or over 7 days.
 
 import { format, h, timeAgo } from './format.js';
+import { bubbleField } from './bubbles.js';
 import { joinLink } from './games.js';
 import { stackPanel } from './ui.js';
 
@@ -317,7 +319,20 @@ export function serversWidget(widget, ctx = {}) {
       h('div', { class: `srv-grid${focus.server ? ' one' : ''}` }, cards)));
   };
   draw();
-  return root;
+  return h('div', { class: 'swap' }, bubblesPanel(game, servers, ctx), root);
+}
+
+// Everyone online as bubbles (bubbles.js), and what their size and colour say
+function bubblesPanel(game, servers, ctx) {
+  const people = servers.flatMap((server) => server.People);
+  return stackPanel("Who's playing",
+    h('p', { class: 'card-sub' }, 'The bigger the bubble, the better the player is for us: time played, Robux spent and how close they are to our ideal player. Click one for everything about them.'),
+    bubbleField(game, people, (person) => openPlayer(game, person, ctx)),
+    h('div', { class: 'legend' },
+      h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot returning' }), 'Returning'),
+      h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot new' }), 'New'),
+      h('span', { class: 'legend-item' }, h('span', { class: 'kind-dot unknown' }), 'Not read yet'),
+      people.some((person) => person.Away) ? h('span', { class: 'legend-item' }, 'Faded: AFK or tabbed out') : null));
 }
 
 // --- Your players also like: the games and genres they favorited on Roblox, everyone or returning or new ---

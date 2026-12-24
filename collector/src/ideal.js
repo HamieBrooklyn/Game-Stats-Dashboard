@@ -92,6 +92,50 @@ export function ringOf(match, signCount) {
   return 'casual';
 }
 
+// --- How good each player online is for us: the size of their bubble on the Live page ---
+
+// Out of 100: how long they've played, what they've spent, and how close they are to the ideal player (half their
+// taste, half the signs they show). Time and Robux count less the more there is, up to where it's full.
+export const FIT_WEIGHTS = { time: 30, robux: 30, audience: 40 };
+const FULL_MINUTES = 180;
+const FULL_ROBUX = 200;
+const TASTE = { strong: 1, some: 0.5, none: 0, unknown: 0 };
+const towards = (value, soft, full) => Math.min(1, Math.log1p(Math.max(0, value) / soft) / Math.log1p(full / soft));
+
+// farSteps null: nobody can go far yet, so it's out of three signs. taste null: their favorites are never read (a
+// friend's game), so closeness is their signs alone.
+export function fitOf(block, taste, farSteps) {
+  const shown = signsOf(block, farSteps);
+  const signs = Object.keys(shown).filter((id) => shown[id]);
+  const share = signs.length / (farSteps === null ? 3 : 4);
+  const audience = taste ? (TASTE[taste.match] + share) / 2 : share;
+  const score = FIT_WEIGHTS.time * towards((block.Playtime || 0) / 60, 10, FULL_MINUTES)
+    + FIT_WEIGHTS.robux * towards(block.Spent || 0, 5, FULL_ROBUX)
+    + FIT_WEIGHTS.audience * audience;
+  const match = taste?.match || 'unknown';
+  return { Score: Math.round(score), Audience: audience, Ring: ringOf(match, signs.length), Match: match };
+}
+
+// (user id) -> their fit in this game, or null while their save isn't read. For one build of the pages.
+export function fitReader(game, db) {
+  const farSteps = db.promo(game.id, 'rings')?.value?.farSteps ?? null;
+  const self = Number(game.universeId);
+  const peer = game.push || !game.universeId ? null : db.peer(self);
+  const genre = peer ? { l1: peer.l1, l2: peer.l2 } : null;
+  const infos = new Map();
+  const infoOf = (id) => {
+    if (!infos.has(id)) infos.set(id, db.favGame(id) || null);
+    return infos.get(id);
+  };
+  return (userId) => {
+    const row = userId === null || userId === undefined ? null : db.player(game.id, userId);
+    if (!row?.save) return null;
+    if (row.save.found && !row.save.block) return null; // a save without our stats says nothing
+    const taste = game.push ? null : matchOf(db.favorites(userId)?.games, self, genre, infoOf);
+    return fitOf(row.save.block || {}, taste, farSteps);
+  };
+}
+
 // A few of each ring's players for the picture (the newest first), in proportion, every ring with some
 export function sampleDots(dots, max = MAX_DOTS) {
   if (dots.length <= max) return { dots, sampled: false };

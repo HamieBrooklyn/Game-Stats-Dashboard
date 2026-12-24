@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { openDatabase } from '../src/db.js';
-import { matchOf, signsOf, ringOf, buildRings, sampleDots, sourceDays, sourceCounts, createIdeal, audienceData, audienceWidgets, stepsOf, quantile } from '../src/ideal.js';
+import { matchOf, signsOf, ringOf, buildRings, sampleDots, sourceDays, sourceCounts, createIdeal, audienceData, audienceWidgets, stepsOf, quantile, fitOf, fitReader } from '../src/ideal.js';
 import { buildViews } from '../src/views.js';
 import * as S from '../src/stats.js';
 
@@ -44,6 +44,34 @@ test('does the most: four signs, and the rings', () => {
   assert.equal(ringOf('none', 2), 'core');
   assert.equal(ringOf('unknown', 4), 'core', 'can\'t be ideal without knowing their taste');
   assert.equal(ringOf('some', 1), 'casual');
+});
+
+test('how good a player is for us: time, Robux and closeness to the ideal player', () => {
+  const taste = (match) => ({ match });
+  const best = fitOf(block({ Days: 2, Playtime: 3 * 3600, Spent: 200, Funnels: { A: { a: 1, b: 2 } } }), taste('strong'), 2);
+  assert.deepEqual(best, { Score: 100, Audience: 1, Ring: 'ideal', Match: 'strong' });
+  assert.equal(fitOf(block({ Days: 9, Playtime: 90 * 3600, Spent: 9000, Funnels: { A: { a: 1, b: 2 } } }), taste('strong'), 2).Score, 100, 'never over 100');
+  assert.deepEqual(fitOf({}, taste('unknown'), 2), { Score: 0, Audience: 0, Ring: 'casual', Match: 'unknown' }, 'a first visit with no save');
+  const score = (extra, match = 'none') => fitOf(block(extra), taste(match), 5).Score;
+  assert.ok(score({ Playtime: 1200 }) > score({ Playtime: 300 }), 'more time, bigger');
+  assert.ok(score({ Spent: 100 }) > score({ Spent: 10 }), 'more Robux, bigger');
+  assert.ok(score({}, 'strong') > score({}, 'some') && score({}, 'some') > score({}), 'closer taste, bigger');
+  assert.equal(fitOf(block({ Days: 2, Playtime: 1800, Spent: 5 }), null, null).Audience, 1, "a friend's game: the signs alone, without going far");
+});
+
+test('the fit of a player online: from their save and favorites, none while the save is unread', () => {
+  const saves = { 1: { read_at: 5, save: { found: true, block: block({ Days: 3 }) } }, 2: { read_at: 5, save: null }, 3: { read_at: 5, save: { found: false, block: null } }, 4: { read_at: 5, save: { found: true, block: null } } };
+  const db = {
+    promo: () => ({ value: { farSteps: 4 } }), peer: () => GENRE, favGame: infoOf,
+    player: (game, id) => saves[id], favorites: (id) => (id === 1 ? { games: [1, 2] } : undefined),
+  };
+  const fit = fitReader({ id: 'g', universeId: 99 }, db);
+  assert.equal(fit(1).Match, 'strong');
+  assert.equal(fit(1).Ring, 'core');
+  assert.equal(fit(2), null);
+  assert.equal(fit(3).Score, 0, 'a first visit');
+  assert.equal(fit(4), null, 'a save without our stats');
+  assert.equal(fit(null), null, 'not looked up yet');
 });
 
 const row = (id, extra = {}, games = null, back = 1) => ({ user_id: id, back, save: JSON.stringify({ found: true, block: block(extra) }), seen_at: 1000, games: games ? JSON.stringify(games) : null, name: `user${id}`, display_name: `User ${id}` });

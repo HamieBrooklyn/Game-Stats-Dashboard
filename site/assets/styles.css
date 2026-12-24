@@ -523,6 +523,9 @@ a.lane:focus-visible { outline-offset: -3px; }
 .kind-dot.returning, .pl-returning { --kind: var(--returning); }
 .kind-dot.new, .pl-new { --kind: var(--new); }
 .pl-unknown { --kind: var(--field); }
+.bubbles { position: relative; }
+.bubbles canvas { display: block; width: 100%; height: clamp(320px, 46cqi, 520px); touch-action: pan-y; }
+.bubbles-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; pointer-events: none; }
 .servers-head { display: grid; gap: 8px; }
 .src-filters-label { font-size: 13px; width: 116px; }
 .srv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(310px, 100%), 1fr)); gap: 10px; }
