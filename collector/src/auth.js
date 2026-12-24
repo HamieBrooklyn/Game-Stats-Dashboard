@@ -1,6 +1,6 @@
 // Who may see what. Two ways in:
 // - Sign in with Roblox (OAuth 2.0 + PKCE). While sign-up is open (a switch on the People page, on by default) anyone
-//   can, and adds their own games on the Setup page (pushed.js); while it's closed only members and people with an
+//   can, and adds their own games on the "Add a game" page (pushed.js); while it's closed only members and people with an
 //   invite (a single-use link the owner makes) get in. Somebody the owner removed can't come back until the owner
 //   lets them. A member sees the games they added and the ones the owner gives them. The Roblox token is used once
 //   (who they are) and then revoked: nothing of it is kept.

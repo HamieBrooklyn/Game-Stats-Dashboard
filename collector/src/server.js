@@ -62,7 +62,7 @@ function loadSite(siteDir) {
 
 // auth: createAuth(...) (auth.js). getView(pathname, params, principal) answers a view for that person or null.
 // (Given only `secret`, it's the secret alone, with no Roblox sign-in: for tests and the demo.)
-// pushed, setup: friends' games and the Setup page (pushed.js, setup.js).
+// pushed, setup: friends' games and the "Add a game" page (pushed.js, setup.js).
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
 export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup }) {
@@ -204,7 +204,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         const owner = setup.whoseCode(bearer(request));
         if (!owner) {
           recordFail(address);
-          return send(response, 401, { error: "This setup code doesn't work (any more). Copy the message on the Setup page again." });
+          return send(response, 401, { error: "This setup code doesn't work (any more). Copy a new message on the Add a game page." });
         }
         if (url.pathname === '/v1/ai/games' && request.method === 'GET') return send(response, 200, setup.aiGames(owner));
         if (url.pathname === '/v1/ai/connect' && request.method === 'POST' && isJson(request)) {

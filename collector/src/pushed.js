@@ -1,4 +1,4 @@
-// Friends' games: other people's games, added on the Setup page, that send their own stats here. (Ours are read from
+// Friends' games: other people's games, added on the "Add a game" page, that send their own stats here. (Ours are read from
 // Roblox with the collector's key, poller.js. A friend can't give us a key: Roblox says never to share one.) The
 // game has the Game Stats package (its own repo), and one of its servers posts to /v1/ingest every 30 seconds with
 // the game's connection code. The answer says what's missing (`want`), so a game catches up by itself after the
@@ -240,7 +240,7 @@ export function createPushed({ db, minutes = null, log = () => {}, onChange = ()
   function receive(code, body) {
     const at = now();
     const game = byCode.get(sha256(code));
-    if (!game) return { status: 401, body: { error: "This connection code doesn't work (any more). Get a new one on the Setup page." } };
+    if (!game) return { status: 401, body: { error: "This connection code doesn't work (any more). Get a new one on the Add a game page." } };
     if (!owns(game.addedBy)) return { status: 403, body: { error: 'Whoever added this game is no longer on the dashboard.' } };
     if (!run.has(game.id)) run.set(game.id, { tokens: 20, at, feedbackAt: 0, feedbackAllAt: 0, milestonesAt: 0 });
     const mine = run.get(game.id);

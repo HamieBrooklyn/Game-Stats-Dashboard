@@ -159,7 +159,7 @@ const site = http.createServer((request, response) => {
   fs.createReadStream(file).pipe(response);
 });
 
-// What the Setup page looks up on Roblox, made up (the demo's people aren't real accounts)
+// What the "Add a game" page looks up on Roblox, made up (the demo's people aren't real accounts)
 function fakeRoblox() {
   const real = globalThis.fetch;
   const game = (id, name) => ({ id, name, rootPlace: { id: id * 10 }, updated: new Date().toISOString() });

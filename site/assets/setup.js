@@ -1,4 +1,4 @@
-// The Setup page: pick your games, send one message to your AI, and see each game connect (collector/src/setup.js).
+// The "Add a game" page: pick your games, send one message to your AI, and see each game connect (collector/src/setup.js).
 // The three panels are the three steps, in order; each one's block fills in once it's done.
 
 import { h, timeAgo } from './format.js';

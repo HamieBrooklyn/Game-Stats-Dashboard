@@ -1,4 +1,4 @@
-// The Setup page: a member picks their games, copies one message for their AI, and sees when each game's stats start
+// The "Add a game" page: a member picks their games, copies one message for their AI, and sees when each game's stats start
 // coming in. And what the AI uses while it works (/v1/ai/...), with the setup code from that message: which games
 // there are, a connection code for the one it's adding to, and whether the game has been heard. A setup code belongs
 // to one person, only reaches the games they added, and works for two days.

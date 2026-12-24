@@ -111,7 +111,7 @@ export function main() {
     }
   };
 
-  // Friends' games: added on the Setup page, they send their own stats (pushed.js). Never counted with ours.
+  // Friends' games: added on the "Add a game" page, they send their own stats (pushed.js). Never counted with ours.
   const pushed = createPushed({ db, minutes, log, onChange: (id) => touch(id), owns: (id) => Boolean(db.member(id)) });
   const every = () => [...games, ...pushed.games];
   // What the owner's list shows of them. One that can't be shown is left out: it never stops our own pages.

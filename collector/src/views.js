@@ -58,7 +58,7 @@ export function gameStatus(game, sources, read, at) {
 // (or none can reach the dashboard), never an error.
 function pushedStatus(game, sources, at) {
   const heard = sources.find((row) => row.game === game.id && row.source === 'live')?.ok_at;
-  if (!heard) return { state: 'pending', label: 'Waiting for the game', detail: 'Its servers have sent nothing yet. See Setup.' };
+  if (!heard) return { state: 'pending', label: 'Waiting for the game', detail: 'Its servers have sent nothing yet. See Add a game.' };
   if (at - heard > LIVE_STALE) return { state: 'idle', label: 'No servers', detail: 'Its servers send the stats, and none is running (or none can reach the dashboard).' };
   return { state: 'ok', label: 'Live', detail: 'Its servers are sending stats' };
 }

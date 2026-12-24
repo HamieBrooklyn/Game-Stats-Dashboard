@@ -1,4 +1,4 @@
-// Which Roblox games someone may add on the Setup page, from Roblox's public data (no key, no permissions asked):
+// Which Roblox games someone may add on the "Add a game" page, from Roblox's public data (no key, no permissions asked):
 // their own games, and the games of groups they have a role in (above the plain member one). A game that isn't listed
 // (unlisted, or in a group where they're only a member) can be added by its link, when it's theirs or their group's.
 
