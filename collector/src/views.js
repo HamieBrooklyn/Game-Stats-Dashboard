@@ -17,6 +17,7 @@ import { homeData, homeWidgets } from './home.js';
 import { personOf, playerDetail, tasteWidget } from './players.js';
 import { audienceData, audienceWidgets, fitReader } from './ideal.js';
 import { isCached, mainGames } from './cached.js';
+import { gameEvents } from './nextevent.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -122,8 +123,10 @@ function gameContext(game, games, db, sources, feed, at) {
   // Live servers only while fresh: an old count is never shown as "playing now"
   const liveEntry = db.entry(game.id, '$live');
   const servers = liveEntry && liveEntry.fetchedAt >= at - (game.push ? LIVE_STALE : LIVE_STALE / 2) ? liveEntry.value : null;
-  const base = { game: { id: game.id, name: game.name, slot: game.slot, icon: game.icon || null, thumbs: game.thumbs || [] }, status, at, utc: true };
-  const ctx = { game, read, status, base, servers };
+  // Its next Roblox event and whether the update for it is on every server (nextevent.js)
+  const events = gameEvents(game, db, servers, at);
+  const base = { game: { id: game.id, name: game.name, slot: game.slot, icon: game.icon || null, thumbs: game.thumbs || [], events }, status, at, utc: true };
+  const ctx = { game, read, status, base, servers, events };
   if (!game.universeId) return ctx;
   // Item history and suggestions use the 60 days of day buckets (the 30d range and the one before it), whatever
   // the range shown
@@ -221,7 +224,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       d1: t && t.d1Size > 0 ? t.d1Back / t.d1Size : null,
       spark: t ? t.activeSeries : [], labels: t ? t.labels : [],
       since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
-      released: row.launch?.Released ?? null, daysLive: row.launch?.Live ?? null,
+      released: row.launch?.Released ?? null, daysLive: row.launch?.Live ?? null, events: row.events ?? null,
       ...(row.game.push ? { friend: true } : {}),
     };
   };
@@ -265,7 +268,7 @@ function prepare(games, db, at) {
   const contexts = games.map((game) => gameContext(game, games, db, sources, feed, at));
   // A game whose panel sends nothing yet has no count: an empty server list there isn't "0 playing"
   const reports = (ctx) => ctx.live && ctx.status.state !== 'empty';
-  const rowOf = (ctx) => ({ game: ctx.game, status: ctx.status, online: reports(ctx) ? ctx.live.online : null, servers: reports(ctx) ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, away: ctx.live ? ctx.live.away : null, launch: ctx.launch || null, place: ctx.place || null });
+  const rowOf = (ctx) => ({ game: ctx.game, status: ctx.status, online: reports(ctx) ? ctx.live.online : null, servers: reports(ctx) ? ctx.live.servers : null, returning: ctx.live ? ctx.live.returning : null, away: ctx.live ? ctx.live.away : null, launch: ctx.launch, events: ctx.events || null, place: ctx.place || null });
   const main = mainGames(games, db);
   const shown = new Set(main.map((game) => game.id));
   const gameRows = contexts.filter((ctx) => shown.has(ctx.game.id)).map(rowOf);
@@ -288,7 +291,7 @@ export function friendRow(game, db, at = S.now()) {
   return {
     id: game.id, name: game.name, slot: game.slot, icon: game.icon || null, thumbs: game.thumbs || [], place: Number(game.placeId) || null,
     status: gameStatus(game, db.sources(), () => undefined, at),
-    online: servers ? servers.reduce((sum, server) => sum + (server.Players || 0), 0) : null, servers: servers ? servers.length : null, friend: true,
+    online: servers ? servers.reduce((sum, server) => sum + (server.Players || 0), 0) : null, servers: servers ? servers.length : null, events: gameEvents(game, db, servers, at), friend: true,
   };
 }
 

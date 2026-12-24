@@ -3,6 +3,7 @@
 // under it, and the masthead over a game's pages.
 
 import { format, h } from './format.js';
+import { eventTag } from './events.js';
 
 let byId = new Map();
 let byName = new Map();
@@ -53,24 +54,24 @@ const playing = (online) => (Number.isFinite(online) ? format(online, 'int') : '
 let cachedOpen = false;
 let friendsOpen = false;
 export function drawRail(host, { games, cached, friends = [], current, adding = false, total, link, bringOut }) {
-  const row = (id, mark, name, online, title) => h('a', { class: 'rail-game', href: link(id), title: title || null, 'aria-current': id === current ? 'true' : null },
-    mark, h('span', { class: 'rail-name' }, name), h('span', { class: `rail-now${online ? '' : ' none'}`, title: Number.isFinite(online) ? `${online} playing now` : 'No count right now' }, playing(online)));
+  const row = (id, mark, name, online, title, game = null) => h('a', { class: 'rail-game', href: link(id), title: title || null, 'aria-current': id === current ? 'true' : null },
+    mark, h('span', { class: 'rail-about' }, h('span', { class: 'rail-name' }, name), eventTag(game)), h('span', { class: `rail-now${online ? '' : ' none'}`, title: Number.isFinite(online) ? `${online} playing now` : 'No count right now' }, playing(online)));
   const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
   const all = h('span', { class: 'all-mark', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'));
-  const nodes = [row('all', all, 'All games', total), ...games.map((game) => row(game.id, gameMark(game, 32), shortName(game.name), game.online, game.name))];
+  const nodes = [row('all', all, 'All games', total), ...games.map((game) => row(game.id, gameMark(game, 32), shortName(game.name), game.online, game.name, game))];
   if (cached.length) {
     const inside = cached.some((game) => game.id === current);
     const box = h('details', { class: 'rail-cached', open: cachedOpen || inside, ontoggle: (event) => { cachedOpen = event.currentTarget.open; } },
       h('summary', {}, 'Cached', h('span', { class: 'rail-now none' }, String(cached.length))),
       cached.map((game) => h('div', { class: 'rail-cached-row' },
-        row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name),
+        row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name, game),
         bringOut ? h('button', { class: 'button small', type: 'button', title: `Show ${game.name} in the main list again`, onclick: () => bringOut(game) }, 'Bring out') : null)));
     nodes.push(box);
   }
   if (friends.length) {
     nodes.push(h('details', { class: 'rail-cached', open: friendsOpen || friends.some((game) => game.id === current), ontoggle: (event) => { friendsOpen = event.currentTarget.open; } },
       h('summary', {}, "Friends' games", h('span', { class: 'rail-now none' }, String(friends.length))),
-      friends.map((game) => h('div', { class: 'rail-cached-row' }, row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name)))));
+      friends.map((game) => h('div', { class: 'rail-cached-row' }, row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name, game)))));
   }
   nodes.push(h('a', { class: 'rail-game rail-add', href: '#/setup', 'aria-current': adding ? 'true' : null }, h('span', { class: 'add-mark', 'aria-hidden': 'true' }), h('span', { class: 'rail-name' }, 'Add a game')));
   host.replaceChildren(...nodes);
@@ -112,7 +113,8 @@ export function masthead(game, status, { launch = null, actions = [], tall = fal
   root.append(h('div', { class: 'mast-body' },
     h('div', { class: 'mast-top' }, gameMark(game, tall ? 72 : 48),
       h('div', { class: 'mast-title' }, h('h1', {}, game.name),
-        h('span', { class: 'mast-status', title: status.detail || null }, h('span', { class: `dot ${status.state}` }), status.state === 'ok' ? 'Live' : `${status.label}. ${status.detail || ''}`))),
+        h('span', { class: 'mast-status', title: status.detail || null }, h('span', { class: `dot ${status.state}` }), status.state === 'ok' ? 'Live' : `${status.label}. ${status.detail || ''}`),
+        game.events ? h('div', { class: 'mast-event' }, eventTag(game, { button: true, long: true }) || 'No event coming up') : null)),
     h('dl', { class: 'mast-facts' }, facts),
     h('div', { class: 'mast-actions' }, actions)));
   return root;

@@ -24,6 +24,7 @@
 
 import crypto from 'node:crypto';
 import * as S from './stats.js';
+import { EVENTS, detailsOf } from './nextevent.js';
 
 const API = process.env.CREATOR_HUB_BASE || 'https://apis.roblox.com';
 const TICK = 60;
@@ -35,7 +36,6 @@ const MAX_ICONS = 30;
 export const MAX_IMAGE = 4 * 1024 * 1024;
 const MAX_PREVIEW = 80 * 1024;
 const PLAN = 'iconPlan';
-const EVENTS = 'iconEvents';
 const EVENTS_BACK = 90 * 86400; // past events are read too, for their names (an icon can be for every event of a name)
 
 // --- Images ---
@@ -158,12 +158,12 @@ export function timeline(plan, events, from, to) {
   return steps;
 }
 
-// Roblox's events -> [{ id, title, start, end, visibility }]
+// Roblox's events -> [{ id, title, start, end, visibility, subtitle?, about?, picture? }]
 export function parseEvents(body) {
   const time = (value) => Math.floor(Date.parse(value) / 1000);
   return (body?.gameEvents || []).map((event) => ({
     id: String(event.id), title: String(event.title || event.displayTitle || 'Event').trim(),
-    start: time(event.startTime), end: time(event.endTime), visibility: event.visibility || null,
+    start: time(event.startTime), end: time(event.endTime), visibility: event.visibility || null, ...detailsOf(event),
   })).filter((event) => Number.isFinite(event.start) && Number.isFinite(event.end) && event.end > event.start);
 }
 
@@ -234,7 +234,7 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
       const list = [];
       let token = '';
       for (let page = 0; page < 5; page++) {
-        const query = `endsAfter=${encodeURIComponent(new Date(since * 1000).toISOString())}&pageSize=50&fields=id,title,startTime,endTime,visibility${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`;
+        const query = `endsAfter=${encodeURIComponent(new Date(since * 1000).toISOString())}&pageSize=50&fields=id,title,subtitle,description,thumbnails,startTime,endTime,visibility${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`;
         const body = await request('GET', `/virtual-events/v3/universes/${universe}/game-events?${query}`);
         list.push(...parseEvents(body));
         token = body.nextPageToken;

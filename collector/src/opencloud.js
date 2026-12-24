@@ -83,6 +83,25 @@ export function createClient(apiKey, { onRequest } = {}) {
       } while (cursor);
       return keys;
     },
+    // A place's newest published version: { version, at }, or null when none was found. Its versions come newest first,
+    // with every save that was never published in between, so it's looked for page by page, as far back as `known`.
+    async publishedVersion(place, known = 0) {
+      let token = '';
+      for (let page = 0; page < 6; page++) {
+        const params = new URLSearchParams({ maxPageSize: '50' });
+        if (token) params.set('pageToken', token);
+        const body = await request(`place ${place}`, `/assets/v1/assets/${place}/versions?${params}`);
+        for (const entry of body?.assetVersions || []) {
+          const version = Number(/\/versions\/(\d+)$/.exec(entry.path || '')?.[1]);
+          if (!version) continue;
+          if (entry.published) return { version, at: Math.floor(Date.parse(entry.createTime) / 1000) || null };
+          if (version <= known) return null;
+        }
+        token = body?.nextPageToken || '';
+        if (!token) return null;
+      }
+      return null;
+    },
     // Every item of a MemoryStore sorted map: [{ id, value }] (paged, 100 at a time; the response is
     // { items: [{ id, value, ... }], nextPageToken })
     async sortedMapItems(universeId, map) {

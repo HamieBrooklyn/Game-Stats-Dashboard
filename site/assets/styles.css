@@ -324,6 +324,50 @@ a.lane:focus-visible { outline-offset: -3px; }
 .mast-dots button::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: rgb(255 255 255 / .6); box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
 .mast-dots button[aria-pressed="true"]::before { background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .35), 0 0 0 3px rgb(255 255 255 / .55); }
 
+/* --- The next event: its tag, and the card with the event --- */
+.rail-about { display: grid; justify-items: start; gap: 3px; min-width: 0; }
+.event-tag { display: inline-flex; align-items: center; gap: 6px; min-height: 20px; padding: 0 7px; border: 0; border-radius: 5px; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink-2); font-size: 12px; font-weight: 550; font-stretch: 95%; line-height: 1.3; white-space: nowrap; }
+.event-tag b { font-weight: 650; color: var(--ink); }
+.event-tag.near { background: var(--ink); color: var(--plate); }
+.event-tag.near b { color: inherit; }
+button.event-tag { position: relative; }
+button.event-tag::after { content: ""; position: absolute; inset: -8px 0; }
+button.event-tag:hover { background: color-mix(in srgb, var(--ink) 15%, transparent); }
+button.event-tag.near:hover { background: color-mix(in srgb, var(--ink) 86%, var(--plate)); }
+.update-mark { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; }
+.update-mark.full { background: currentColor; }
+.update-mark.half { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.update-mark.unsure { border-style: dotted; }
+.update-mark.wrong { border-radius: 2px; background: currentColor; transform: rotate(45deg) scale(.85); }
+.update-mark.good { color: var(--success); }
+.update-mark.warn { color: var(--warning); }
+.update-mark.bad { color: var(--error); }
+/* On the dark "soon" tag the marks take the other theme's colours */
+.event-tag.near .update-mark.good { color: light-dark(#43c587, #0b7a48); }
+.event-tag.near .update-mark.warn { color: light-dark(#eab04e, #96590a); }
+.event-tag.near .update-mark.bad { color: light-dark(#ff8585, #bd2a34); }
+.mast-event { margin-top: 8px; font-size: 13px; text-shadow: 0 0 10px var(--mast); }
+.mast .event-tag, .mast .event-tag:hover { min-height: 28px; padding: 0 10px; border-radius: 6px; background: #fff; color: #1b2024; font-size: 13px; text-shadow: none; flex-wrap: wrap; max-width: 100%; white-space: normal; text-align: left; }
+.mast .event-tag b { color: inherit; }
+.mast button.event-tag:hover, .mast button.event-tag.near:hover { background: #e9ecee; }
+.mast .update-mark.good { color: #0b7a48 !important; }
+.mast .update-mark.warn { color: #96590a !important; }
+.mast .update-mark.bad { color: #bd2a34 !important; }
+.event-tag-state { padding-left: 8px; border-left: 1px solid #c4cbd0; }
+.event-card { position: fixed; inset: auto; margin: 0; padding: 0; width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; border: 0; border-radius: var(--radius); background: var(--plate); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgb(0 0 0 / .28); font-size: 13px; }
+.event-art { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--plate-2); }
+.event-body { display: grid; gap: 6px; padding: 14px 16px; }
+.event-card h3 { font-size: 17px; line-height: 1.25; font-weight: 700; font-stretch: 108%; text-wrap: balance; }
+.event-when { color: var(--ink-2); }
+.event-when strong { display: block; color: var(--ink); }
+.event-sub { font-weight: 550; }
+.event-about { color: var(--ink-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; white-space: pre-line; }
+.event-update { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; margin: 4px 0; padding: 10px 12px; border-radius: var(--radius-s); background: var(--plate-2); }
+.event-update .update-mark { margin-top: 4px; width: 12px; height: 12px; }
+.event-update p { color: var(--ink-2); }
+.event-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); }
+.event-foot a { color: var(--ink); font-weight: 600; }
+
 /* --- Charts --- */
 .trends { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 28px 32px; }
 .trend { min-width: 0; }
@@ -888,6 +932,7 @@ dialog.player-dialog { width: min(780px, calc(100vw - 28px)); }
   .mast:not(.tall) .game-icon { width: 40px !important; height: 40px !important; }
   .mast:not(.tall) h1 { font-size: 18px; }
   .mast:not(.tall) .mast-top { gap: 12px; }
+  .mast .event-tag { padding: 4px 9px; gap: 2px 6px; }
   .mast-actions .button { height: 40px; }
   .board-overlay i:nth-of-type(even), .board-ticks span:nth-child(even):not(.board-time) { display: none; }
   .fstep, .funnel-pairs .fstep { grid-template-columns: minmax(0, 1fr) 54px 54px 54px; grid-template-areas: "label label label label" "bar n p d"; gap: 2px 8px; }

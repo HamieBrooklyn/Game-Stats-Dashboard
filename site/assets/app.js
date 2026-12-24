@@ -6,6 +6,7 @@ import { sparkline } from './charts.js';
 import { renderWidgets, figures } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
+import { eventTag } from './events.js';
 import { setGames, gameMark, gameLabel, joinLink, shortName, drawRail, masthead } from './games.js';
 import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
@@ -461,7 +462,7 @@ function engagedContext() {
 // A row of a table that goes to a game's page
 const rowLink = (page, game) => ({
   class: 'row-link', tabindex: '0',
-  onclick: (event) => { if (!event.target.closest('a')) go(page, game.id); },
+  onclick: (event) => { if (!event.target.closest('a, button')) go(page, game.id); },
   onkeydown: (event) => { if (event.key === 'Enter' && event.target === event.currentTarget) go(page, game.id); },
 });
 const gameLink = (page, game, size) => h('a', { class: 'game-link', href: withGame(page, game.id), tabindex: '-1' }, gameLabel(game, size));
@@ -474,6 +475,7 @@ function gamesTable(games) {
     column('players', 'Players', 'int'), column('newPlayers', 'New', 'int'), column('avgSession', 'Average session', 'dur'),
     column('robux', 'Robux', 'robux'), column('d1', 'D1', 'pct', 'New players back the next day'),
     { ...column('daysLive', 'Days live', 'int'), cell: (game) => h('span', { title: game.released !== null ? `Released ${dayText(game.released)} (UTC)` : 'Not released yet' }, format(game.daysLive, 'int')) },
+    { key: 'event', name: 'Next event', title: "When it starts, and whether its update is on every server", value: (game) => game.events?.next?.start ?? null, cell: (game) => eventTag(game, { button: true }) || '—' },
     { key: 'spark', name: 'Players each day', sortable: false, cell: (game) => (game.spark.length > 1 ? sparkline(game.spark, gameColor(game)) : '') },
     ...(state.range === 'update' ? [{
       key: 'since', name: 'Since', value: (game) => game.since?.at ?? null,

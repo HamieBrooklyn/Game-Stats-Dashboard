@@ -26,6 +26,7 @@ import { createPlayers } from './players.js';
 import { publicJson } from './peers.js';
 import { createLooks } from './looks.js';
 import { createIcons, createCreatorClient } from './icons.js';
+import { createNextEvents } from './nextevent.js';
 import * as S from './stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -131,6 +132,9 @@ export function main() {
   // Scheduled icons: put on before or during each Roblox event, the primary one back after (icons.js)
   const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
+  // Each game's next event, and whether its update is published and on every server (nextevent.js)
+  const nextEvents = createNextEvents({ games, pushed: pushed.games, db, client, fetchJson: publicJson, cookie: Boolean(cookie), log, onChange: () => { pushed.games.forEach((game) => touch(game.id)); rebuild(); } });
+
   const health = () => healthOf(games, db, S.now(), builder.builtAt());
 
   const auth = createAuth({
@@ -193,6 +197,7 @@ export function main() {
   pushedLooks.start();
   pushed.start();
   icons.start();
+  nextEvents.start();
   peers.start();
   analytics.start();
   audience.start();
@@ -230,6 +235,7 @@ export function main() {
     pushedLooks.stop();
     pushed.stop();
     icons.stop();
+    nextEvents.stop();
     peers.stop();
     analytics.stop();
     audience.stop();

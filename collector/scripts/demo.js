@@ -100,6 +100,13 @@ function gameStore(scale) {
 }
 
 const universes = { 101: gameStore(1), 102: gameStore(0.35) };
+// Roblox events: the first game's is on 2 of its 3 servers, the second's isn't published yet, the friend's can't be told
+const EVENTS = {
+  101: [['501', '🎄 Christmas Car Show', AT + 2 * 86400 + 4000, 3600, 'Three new cars under the tree'], ['502', '🎆 New Year Parade', AT + 8 * 86400, 7200, '']],
+  102: [['503', 'The Golden Factory opens', AT + 5 * 3600, 3600, 'A new zone, live'], ['504', 'Cocoa Week', AT - 86400, 3 * 86400, '']],
+  103: [['505', 'Floor 100', AT + 20 * 86400, 3600, '']],
+};
+const HAS = { 1010: 501, 1011: 501, 1020: 0 }; // server -> the event it has the code for
 const sams = gameStore(0.6); // a friend's game: it isn't read, it sends its own (pushed.js)
 const feedback = {
   Meta: { Count: 6 },
@@ -136,9 +143,11 @@ const fake = http.createServer((request, response) => {
     return key in source ? json(200, source[key]) : json(404, {});
   }
   if (url.pathname.endsWith('/entries')) return json(200, { keys: Object.keys(store).filter((key) => key.startsWith(url.searchParams.get('prefix'))).map((key) => ({ key })) });
+  // The start places' published versions
+  if (url.pathname.startsWith('/assets/v1/assets/')) return json(200, { assetVersions: [{ path: 'assets/1/versions/13', createTime: new Date(AT * 1000).toISOString() }, { path: 'assets/1/versions/12', createTime: new Date((AT - 3 * 3600) * 1000).toISOString(), published: true }] });
   if (url.pathname.includes('/memory-store/')) {
     const count = universe === 101 ? 3 : 1;
-    return json(200, { items: Array.from({ length: count }, (_, index) => ({ id: `s:${universe}${index}`, value: { Id: `${universe}${index}abcdef`, Players: int(4, 20), Names: [], Version: 12 - (index === 2 ? 1 : 0), Uptime: int(300, 40000), Fps: int(55, 60), Private: false, At: Math.floor(Date.now() / 1000) } })) });
+    return json(200, { items: Array.from({ length: count }, (_, index) => ({ id: `s:${universe}${index}`, value: { Id: `${universe}${index}abcdef`, Players: int(4, 20), Names: [], Version: 12 - (index === 2 ? 1 : 0), ...(`${universe}${index}` in HAS ? { Events: HAS[`${universe}${index}`] ? [{ Id: '501', Start: EVENTS[101][0][2] }] : [] } : {}), Uptime: int(300, 40000), Fps: int(55, 60), Private: false, At: Math.floor(Date.now() / 1000) } })) });
   }
   return json(404, {});
 });
@@ -167,7 +176,9 @@ function fakeRoblox() {
     const { host, pathname } = new URL(String(url));
     if (!host.endsWith('roblox.com')) return real(url, options);
     let data = [];
-    if (pathname.endsWith('/groups/roles')) data = [{ group: { id: 5, name: 'Blue Hat Studio' }, role: { rank: 200 } }];
+    const events = EVENTS[/^\/virtual-events\/v1\/universes\/(\d+)\//.exec(pathname)?.[1]];
+    if (events) data = events.map(([id, title, start, seconds, subtitle]) => ({ id, title, subtitle, description: 'Everyone in the game sees it at the same moment. Be there when the doors open.', eventStatus: 'active', eventVisibility: 'public', eventTime: { startUtc: new Date(start * 1000).toISOString(), endUtc: new Date((start + seconds) * 1000).toISOString() } }));
+    else if (pathname.endsWith('/groups/roles')) data = [{ group: { id: 5, name: 'Blue Hat Studio' }, role: { rank: 200 } }];
     else if (/^\/v2\/users\/7\/games/.test(pathname)) data = [game(103, "Sam's Tower"), game(104, 'Obby of Doom'), game(105, '[UPD] Pet Bakery 🧁')];
     else if (/^\/v2\/users\/8\/games/.test(pathname)) data = [game(106, 'Kart Kingdom'), game(107, 'Hide and Seek Mansion')];
     else if (/^\/v2\/groups/.test(pathname)) data = [game(108, 'Blue Hat Tycoon')];
@@ -199,13 +210,14 @@ fake.listen(8099, '127.0.0.1', async () => {
   const gamesFile = path.join(dir, 'games.json');
   fs.writeFileSync(gamesFile, JSON.stringify([
     { id: 'roll-a-car-show', name: 'Roll a Car Show', universeId: 101, placeId: 107364761548326, store: 'Stats_v1', liveMap: 'StatsLive_v1', journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
-    { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, slot: 2 },
+    { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, placeId: 110607459043846, slot: 2 },
     { id: 'keyboard-farm', name: 'Keyboard Farm', universeId: null, slot: 5 },
     { id: 'brand-new', name: 'Brand New Project', universeId: null, slot: 6, cached: true },
   ]));
   Object.assign(process.env, {
     OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',
     ALLOWED_ORIGINS: 'http://127.0.0.1:8091', GAMES_FILE: gamesFile, DATA_DIR: dir, PORT: API_PORT,
+    ROBLOX_CREATOR_COOKIE: '', // never the real one from collector/.env
   });
   // 24 hours of online samples, as if the collector had been running
   const { openDatabase } = await import('../src/db.js');
