@@ -6,7 +6,7 @@ import { sparkline } from './charts.js';
 import { renderWidgets, figures } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
-import { eventTag } from './events.js';
+import { eventTag } from './upcoming.js';
 import { setGames, gameMark, gameLabel, joinLink, shortName, drawRail, masthead } from './games.js';
 import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
@@ -14,6 +14,8 @@ import { board } from './board.js';
 import { buildBricks } from './bricks.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
 import { setupPage, setupBusy, leaveSetup } from './setup.js';
+
+window.statsStarted?.(); // every file is here (boot.js)
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
 const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People', setup: 'Add a game' };
@@ -52,6 +54,7 @@ const connectionPhone = document.getElementById('connection-phone');
 // --- Sign-in and the API ---
 // Roblox sign-in leaves an HttpOnly cookie (sent with every request); the owner's secret gives a token kept in
 // sessionStorage (this tab only) and sent as a Bearer header. ETags: unchanged views aren't sent again.
+const TIMEOUT = 30000; // ms: a request that hangs is tried again
 const cache = new Map(); // path -> { etag, data }
 let signingIn = null;
 let me = null; // { name, role, games (null = every game), roblox }
@@ -78,8 +81,8 @@ const AUTH_ERRORS = {
 const authHeaders = () => (sessionStorage.getItem('session') ? { Authorization: `Bearer ${sessionStorage.getItem('session')}` } : {});
 
 async function loadMe() {
-  const response = await fetch(`${API}/v1/me`, { headers: authHeaders(), cache: 'no-store' }).catch(() => null);
-  if (!response) throw new Error("Can't reach the collector. Is the Mac on?");
+  const response = await fetch(`${API}/v1/me`, { headers: authHeaders(), cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) }).catch(() => null);
+  if (!response || response.status >= 500) throw new Error("Can't reach the collector. Is the Mac on?");
   me = response.ok ? await response.json() : null;
   return me;
 }
@@ -141,7 +144,7 @@ async function api(path) {
   if (cached) headers['If-None-Match'] = cached.etag;
   let response;
   try {
-    response = await fetch(`${API}${path}`, { headers, cache: 'no-store' });
+    response = await fetch(`${API}${path}`, { headers, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) });
   } catch {
     setConnection('error', "Can't reach the collector");
     throw new Error("Can't reach the collector. Is the Mac on and the tunnel running?");
@@ -157,7 +160,7 @@ async function api(path) {
     return { data: cached.data, changed: false };
   }
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `The collector answered ${response.status}.`);
-  const data = await response.json();
+  const data = await response.json().catch(() => { throw new Error("The collector's answer was cut off."); });
   cache.set(path, { etag: response.headers.get('ETag'), data });
   setConnection('ok');
   return { data, changed: true };
@@ -183,7 +186,7 @@ function setAsOf(at) {
 }
 function drawStatus() {
   const dot = () => h('span', { class: `dot ${offline ? 'error' : lastAt ? 'ok' : 'pending'}` });
-  connection.replaceChildren(dot(), offline ? `${offline}. Showing the last numbers.` : lastAt ? `Updated ${utcTime(lastAt)}` : 'Connecting…');
+  connection.replaceChildren(dot(), offline ? `${offline}.${lastAt ? ' Showing the last numbers.' : ''}` : lastAt ? `Updated ${utcTime(lastAt)}` : 'Connecting…');
   connection.title = lastAt ? `Built ${timeAgo(lastAt)}. Days and hours are UTC, like the in-game panel.` : '';
   connectionPhone.replaceChildren(dot(), offline ? 'Offline' : lastAt ? utcTime(lastAt).replace(' UTC', '') : '');
   connectionPhone.title = connection.textContent;
@@ -805,13 +808,15 @@ async function peoplePage(quiet, token) {
 // --- Rendering and polling ---
 let timer = null;
 let renderToken = 0;
+let errorShown = false; // the page is an error message, so the next refresh draws it whatever changed
 
 async function render({ quiet = false, fresh = false } = {}) {
   const token = ++renderToken;
+  let failed = false;
   clearTimeout(timer);
   syncShell();
   if (!quiet) show(...skeleton());
-  if (fresh) quiet = false; // drawn again whatever changed, without the placeholders
+  if (fresh || errorShown) quiet = false; // drawn again whatever changed, without the placeholders
   try {
     // Nothing to see yet: start with adding a game
     if (me && me.games && !me.games.length && state.page !== 'setup') return go('setup', 'all');
@@ -846,15 +851,21 @@ async function render({ quiet = false, fresh = false } = {}) {
     else if (state.page === 'home' || state.page === 'ads' || state.page === 'audience') await (game ? gamePage(state.page, false, quiet, token) : promoAll(state.page, quiet, token));
     else await feedbackPage(quiet, token);
   } catch (error) {
-    if (token === renderToken && !quiet) show(message(error.message, 'error'));
-    if (quiet) setConnection('error', error.message.split('.')[0]);
+    if (token === renderToken && !quiet) {
+      show(message(error.message, 'error'));
+      errorShown = true;
+    }
+    setConnection('error', error.message.split('.')[0]);
+    failed = true;
   } finally {
-    schedule(token);
+    if (!failed && token === renderToken) errorShown = false;
+    schedule(token, failed);
   }
 }
-function schedule(token) {
+// (soon again after a failure: the collector restarting takes a few seconds)
+function schedule(token, failed = false) {
   clearTimeout(timer);
-  if (token === renderToken && !document.hidden) timer = setTimeout(() => render({ quiet: true }), REFRESH[state.page] * 1000);
+  if (token === renderToken && !document.hidden) timer = setTimeout(() => render({ quiet: true }), Math.min(REFRESH[state.page], failed ? 10 : Infinity) * 1000);
 }
 
 // Milestones: checked every 30 seconds whatever the page, and each new one celebrated once in this browser
@@ -955,12 +966,21 @@ if (!API || API.includes('example.com')) {
 } else {
   readHash();
   (async () => {
-    options = await fetch(`${API}/auth/options`).then((response) => response.json()).catch(() => ({ roblox: false }));
-    try {
-      if (!(await loadMe())) await signIn();
-    } catch (error) {
-      return show(message(error.message, 'error'));
+    // Until the collector answers: how to sign in, and who this is
+    for (;;) {
+      try {
+        [options] = await Promise.all([
+          fetch(`${API}/auth/options`, { signal: AbortSignal.timeout(TIMEOUT) }).then((response) => response.json()).catch(() => { throw new Error("Can't reach the collector. Is the Mac on?"); }),
+          loadMe(),
+        ]);
+        break;
+      } catch (error) {
+        setConnection('error', error.message.split('.')[0]);
+        show(message(`${error.message} Trying again…`, 'error'));
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+      }
     }
+    if (!me) await signIn();
     render();
     checkMilestones();
   })();

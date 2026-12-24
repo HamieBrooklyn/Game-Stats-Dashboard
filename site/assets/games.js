@@ -3,7 +3,7 @@
 // under it, and the masthead over a game's pages.
 
 import { format, h } from './format.js';
-import { eventTag } from './events.js';
+import { eventTag } from './upcoming.js';
 
 let byId = new Map();
 let byName = new Map();
