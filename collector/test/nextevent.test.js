@@ -116,6 +116,13 @@ test('the collector keeps it up to date, and it reaches the list, the pages and 
   assert.equal(gameEvents(friend, db, [server(3)], at).next.update.state, 'untracked');
   await next._internal.tick();
   assert.equal(changed, 1, 'nothing new, nothing rebuilt');
+  // A new event's picture is there within a minute, not at the next round of ten
+  db.putPromo('g', EVENTS, { list: [{ id: '77', title: 'Boss', start: at + 3600, end: at + 7200, picture: '3' }, { id: '78', title: 'Sooner', start: at + 1800, end: at + 1900, picture: '4' }], at, error: null }, at);
+  await next._internal.tick();
+  assert.ok(gameEvents(game, db, [], at).next.image === null, 'Roblox had no picture for it');
+  db.putPromo('g', EVENTS, { list: [{ id: '77', title: 'Boss', start: at + 3600, end: at + 7200, picture: '3' }], at, error: null }, at);
+  await next._internal.tick();
+  assert.equal(gameEvents(game, db, [], at).next.image, 'https://tr.rbxcdn.com/a');
   // The last server closes: known from what was seen. Then a new version comes out
   db.putEntry('g', '$live', [], at, false);
   await next._internal.tick();

@@ -169,6 +169,9 @@ export function createNextEvents({ games, pushed = [], db, client, fetchJson, co
     return save(game, CODE, { version: best.Version, events: Object.fromEntries(eventsOf(best)) });
   }
 
+  const lacksPicture = (game) => Object.values(pickEvents(db.promo(game.id, EVENTS)?.value?.list, now()))
+    .some((event) => event?.picture && !db.promo(game.id, INFO)?.value?.pictures?.[event.picture]);
+
   // The shown events' pictures and how many are going
   async function readInfo() {
     const shown = every().map((game) => ({ game, events: Object.values(pickEvents(db.promo(game.id, EVENTS)?.value?.list, now())).filter(Boolean) })).filter((entry) => entry.events.length);
@@ -204,7 +207,7 @@ export function createNextEvents({ games, pushed = [], db, client, fetchJson, co
         ...[...pushed, ...(cookie ? [] : ours())].map(readEvents),
       ]);
       changed.push(...every().map(keepCode));
-      if (now() - infoAt >= INFO_EVERY) {
+      if (now() - infoAt >= INFO_EVERY || every().some(lacksPicture)) { // (a new event's picture doesn't wait)
         infoAt = now();
         changed.push(await readInfo());
       }
