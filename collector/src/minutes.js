@@ -27,6 +27,7 @@ export function openMinutes(file) {
   const add = db.prepare('INSERT INTO deltas (game, key, t_from, t_to, value) VALUES (?, ?, ?, ?, ?)');
   const rows = db.prepare('SELECT t_from, t_to, value FROM deltas WHERE game = ? AND key = ? ORDER BY t_to');
   const first = db.prepare('SELECT min(t_from) AS t FROM deltas WHERE game = ?');
+  const remove = db.prepare('DELETE FROM deltas WHERE game = ?');
   const prune = db.prepare('DELETE FROM deltas WHERE t_to < ?');
   return {
     add(game, key, from, to, counters) {
@@ -39,6 +40,9 @@ export function openMinutes(file) {
     // When this game's minute changes start (null: none yet)
     first(game) {
       return first.get(game)?.t ?? null;
+    },
+    remove(game) {
+      remove.run(game);
     },
     prune(before) {
       prune.run(before);

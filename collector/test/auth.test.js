@@ -77,12 +77,14 @@ function fakeRoblox() {
   };
 }
 
-async function setup(t) {
+// open: whether anyone may sign in; asks: whether Roblox's screen asks which experiences to share
+async function setup(t, { open = false, asks = true } = {}) {
   const roblox = fakeRoblox();
   const apis = await listen(roblox.server);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-test-'));
   const db = openDatabase(path.join(dir, 'stats.db'));
-  const auth = createAuth({ db, games: GAMES, secret: 'a-long-enough-secret-for-tests-123', oauth: { clientId: 'cid', clientSecret: 'csecret', publicUrl: 'https://stats.example', base: apis } });
+  const auth = createAuth({ db, games: GAMES, secret: 'a-long-enough-secret-for-tests-123', oauth: { clientId: 'cid', clientSecret: 'csecret', publicUrl: 'https://stats.example', base: apis, scopes: asks ? 'openid profile universe.user-restriction:read' : undefined } });
+  auth.setOpen(open);
   const views = (ids) => new Map([
     ['/v1/overview?range=7d', { json: JSON.stringify({ games: ids }), etag: `"${ids.join()}"` }],
     ['/v1/feedback', { json: JSON.stringify({ games: ids }), etag: `"f${ids.join()}"` }],
@@ -269,4 +271,50 @@ test('the secret still signs the owner in, and Roblox sign-in is off until it is
   assert.deepEqual(auth.principal({ headers: { authorization: `Bearer ${token}` } }), { id: 'owner', role: 'owner', name: 'Owner (secret)', games: null, icons: true });
   // A forged member token (right shape, wrong signature) is nobody
   assert.equal(auth.principal({ headers: { cookie: `gs_session=${Date.now() + 1e6}.42.${'A'.repeat(43)}` } }), null);
+});
+
+test('open: anyone signs in, without a word about experiences, and sees nothing until they have a game', async (t) => {
+  const { roblox, auth, db, browser } = await setup(t, { open: true, asks: false });
+  const sam = browser();
+  roblox.as({ id: '9', username: 'sam', name: 'Sam' }, [111]);
+  assert.equal(new URL((await sam.get('/auth/roblox')).headers.get('location')).searchParams.get('scope'), 'openid profile');
+  assert.equal(await sam.signIn(), '/');
+  const me = await (await sam.get('/v1/me')).json();
+  assert.deepEqual([me.role, me.games, me.icons], ['member', [], false], 'an account that could share a game of ours still sees none');
+  assert.equal((await sam.get('/v1/games/cars/overview?range=7d')).status, 404);
+  assert.deepEqual((await (await sam.get('/v1/overview?range=7d')).json()).games, []);
+  assert.equal((await sam.get('/v1/admin/people')).status, 403);
+  // Games Roblox shared back when it was asked are kept
+  db.db.prepare("UPDATE members SET games = '[\"farm\"]' WHERE user_id = '9'").run();
+  await sam.signIn();
+  assert.deepEqual((await (await sam.get('/v1/me')).json()).games, ['farm']);
+  // An invite that's no good any more doesn't matter while anyone may come in
+  const used = auth.createInvite({});
+  auth.revokeInvite(used.id);
+  const kim = browser();
+  roblox.as({ id: '10', username: 'kim', name: 'Kim' }, []);
+  assert.equal(await kim.signIn(used.code), '/');
+});
+
+test("someone the owner removed can't sign in again until the owner lets them", async (t) => {
+  const { roblox, auth, browser } = await setup(t, { open: true, asks: false });
+  const owner = browser(), sam = browser();
+  roblox.as({ id: '1', username: 'hamie', name: 'Hamie' }, []);
+  await owner.signIn(auth.createInvite({ role: 'owner' }).code);
+  roblox.as({ id: '9', username: 'sam', name: 'Sam' }, []);
+  await sam.signIn();
+  assert.equal((await owner.post('/v1/admin/members/remove', { id: '9' })).status, 200);
+  assert.equal(await sam.signIn(), '/?auth_error=blocked');
+  assert.equal(await sam.signIn(auth.createInvite({}).code), '/?auth_error=blocked');
+  assert.deepEqual((await (await owner.get('/v1/admin/people')).json()).blocked.map((row) => [row.id, row.name]), [['9', 'Sam']]);
+  assert.equal((await owner.post('/v1/admin/members/let-back', { id: '9' })).status, 200);
+  assert.equal(await sam.signIn(), '/');
+  // Closed: back to invited people only
+  assert.equal((await sam.post('/v1/admin/open', { open: false })).status, 403);
+  assert.equal((await owner.post('/v1/admin/open', { open: false })).status, 200);
+  const kim = browser();
+  roblox.as({ id: '10', username: 'kim', name: 'Kim' }, []);
+  assert.equal(await kim.signIn(), '/?auth_error=no_invite');
+  roblox.as({ id: '9', username: 'sam', name: 'Sam' }, []);
+  assert.equal(await sam.signIn(), '/', 'members still can');
 });

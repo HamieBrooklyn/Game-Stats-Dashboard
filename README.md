@@ -10,7 +10,7 @@ Mac: collector (Node 24, SQLite)  ── launchd, starts at boot, restarts if it
       reads every game, keeps a copy, builds the same numbers as the in-game panel, serves the site and its API
                                               │ http://127.0.0.1:8090, published by its own Cloudflare Tunnel
                                               ▼
-Browser: https://stats.pokepon.org ── sign in with Roblox (invite only), sees only their games
+Browser: https://stats.pokepon.org ── sign in with Roblox, sees only their own games
 ```
 
 **Why it's accurate:** the games already write their stats to their own DataStores; the collector only reads them, so nothing is counted twice and nothing is lost when the Mac is off (it catches up). The numbers come from a port of the panel's own math, checked against the package's real Luau (`collector/test/parity.test.js`). Days and hours are UTC, like the panel. Buckets are re-read until they're final (15 minutes after their hour/day ended) and the last two days are re-read every hour. What the collector adds on top, the 15-second "players online" samples and the sales feed (what each read of an hour bucket added), is backed up daily.
@@ -162,15 +162,15 @@ https://stats.pokepon.org (or http://127.0.0.1:8090 on the Mac).
 
 ## Sign in with Roblox, invites and permissions
 
-- **Who gets in:** only people with an invite. The owner makes a link on the **People** page (or `node scripts/invite.js` on the Mac); it works once and expires in 7 days. After that they're a member and sign in with Roblox any time. Removing someone on People signs them out at once.
-- **What they see:** at every sign-in, Roblox's consent screen asks which experiences to share and only lists ones their Roblox account can access. They see the dashboard's games among those, **plus the games the owner ticks for them on People** (open "Games they see", tick, Save; it works at once and stays across sign-ins). Nothing else: the all-games totals and feedback are built from their games alone. The owner sees every game. Signing in again updates what Roblox shared; what the owner gave stays.
-- **Why the owner picks games:** our games are group-owned, and Roblox's consent has shared none of them so far (the collector log's "signed in with Roblox" line says what Roblox sent). Group roles can't decide it either: Roblox's group-wide flags (`viewUniverseAnalytics`, `manageGroupUniverses`) don't match who works on which game, since experience access is now set per game, and plain group members include players (Roll a Car Show rewards joining its group).
+- **Who gets in:** anyone with a Roblox account, while **Anyone with a Roblox account** is on (**People**; it is by default). They see nothing until they add a game or you tick some for them. Turn it off and new people need an invite: a link you make on **People** (or `node scripts/invite.js` on the Mac) that works once and expires in 7 days. Removing someone signs them out at once and keeps them out until you let them back in. **Roblox's limit:** an app Roblox hasn't reviewed can only be used by 10 people; ask for a review in the Creator Dashboard for more.
+- **What they see:** the games they added themselves (see "Friends' games"), **plus the games you tick for them on People** (open "Games they see", tick, Save; it works at once and stays across sign-ins). Nothing else: the all-games totals and feedback are built from their games alone. The owner sees every game.
+- **Why you pick who sees your games:** Roblox can't say who works on which game. Its consent screen has shared none of our group-owned games, its group-wide flags (`viewUniverseAnalytics`, `manageGroupUniverses`) don't match per-game access, and plain group members include players (Roll a Car Show rewards joining its group).
 - **Changing icons:** everyone who sees a game can look at its Icons page, but only people the owner ticks under **Game icons** on People can change anything there (it changes the live icon on Roblox). Off for new members; those who were in before this switch existed kept it.
-- **What's kept:** their Roblox user id, username, display name, which of the games they shared and which the owner gave them. Roblox's tokens are used once at sign-in and revoked.
+- **What's kept:** their Roblox user id, username, display name, the games they added and the ones you gave them. Roblox's tokens are used once at sign-in and revoked.
 - **The owner's secret** (`DASHBOARD_SECRET`) still signs in as the owner, from the Mac or anywhere: it's the fallback if Roblox sign-in breaks.
 
 **Setting it up (once):**
-1. Creator Dashboard → **OAuth 2.0 Apps** → Create. Redirect URL: `https://stats.pokepon.org/auth/callback`. Permissions: `openid`, `profile`, and one experience permission, `universe.user-restriction:read` (that's what makes Roblox ask which experiences to share; the dashboard never uses it to read anything). Only some app categories offer experience permissions: switch the App Category until it's listed. Another one works too: put the full list in `ROBLOX_OAUTH_SCOPES`.
+1. Creator Dashboard → **OAuth 2.0 Apps** → Create. Redirect URL: `https://stats.pokepon.org/auth/callback`. Permissions: `openid` and `profile`. (With an experience permission as well, and the full list in `ROBLOX_OAUTH_SCOPES`, Roblox also asks which experiences to share, and people see those of yours too.)
 2. Put its client id and secret in `collector/.env` (`ROBLOX_OAUTH_CLIENT_ID`, `ROBLOX_OAUTH_CLIENT_SECRET`) with `PUBLIC_URL`, and restart the collector.
 3. Make your own owner invite on the Mac: `cd collector && node scripts/invite.js --owner`, open it, sign in with Roblox.
 
@@ -202,19 +202,17 @@ A cached game is on the dashboard but out of the way: it isn't in the main list,
 
 ## Friends' games
 
-Somebody else's game can be on the dashboard so they can see its stats. For the owner it's under **Friends' games** on the left, and it's never in the owner's list, totals or comparisons, can't be cached, and can't make `/health` fail. For the people who are given it, it's an ordinary game with all its pages, and they see nothing of the owner's games.
+Anyone who signs in can add their own Roblox games on **Add a game** and see their stats here. It takes three steps, all on that page: choose the games, send one message to their AI, publish. The message links to [Game-Stats-Roblox](https://github.com/HamieBrooklyn/Game-Stats-Roblox), the stats and feedback package on its own (no admin panel), with instructions their AI follows to put it in the game.
 
-1. **Their game** needs the Spotlight Admin panel, like any other (see below).
-2. **They make a key:** Creator Dashboard → Open Cloud → API Keys → Create, with only that game's universe and the read permissions from step 3 of the setup (not `ad.campaign:write`). They need to own the game, or be allowed to manage it in its group. They can cancel it any day; the game then stops updating here and nothing else changes.
-3. **On the Mac**, put the key in `collector/.env` under a name of its own (`ROBLOX_KEY_SAM=...`), and the game in `collector/games.local.json` only (`games.json` is public):
-   ```json
-   { "id": "sams-tower", "name": "Sam's Tower", "universeId": 1234567890, "slot": 4, "friend": true, "key": "ROBLOX_KEY_SAM" }
-   ```
-   `"key"` is the name of the line, never the key itself. A game whose key is missing isn't read at all; the collector's own key is never used instead. `node scripts/check.js` says whether the key can read everything. Then restart the collector.
-4. **Invite them** on People, and tick the game for them once they've signed in.
+**No Roblox key changes hands.** Roblox can't make an Open Cloud key for someone through a sign-in, its sign-in can't read a game's stats, and its docs say never to give a key to anyone else's app. So a friend's game isn't read like ours: it sends its stats.
 
-What doesn't work for a friend's game: scheduled icons and the live highly engaged count (both use the owner's Roblox account cookie, which is never used for it), and pausing its ads from here. Its ads show only if their key has `ad.campaign:read`.
-
+- **How it sends them** (`collector/src/pushed.js`): one of the game's servers posts to `POST /v1/ingest` every 30 seconds, with the game's *connection code*. The answer lists what the dashboard is missing (`want`), so the game catches up by itself after the Mac was off. The game's own DataStore stays the real record.
+- **Connection codes** are only good for sending one game's stats, and only their hashes are kept. The newest three work, so an update doesn't cut off servers still running the version before. **Disconnect** stops them all.
+- **Setup codes** (`collector/src/setup.js`) are in the message for the AI. One works for two days and lets the AI list that person's games and get a connection code for them (`GET /v1/ai/games`, `POST /v1/ai/connect`), nothing else.
+- **Which games someone can add** (`collector/src/robloxgames.js`): their own, and those of groups they have a role in, from Roblox's public data. Others by link, when they or their group own it. You can add any game by link. At most 10 a person, 50 in all.
+- **For you** they're under **Friends' games** on the left: never in your list, totals or comparisons, and they can't make `/health` fail. **People** lists them, and removing one deletes its stats.
+- **What they don't have:** Audience, Roblox Home, Ads, Icons and the live highly engaged count. Those come from your own Roblox key and account.
+- **What the Mac carries:** a game sends about 50 KB a minute without splits by platform, country and so on (those are 99% of our own games' data). Its pages are built only when someone opens them.
 ## When a game gets stats
 
 Update its Spotlight Admin copy (the package has the stats built in), pass its `stats` options, publish, then add its universe id to `games.json`. The dashboard shows "No stats yet" until its first stats arrive.

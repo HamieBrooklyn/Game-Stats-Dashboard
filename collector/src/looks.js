@@ -75,6 +75,7 @@ export function createLooks({ games, db, log, onChange, fetchJson }) {
     stop() {
       clearInterval(timer);
     },
+    refresh: run, // now, e.g. for a game just added
     _internal: { refresh },
   };
 }

@@ -99,7 +99,8 @@ function gameStore(scale) {
   return data;
 }
 
-const universes = { 101: gameStore(1), 102: gameStore(0.35), 103: gameStore(0.6) };
+const universes = { 101: gameStore(1), 102: gameStore(0.35) };
+const sams = gameStore(0.6); // a friend's game: it isn't read, it sends its own (pushed.js)
 const feedback = {
   Meta: { Count: 6 },
   Page_1: [
@@ -128,8 +129,6 @@ const fake = http.createServer((request, response) => {
   const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
   const universe = Number(url.pathname.split('/')[4]); // /datastores/v1/universes/<id>/... or /cloud/v2/universes/<id>/...
   const store = universes[universe] || {};
-  // The friend's game only opens with the friend's own key, and theirs opens nothing else
-  if ((universe === 103) !== (request.headers['x-api-key'] === 'demo-friend')) return json(403, { message: 'wrong key for this game' });
   if (url.pathname.endsWith('/entries/entry')) {
     const source = url.searchParams.get('datastoreName') === 'Feedback_v1' ? feedback : store;
     const key = url.searchParams.get('entryKey');
@@ -160,6 +159,41 @@ const site = http.createServer((request, response) => {
   fs.createReadStream(file).pipe(response);
 });
 
+// What the Setup page looks up on Roblox, made up (the demo's people aren't real accounts)
+function fakeRoblox() {
+  const real = globalThis.fetch;
+  const game = (id, name) => ({ id, name, rootPlace: { id: id * 10 }, updated: new Date().toISOString() });
+  globalThis.fetch = async (url, options) => {
+    const { host, pathname } = new URL(String(url));
+    if (!host.endsWith('roblox.com')) return real(url, options);
+    let data = [];
+    if (pathname.endsWith('/groups/roles')) data = [{ group: { id: 5, name: 'Blue Hat Studio' }, role: { rank: 200 } }];
+    else if (/^\/v2\/users\/7\/games/.test(pathname)) data = [game(103, "Sam's Tower"), game(104, 'Obby of Doom'), game(105, '[UPD] Pet Bakery 🧁')];
+    else if (/^\/v2\/users\/8\/games/.test(pathname)) data = [game(106, 'Kart Kingdom'), game(107, 'Hide and Seek Mansion')];
+    else if (/^\/v2\/groups/.test(pathname)) data = [game(108, 'Blue Hat Tycoon')];
+    return new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' } });
+  };
+}
+
+// Sam's game, as the package in it does: the live servers every so often, and whatever the answer asks for
+async function sendStats(code) {
+  let want = [];
+  const names = ['ann', 'bob_88', 'cy', 'dora', 'eli'];
+  for (;;) {
+    const now = Math.floor(Date.now() / 1000);
+    const people = Object.fromEntries(names.map((name, index) => [name, { U: 9000 + index, F: now - 86400 * (index + 1), J: now - 300 * index, S: index + 1, D: index + 1, T: 900 * (index + 1), R: index * 40, B: index, P: 'PC', C: 'SE' }]));
+    const body = {
+      universe: 103, version: 7, shards: 1,
+      ...(want.length ? { entries: Object.fromEntries(want.filter((key) => sams[key]).map((key) => [key, sams[key]])), missing: want.filter((key) => !sams[key]) }
+        : { live: [{ Id: 'sams-server', Players: names.length, Names: names, Sources: { ann: 'Friends', cy: 'HomeRecommendation' }, Away: { eli: { Kind: 'Idle', Since: now - 200 } }, Version: 7, Uptime: 4000, Fps: 60, Private: false, At: now, People: people }] }),
+      feedback: { count: 1, pages: { p1: [{ Id: 1, At: AT - 900, Name: 'ann', DisplayName: 'Ann', Text: 'The tower is so tall!', Sentiment: 'Positive', Tags: [], Status: 'Open', Platform: 'PC' }] } },
+    };
+    const response = await fetch(`http://127.0.0.1:${API_PORT}/v1/ingest`, { method: 'POST', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    want = response?.ok ? (await response.json()).want : [];
+    await new Promise((resolve) => setTimeout(resolve, want.length ? 3000 : 15000));
+  }
+}
+
 fake.listen(8099, '127.0.0.1', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stats-demo-'));
   const gamesFile = path.join(dir, 'games.json');
@@ -168,10 +202,9 @@ fake.listen(8099, '127.0.0.1', async () => {
     { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, slot: 2 },
     { id: 'keyboard-farm', name: 'Keyboard Farm', universeId: null, slot: 5 },
     { id: 'brand-new', name: 'Brand New Project', universeId: null, slot: 6, cached: true },
-    { id: 'friends-game', name: "Sam's Tower", universeId: 103, slot: 4, friend: true, key: 'ROBLOX_KEY_SAM' },
   ]));
   Object.assign(process.env, {
-    OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', ROBLOX_KEY_SAM: 'demo-friend', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',
+    OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',
     ALLOWED_ORIGINS: 'http://127.0.0.1:8091', GAMES_FILE: gamesFile, DATA_DIR: dir, PORT: API_PORT,
   });
   // 24 hours of online samples, as if the collector had been running
@@ -184,10 +217,17 @@ fake.listen(8099, '127.0.0.1', async () => {
     db.addCcu('roll-a-car-show', t, Math.round(wave + int(0, 6)), 3);
     db.addCcu('cut-the-chocolate', t, Math.round(wave * 0.35 + int(0, 3)), 1);
   }
-  // Someone who was given the friend's game and one of ours, and may only look at icons
+  // Sam added a game that sends its stats, and one that hasn't yet, and was given one of ours. Kim just signed in.
+  const { createPushed } = await import('../src/pushed.js');
   db.putMember({ id: '7', username: 'sam', displayName: 'Sam', role: 'member' }, AT);
-  db.grantGames('7', ['friends-game', 'cut-the-chocolate']);
+  db.putMember({ id: '8', username: 'kim', displayName: 'Kim', role: 'member' }, AT);
+  db.grantGames('7', ['cut-the-chocolate']);
+  const pushed = createPushed({ db });
+  const code = pushed.newCode(pushed.add({ universeId: 103, placeId: 1030, name: "Sam's Tower" }, '7').id);
+  pushed.add({ universeId: 104, placeId: 1040, name: 'Obby of Doom' }, '7');
   db.close();
+  fakeRoblox();
   (await import('../src/main.js')).main();
+  setTimeout(() => sendStats(code), 1500);
   site.listen(8091, '127.0.0.1', () => console.log('Demo: open http://127.0.0.1:8091  (secret: demo-secret-demo-secret-1234)'));
 });

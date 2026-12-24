@@ -44,6 +44,16 @@ export function openDatabase(file) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL, note TEXT,
       created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_by TEXT, used_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0
     );
+    -- Games that send their own stats here (pushed.js): who added each, its connection codes (hashes) and what's
+    -- known of its connection (JSON: seen, tested, version, shards). Setup codes let someone's AI connect their
+    -- games for two days. Blocked: people the owner removed, who can't just sign in again.
+    CREATE TABLE IF NOT EXISTS pushed_games (
+      game TEXT PRIMARY KEY, universe INTEGER NOT NULL UNIQUE, place INTEGER, name TEXT NOT NULL, added_by TEXT NOT NULL,
+      added_at INTEGER NOT NULL, codes TEXT NOT NULL DEFAULT '[]', state TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE IF NOT EXISTS setup_codes (code_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS blocked (user_id TEXT PRIMARY KEY, name TEXT, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     -- Roblox's benchmarks (50th/90th percentiles and Roblox's own numbers) the owner copied in, per game (JSON;
     -- benchmarks.js). Only Roblox can count them, so they can't be read back from anywhere: backed up with the rest.
     CREATE TABLE IF NOT EXISTS benchmarks (game TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
@@ -178,7 +188,7 @@ export function openDatabase(file) {
     pruneSales: db.prepare('DELETE FROM sales WHERE t_to < ?'),
     putFeedback: db.prepare(`INSERT INTO feedback (game, id, value, at) VALUES (?, ?, ?, ?)
       ON CONFLICT (game, id) DO UPDATE SET value = excluded.value, at = excluded.at`),
-    feedback: db.prepare('SELECT game, value FROM feedback ORDER BY at DESC LIMIT 2000'),
+    feedback: db.prepare('SELECT game, value FROM feedback WHERE game = ? ORDER BY at DESC LIMIT ?'),
     feedbackIds: db.prepare('SELECT id FROM feedback WHERE game = ? AND id BETWEEN ? AND ?'),
     deleteFeedback: db.prepare('DELETE FROM feedback WHERE game = ? AND id = ?'),
     ok: db.prepare(`INSERT INTO sources (game, source, ok_at) VALUES (?, ?, ?)
@@ -186,6 +196,19 @@ export function openDatabase(file) {
     fail: db.prepare(`INSERT INTO sources (game, source, error, error_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (game, source) DO UPDATE SET error = excluded.error, error_at = excluded.error_at`),
     sources: db.prepare('SELECT game, source, ok_at, error, error_at FROM sources'),
+    pushedGames: db.prepare('SELECT * FROM pushed_games ORDER BY added_at, game'),
+    addPushedGame: db.prepare('INSERT INTO pushed_games (game, universe, place, name, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    putPushedCodes: db.prepare('UPDATE pushed_games SET codes = ? WHERE game = ?'),
+    putPushedState: db.prepare('UPDATE pushed_games SET state = ? WHERE game = ?'),
+    addSetupCode: db.prepare('INSERT INTO setup_codes (code_hash, user_id, expires_at) VALUES (?, ?, ?)'),
+    setupCode: db.prepare('SELECT user_id FROM setup_codes WHERE code_hash = ? AND expires_at > ?'),
+    pruneSetupCodes: db.prepare('DELETE FROM setup_codes WHERE expires_at <= ? OR user_id = ?'),
+    blocked: db.prepare('SELECT user_id, name, at FROM blocked WHERE user_id = ?'),
+    allBlocked: db.prepare('SELECT user_id, name, at FROM blocked ORDER BY at DESC'),
+    block: db.prepare('INSERT OR REPLACE INTO blocked (user_id, name, at) VALUES (?, ?, ?)'),
+    unblock: db.prepare('DELETE FROM blocked WHERE user_id = ?'),
+    setting: db.prepare('SELECT value FROM settings WHERE key = ?'),
+    putSetting: db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)'),
     member: db.prepare('SELECT * FROM members WHERE user_id = ?'),
     members: db.prepare('SELECT * FROM members ORDER BY created_at'),
     putMember: db.prepare(`INSERT INTO members (user_id, username, display_name, role, games, created_at, last_login) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -300,8 +323,56 @@ export function openDatabase(file) {
       for (const row of statements.feedbackIds.all(game, from, to)) if (!keep.has(row.id)) statements.deleteFeedback.run(game, row.id);
       for (const entry of entries) statements.putFeedback.run(game, entry.Id, JSON.stringify(entry), entry.At || 0);
     },
-    feedback() {
-      return statements.feedback.all().map((row) => ({ game: row.game, entry: JSON.parse(row.value) }));
+    // The newest feedback of these games, newest first: { game, entry }. Each game has its own limit, so one with a
+    // lot of it never pushes another's out.
+    feedback(gameIds, limit = 1000) {
+      return gameIds.flatMap((id) => statements.feedback.all(id, limit)).map((row) => ({ game: row.game, entry: JSON.parse(row.value) }))
+        .sort((a, b) => (b.entry.At || 0) - (a.entry.At || 0));
+    },
+    // Games that send their own stats (pushed.js)
+    pushedGames() {
+      return statements.pushedGames.all().map((row) => ({ id: row.game, universeId: row.universe, placeId: row.place, name: row.name, addedBy: row.added_by, addedAt: row.added_at, codes: JSON.parse(row.codes), state: JSON.parse(row.state) }));
+    },
+    addPushedGame({ id, universeId, placeId, name, addedBy }, at) {
+      statements.addPushedGame.run(id, universeId, placeId ?? null, name, String(addedBy), at);
+    },
+    putPushedCodes(id, codes) {
+      statements.putPushedCodes.run(JSON.stringify(codes), id);
+    },
+    putPushedState(id, state) {
+      statements.putPushedState.run(JSON.stringify(state), id);
+    },
+    addSetupCode(codeHash, userId, at, expiresAt) {
+      statements.pruneSetupCodes.run(at, String(userId)); // one at a time each: a new one replaces theirs
+      statements.addSetupCode.run(codeHash, String(userId), expiresAt);
+    },
+    // Whose setup code this is, or null
+    setupCode(codeHash, at) {
+      return statements.setupCode.get(codeHash, at)?.user_id ?? null;
+    },
+    blocked(userId) {
+      return userId === undefined ? statements.allBlocked.all().map((row) => ({ id: row.user_id, name: row.name, at: row.at })) : Boolean(statements.blocked.get(String(userId)));
+    },
+    block(userId, name, at) {
+      statements.block.run(String(userId), name || null, at);
+    },
+    unblock(userId) {
+      return statements.unblock.run(String(userId)).changes > 0;
+    },
+    setting(key) {
+      return statements.setting.get(key)?.value ?? null;
+    },
+    putSetting(key, value) {
+      statements.putSetting.run(key, String(value));
+    },
+    // Everything kept about a game, gone (backups keep it until they roll over, a week)
+    deleteGame(game) {
+      this.transaction(() => {
+        for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
+          if (db.prepare(`PRAGMA table_info(${name})`).all().some((column) => column.name === 'game')) db.prepare(`DELETE FROM ${name} WHERE game = ?`).run(game);
+        }
+      });
+      for (const key of [...parsed.keys()]) if (key.startsWith(`${game}\u0000`)) parsed.delete(key);
     },
     sourceOk(game, source, t) {
       statements.ok.run(game, source, t);

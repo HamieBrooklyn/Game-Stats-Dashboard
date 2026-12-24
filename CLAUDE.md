@@ -17,8 +17,10 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 
 - Add it to `collector/games.json`, and on the Mac to `collector/games.local.json` too (when that file exists,
   it's the one the collector reads), then restart the collector.
-- Somebody else's game: `"friend": true` and `"key": "<name of a line in collector/.env>"`, in `games.local.json`
-  only (this repo is public). See "Friends' games" in the README.
+- Friends' games add themselves (Add a game) and send their own stats (`collector/src/pushed.js`): never in a games
+  file, never read with our key, never counted with ours. What they send is somebody else's data: `cleanEntry` and
+  friends decide what's kept. The package they use is the Game-Stats-Roblox repo; both sides of `/v1/ingest` change
+  together. See "Friends' games" in the README.
 - A new project that isn't ready to be with the others starts cached: `"cached": true` in its entry. The owner
   brings it out with **Bring out** under Cached in the games list; after that the dashboard's choice wins over
   the entry. See "Cached games" in the README.

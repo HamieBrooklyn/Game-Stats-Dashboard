@@ -12,10 +12,11 @@ import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from 
 import { board } from './board.js';
 import { buildBricks } from './bricks.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
+import { setupPage, setupBusy, leaveSetup } from './setup.js';
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People' };
-const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, people: 120 }; // seconds
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People', setup: 'Add a game' };
+const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, people: 120, setup: 10 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const RANGED = ['overview', 'funnels', 'money']; // pages the range applies to: Home, Ads and Audience have their own windows
 
@@ -64,7 +65,8 @@ const AUTH_ERRORS = {
   not_configured: "Roblox sign-in isn't set up yet.",
   denied: 'Roblox sign-in was cancelled.',
   expired: 'That sign-in took too long, or was finished in another browser. Try again.',
-  no_invite: "This Roblox account hasn't been invited. Ask the owner for an invite link.",
+  no_invite: "Only invited people can sign in right now. Ask the owner for an invite link.",
+  blocked: "This Roblox account was removed from the dashboard. Only the owner can let it back in.",
   invite_used: 'That invite link has already been used. Ask for a new one.',
   invite_expired: 'That invite link has expired. Ask for a new one.',
   invite_revoked: 'That invite link was cancelled. Ask for a new one.',
@@ -91,7 +93,7 @@ function signIn() {
   const secretBox = document.getElementById('secret-box');
   if (invite) {
     document.getElementById('sign-in-title').textContent = "You're invited";
-    document.getElementById('sign-in-note').textContent = "Sign in with Roblox and choose the games you work on to see their stats.";
+    document.getElementById('sign-in-note').textContent = "Sign in with Roblox, then add your games.";
   }
   roblox.hidden = !options.roblox;
   roblox.href = `${API}/auth/roblox${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
@@ -274,16 +276,26 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && 
 
 const withGame = (page, id = state.game) => `#/${page}${id !== 'all' ? `?game=${encodeURIComponent(id)}` : ''}`;
 const isOwner = () => me?.role === 'owner';
+// People and Setup aren't about one game
+const aboutGames = () => !['people', 'setup'].includes(state.page);
+// Roblox Home, Ads, Audience and Icons come from the owner's own Roblox access, so friends' games don't have them
+const OWN_PAGES = ['audience', 'home', 'ads', 'icons'];
+function hasPage(page, game = gameById(state.game)) {
+  if (!OWN_PAGES.includes(page)) return true;
+  if (game) return !game.friend;
+  return isOwner() || !state.loaded || state.games.some((entry) => !entry.friend) || state.cached.length > 0;
+}
 
 function syncShell() {
   const game = gameById(state.game);
-  document.title = `${game && state.page !== 'people' ? `${shortName(game.name)}, ` : ''}${PAGES[state.page]} | Game Stats`;
+  document.title = `${game && aboutGames() ? `${shortName(game.name)}, ` : ''}${PAGES[state.page]} | Game Stats`;
   // In a game's pages everything takes its colour
-  if (game && state.page !== 'people') document.documentElement.dataset.slot = String(game.slot || 1);
+  if (game && aboutGames()) document.documentElement.dataset.slot = String(game.slot || 1);
   else delete document.documentElement.dataset.slot;
   for (const link of pages.querySelectorAll('a[data-page]')) {
     const page = link.dataset.page;
     link.href = withGame(page);
+    link.hidden = !hasPage(page);
     if (page === state.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
@@ -294,14 +306,14 @@ function syncShell() {
   document.getElementById('who').textContent = me ? me.name : '';
   document.getElementById('who').title = me?.username ? `@${me.username}` : '';
   drawRail(document.getElementById('rail-games'), {
-    games: state.games, cached: state.cached, friends: state.friends, current: state.page === 'people' ? null : state.game, total: state.online,
-    link: (id) => withGame(state.page === 'people' ? 'overview' : state.page, id),
+    games: state.games, cached: state.cached, friends: state.friends, current: aboutGames() ? state.game : null, adding: state.page === 'setup', total: state.online,
+    link: (id) => withGame(aboutGames() && hasPage(state.page, gameById(id)) ? state.page : 'overview', id),
     bringOut: isOwner() ? (cachedGame) => setCached(cachedGame, false) : null,
   });
-  openRail.replaceChildren(...(game && state.page !== 'people'
+  openRail.replaceChildren(...(game && aboutGames()
     ? [gameMark(game, 32), h('span', {}, shortName(game.name))]
     : [h('span', { class: 'all-mark', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')), h('span', {}, 'All games')]),
-  h('span', { class: 'phone-count' }, format((game && state.page !== 'people' ? game.online : state.online) ?? null, 'int')));
+  h('span', { class: 'phone-count' }, format((game && aboutGames() ? game.online : state.online) ?? null, 'int')));
   openRail.setAttribute('aria-label', `Choose a game. Now: ${game ? game.name : 'all games'}`);
 }
 
@@ -363,7 +375,7 @@ function gameHead(game, status = game.status, options = {}) {
     actions: [
       game.place ? h('a', { class: 'button join-game', href: joinLink(game.place), title: `Join ${game.name} in Roblox (J)` }, 'Join game') : null,
       cached ? h('span', { class: 'mast-cached', title: 'Kept out of the main list, the totals and every all-games page. Its stats are still collected.' }, 'Cached') : null,
-      friends ? h('span', { class: 'mast-cached', title: 'Kept out of your list, your totals and every all-games page. The people you gave it to see it like any other game of theirs.' }, "Friend's game") : null,
+      friends ? h('span', { class: 'mast-cached', title: 'Kept out of your list, your totals and every all-games page. Whoever added it sees it as a game of their own.' }, "Friend's game") : null,
       isOwner() && !friends ? h('button', {
         class: 'button', type: 'button', onclick: () => setCached(game, !cached),
         title: cached ? 'Show it in the main list and count it in the totals again' : 'Take it out of the main list and the totals. Its stats are still collected, and you find it under Cached.',
@@ -421,7 +433,7 @@ async function overviewAll(quiet, token) {
 function noMainGames() {
   return message(state.cached.length
     ? 'Every game is in the cache. Open one under Cached in the list of games, or bring it out to see it here.'
-    : 'No games yet. Add one to collector/games.json and restart the collector.');
+    : isOwner() ? 'No games yet. Add one to collector/games.json and restart the collector.' : 'No games yet.');
 }
 
 // The latest milestones of every game (each game's Overview has them all, and what's next)
@@ -521,7 +533,7 @@ async function moneyAll(quiet, token) {
 }
 
 function adControls() {
-  if (!isOwner() || state.page !== 'ads' || state.friends.some((game) => game.id === state.game)) return {};
+  if (!isOwner() || state.page !== 'ads') return {};
   return {
     async changeAdStatus(body) {
       try {
@@ -574,11 +586,6 @@ async function liveAll(quiet, token) {
 
 // Scheduled icons (icons.js). A refresh leaves the page alone while an image is picked or uploading.
 async function iconsView(game, quiet, token) {
-  // Icons are switched with the owner's Roblox account, which has nothing to do with a friend's game
-  if (gameById(game.id)?.friend) {
-    setAsOf(Math.floor(Date.now() / 1000));
-    return show(gameHead(game), pageBar(PAGES.icons, { level: 'h2' }), message("Scheduled icons don't work for this game: they're switched with the dashboard owner's Roblox account, and it isn't their game."));
-  }
   if (quiet && iconsBusy()) return;
   const parts = await iconsPage(game.id, {
     api, post: apiPost,
@@ -593,13 +600,13 @@ async function iconsView(game, quiet, token) {
 }
 
 async function feedbackPage(quiet, token) {
-  const { data, changed } = await api('/v1/feedback');
+  const { data, changed } = await api(state.game === 'all' ? '/v1/feedback' : `/v1/games/${encodeURIComponent(state.game)}/feedback`);
   if (token !== renderToken || (quiet && !changed)) return;
   setAsOf(Math.floor(Date.now() / 1000));
   const filter = state.feedbackFilter;
   const list = h('div', { class: 'feedback-list' });
   const game = gameById(state.game);
-  const inView = data.items.filter((item) => (game ? item.game === game.id : !item.cached && !item.friend));
+  const inView = data.items.filter((item) => (game ? item.game === game.id : !item.cached));
   const draw = () => {
     const words = filter.search.trim().toLowerCase();
     const items = inView.filter((item) =>
@@ -631,7 +638,30 @@ async function feedbackPage(quiet, token) {
   draw();
 }
 
-// The owner's People page: invite links, who's in and which games they see
+// Adding games of one's own (setup.js). It draws itself again after everything done on it.
+async function addGames(quiet, token) {
+  if (quiet && setupBusy()) return;
+  const { data } = await api('/v1/setup');
+  if (token !== renderToken) return;
+  setAsOf(data.at);
+  const draw = () => {
+    if (token !== renderToken) return;
+    // Opened and typed-in parts stay as they are
+    const open = content.querySelector('.setup-more')?.open;
+    const typing = document.activeElement?.getAttribute?.('aria-label');
+    show(pageBar(PAGES.setup), setupPage({ data, api, post: apiPost, rerender: draw, reload: async () => {
+      cache.delete('/v1/setup/choices');
+      await loadMe();
+      state.loaded = false; // the list of games may have changed
+      if (state.page === 'setup') await render({ quiet: true });
+    } }));
+    if (open) content.querySelector('.setup-more')?.setAttribute('open', '');
+    if (typing === 'Game link') content.querySelector('[aria-label="Game link"]')?.focus();
+  };
+  draw();
+}
+
+// The owner's People page: who may sign in, who's in, which games they see and the games they added
 let lastInvite = null; // the link just made, shown until the page is left
 async function peoplePage(quiet, token) {
   const { data, changed } = await api('/v1/admin/people');
@@ -680,9 +710,10 @@ async function peoplePage(quiet, token) {
   // Which games a member sees: tick them here (kept across sign-ins); the ones Roblox shared at sign-in stay on
   const gamePicker = (member) => {
     const boxes = data.allGames.map((game) => {
-      const viaRoblox = member.shared.includes(game.id);
-      const box = h('input', { type: 'checkbox', value: game.id, checked: viaRoblox || member.granted.includes(game.id), disabled: viaRoblox });
-      return h('label', { class: 'game-pick', title: viaRoblox ? 'Shared by their Roblox account at sign-in' : null }, box, ` ${game.name}`, game.friend ? h('span', { class: 'muted' }, " (friend's game)") : null, viaRoblox ? h('span', { class: 'muted' }, ' (Roblox)') : null);
+      const viaRoblox = member.shared.includes(game.id), added = member.added.includes(game.id);
+      const box = h('input', { type: 'checkbox', value: game.id, checked: viaRoblox || added || member.granted.includes(game.id), disabled: viaRoblox || added });
+      return h('label', { class: 'game-pick', title: viaRoblox ? 'Shared by their Roblox account at sign-in' : added ? 'They added this game' : null }, box, ` ${game.name}`,
+        added ? h('span', { class: 'muted' }, ' (theirs)') : game.friend ? h('span', { class: 'muted' }, ` (${game.addedBy || 'a friend'}'s)`) : viaRoblox ? h('span', { class: 'muted' }, ' (Roblox)') : null);
     });
     const save = h('button', { class: 'button small primary', type: 'button' }, 'Save');
     save.addEventListener('click', () => act(save, '/v1/admin/members/games', {
@@ -720,7 +751,7 @@ async function peoplePage(quiet, token) {
         h('td', {}, when(member.lastLogin)),
         h('td', { class: 'n' }, String(member.id) === String(me.id) ? '' : (() => {
           const button = h('button', { class: 'button small danger', type: 'button' }, 'Remove');
-          button.addEventListener('click', () => act(button, '/v1/admin/members/remove', { id: member.id }, `Remove ${member.displayName || member.username}? They're signed out at once.`));
+          button.addEventListener('click', () => act(button, '/v1/admin/members/remove', { id: member.id }, `Remove ${member.displayName || member.username}? They're signed out at once and can't sign in again until you let them. Games they added stop sending stats.`));
           return button;
         })()))))))
     : h('p', { class: 'note' }, 'Nobody has signed in with Roblox yet.');
@@ -739,13 +770,34 @@ async function peoplePage(quiet, token) {
         })() : ''))))))
     : h('p', { class: 'note' }, 'No invites yet.');
 
+  // Anyone, or only invited people
+  const openBox = h('input', { type: 'checkbox', checked: data.open, disabled: me.roblox ? null : true });
+  openBox.addEventListener('change', () => act(openBox, '/v1/admin/open', { open: openBox.checked }));
+  const blocked = data.blocked.length ? h('div', { class: 'game-picks' }, h('p', { class: 'note' }, "Removed, and can't sign in again:"), data.blocked.map((person) => {
+    const button = h('button', { class: 'button small', type: 'button' }, 'Let back in');
+    button.addEventListener('click', () => act(button, '/v1/admin/members/let-back', { id: person.id }));
+    return h('div', { class: 'game-pick' }, person.name || person.id, button);
+  })) : null;
+  const friends = data.allGames.filter((game) => game.friend);
+  const added = friends.length ? stackPanel("Friends' games", h('p', { class: 'card-sub' }, 'Games people added themselves. They send their own stats, and never count with yours.'),
+    h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Game', 'Added by', ''].map((name) => h('th', {}, name)))),
+      h('tbody', {}, friends.map((game) => h('tr', {},
+        h('td', {}, h('a', { href: withGame('overview', game.id) }, game.name)), h('td', {}, game.addedBy || h('span', { class: 'muted' }, 'Removed')),
+        h('td', { class: 'n' }, (() => {
+          const button = h('button', { class: 'button small danger', type: 'button' }, 'Remove');
+          button.addEventListener('click', () => { state.loaded = false; act(button, '/v1/setup/remove', { game: game.id }, `Remove ${game.name} and all its stats from the dashboard?`); });
+          return button;
+        })()))))))) : null;
+
   show(pageBar(PAGES.people),
-    panel('Invite someone',
-      h('p', { class: 'card-sub' }, "They open the link and sign in with Roblox. Roblox asks which experiences to share; they see those of yours, plus the games you tick for them under People (group games often don't come through Roblox's screen)."),
-      me.roblox ? null : h('p', { class: 'note error' }, "Roblox sign-in isn't set up yet, so invites can't be used (see the README)."),
-      form, result),
+    panel('Who can sign in', h('label', { class: 'game-pick' }, openBox, ' Anyone with a Roblox account'),
+      h('p', { class: 'note' }, 'They only ever see games they added themselves and the ones you tick for them. Turned off, new people need an invite link; everyone already in stays.'),
+      me.roblox ? null : h('p', { class: 'note error' }, "Roblox sign-in isn't set up yet, so nobody can (see the README)."), blocked),
     stackPanel('Who has access', members),
-    stackPanel('Invite links', invites));
+    added,
+    data.open ? null : panel('Invite someone', h('p', { class: 'card-sub' }, 'They open the link and sign in with Roblox. Tick games for them above once they have.'), form, result),
+    data.open && !data.invites.some((item) => item.state === 'open') ? null : stackPanel('Invite links', invites));
 }
 
 // --- Rendering and polling ---
@@ -759,15 +811,19 @@ async function render({ quiet = false, fresh = false } = {}) {
   if (!quiet) show(...skeleton());
   if (fresh) quiet = false; // drawn again whatever changed, without the placeholders
   try {
-    if (me && me.games && !me.games.length) {
-      return show(message("You're in, but you have no games yet. Ask the owner to tick yours on the People page: they show up here by themselves.", ''));
-    }
+    // Nothing to see yet: start with adding a game
+    if (me && me.games && !me.games.length && state.page !== 'setup') return go('setup', 'all');
     if (!state.loaded) takeGames((await api(`/v1/overview?${rangeQuery()}`)).data);
     if (state.page === 'people') {
       if (!isOwner()) return go('overview');
       return await peoplePage(quiet, token);
     }
     if (token !== renderToken) return;
+    if (state.page === 'setup') {
+      if (quiet && me.games && !me.games.length) await loadMe(); // the owner may have given them one
+      return await addGames(quiet, token);
+    }
+    if (!hasPage(state.page)) return go('overview');
     const game = state.game !== 'all' ? gameById(state.game) : null;
     if (state.game !== 'all' && !game) {
       state.game = 'all';
@@ -790,7 +846,12 @@ async function render({ quiet = false, fresh = false } = {}) {
   } catch (error) {
     if (token === renderToken && !quiet) show(message(error.message, 'error'));
     if (quiet) setConnection('error', error.message.split('.')[0]);
+  } finally {
+    schedule(token);
   }
+}
+function schedule(token) {
+  clearTimeout(timer);
   if (token === renderToken && !document.hidden) timer = setTimeout(() => render({ quiet: true }), REFRESH[state.page] * 1000);
 }
 
@@ -811,7 +872,7 @@ async function checkMilestones() {
 }
 setInterval(checkMilestones, MILESTONE_CHECK * 1000);
 
-window.addEventListener('hashchange', () => { readHash(); openMore(false); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; render(); });
+window.addEventListener('hashchange', () => { readHash(); openMore(false); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; if (state.page !== 'setup') leaveSetup(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render({ quiet: true }); checkMilestones(); } else clearTimeout(timer); });
 function setRange(range) {
   state.range = range;

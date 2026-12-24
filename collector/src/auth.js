@@ -1,10 +1,9 @@
 // Who may see what. Two ways in:
-// - Sign in with Roblox (OAuth 2.0 + PKCE). Only people with an invite (a single-use link the owner makes) or who
-//   are already members get in. At each sign-in Roblox's consent screen asks which of their experiences to share,
-//   and lists only ones their account can access; the member then sees the dashboard's games among those, plus
-//   the ones the owner gives them on the People page (group games often don't come through Roblox's consent, and
-//   Roblox's group role flags don't say who works on which game). The Roblox token is used once (who they are,
-//   which experiences) and then revoked: nothing of it is kept.
+// - Sign in with Roblox (OAuth 2.0 + PKCE). While sign-up is open (a switch on the People page, on by default) anyone
+//   can, and adds their own games on the Setup page (pushed.js); while it's closed only members and people with an
+//   invite (a single-use link the owner makes) get in. Somebody the owner removed can't come back until the owner
+//   lets them. A member sees the games they added and the ones the owner gives them. The Roblox token is used once
+//   (who they are) and then revoked: nothing of it is kept.
 // - The dashboard secret (DASHBOARD_SECRET): the owner's own key, for this Mac and as a fallback.
 // Sessions are signed tokens (expiry + who, HMAC'd with the secret), sent as an HttpOnly cookie (Roblox sign-in)
 // or a Bearer header (secret). Members are looked up on every request, so removing someone works at once.
@@ -49,13 +48,18 @@ function cookie(name, value, { maxAge, path = '/', secure }) {
   return `${name}=${encodeURIComponent(value)}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 
-// options: { db, games, secret, oauth: { clientId, clientSecret, publicUrl, scopes, base }, log, now }
-export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now = () => Date.now() }) {
+// options: { db, games, pushed, secret, oauth: { clientId, clientSecret, publicUrl, scopes, base }, log, now }
+// pushed: friends' games (pushed.js), a list that can grow
+export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, log = () => {}, now = () => Date.now() }) {
+  const every = () => [...ours, ...pushed];
   const sign = (payload) => crypto.createHmac('sha256', secret).update(`session:${payload}`).digest('base64url');
   const robloxReady = Boolean(oauth.clientId && oauth.clientSecret && oauth.publicUrl);
   const apis = (oauth.base || 'https://apis.roblox.com').replace(/\/$/, '');
   const redirectUri = robloxReady ? `${oauth.publicUrl.replace(/\/$/, '')}/auth/callback` : '';
-  const scopes = oauth.scopes || 'openid profile universe.user-restriction:read';
+  // Only who they are. With an experience scope added (e.g. universe.user-restriction:read) Roblox's screen also asks
+  // which experiences to share, and a member then sees those of ours too.
+  const scopes = oauth.scopes || 'openid profile';
+  const askGames = /(^|\s)universe/.test(scopes);
   const pending = new Map(); // state -> { verifier, invite, at }
 
   function issue(who, hours) {
@@ -74,8 +78,9 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     return match[2];
   }
 
-  // A member's games: what Roblox shared at their last sign-in and what the owner gave them, in games.json order
-  const seenBy = (member) => games.filter((game) => member.games.includes(game.id) || (member.granted || []).includes(game.id)).map((game) => game.id);
+  // A member's games: the ones they added, what the owner gave them and what Roblox shared at their last sign-in, in
+  // games.json order
+  const seenBy = (member) => every().filter((game) => member.games.includes(game.id) || (member.granted || []).includes(game.id) || (game.push && game.addedBy === member.id)).map((game) => game.id);
 
   // { id, role, name, games: null (every game) or [ids], icons: may change icons }, or null when not signed in
   function principal(request) {
@@ -116,18 +121,19 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
 
   function people() {
     const at = Math.floor(now() / 1000);
-    const names = Object.fromEntries(games.map((game) => [game.id, game.name]));
+    const names = Object.fromEntries(every().map((game) => [game.id, game.name]));
     const members = db.members();
     const nameOf = Object.fromEntries(members.map((member) => [member.id, member.displayName || member.username || member.id]));
     return {
       members: members.map((member) => ({
         id: member.id, username: member.username, displayName: member.displayName, role: member.role,
         games: member.role === 'owner' ? ['Every game'] : seenBy(member).map((id) => names[id]),
-        shared: member.games.filter((id) => names[id]), granted: (member.granted || []).filter((id) => names[id]),
+        shared: member.games.filter((id) => names[id]), added: pushed.filter((game) => game.addedBy === member.id).map((game) => game.id), granted: (member.granted || []).filter((id) => names[id]),
         icons: member.role === 'owner' || member.icons === true,
         createdAt: member.createdAt, lastLogin: member.lastLogin,
       })),
-      allGames: games.map((game) => ({ id: game.id, name: game.name, ...(game.friend === true ? { friend: true } : {}) })),
+      allGames: every().map((game) => ({ id: game.id, name: game.name, ...(game.push ? { friend: true, addedBy: nameOf[game.addedBy] || null } : {}) })),
+      open: isOpen(), blocked: db.blocked(),
       invites: db.invites().map((row) => ({
         id: row.id, role: row.role, note: row.note, createdAt: row.created_at, expiresAt: row.expires_at,
         state: inviteState(row, at), usedBy: row.used_by ? nameOf[row.used_by] || row.used_by : null,
@@ -139,7 +145,17 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     const member = db.member(id);
     if (!member) return false;
     if (member.role === 'owner' && db.ownerCount() <= 1 && by !== OWNER) throw new Error("You can't remove the last owner.");
+    // Out, and they can't just sign in again
+    db.block(member.id, member.displayName || member.username, Math.floor(now() / 1000));
     return db.removeMember(id);
+  }
+
+  // Whether anyone with a Roblox account can sign in, or only invited people
+  const isOpen = () => db.setting('open_signup') !== '0';
+  function setOpen(open) {
+    if (typeof open !== 'boolean') throw new Error('Say whether anyone can sign in: true or false.');
+    db.putSetting('open_signup', open ? '1' : '0');
+    return open;
   }
 
   // The owner gives a member games (all of them replace the earlier choice); returns the ids kept
@@ -147,7 +163,7 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     const member = db.member(id);
     if (!member) throw new Error('No such member.');
     if (!Array.isArray(gameIds)) throw new Error('games must be a list.');
-    const kept = games.filter((game) => gameIds.includes(game.id)).map((game) => game.id);
+    const kept = every().filter((game) => gameIds.includes(game.id)).map((game) => game.id);
     db.grantGames(member.id, kept);
     return kept;
   }
@@ -209,16 +225,16 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     try {
       tokens = await post('/oauth/v1/token', { grant_type: 'authorization_code', code, code_verifier: entry.verifier });
       const userinfo = await (await fetch(`${apis}/oauth/v1/userinfo`, { headers: { Authorization: `Bearer ${tokens.access_token}` }, signal: AbortSignal.timeout(15000) })).json();
-      const resources = await post('/oauth/v1/token/resources', { token: tokens.access_token });
+      const resources = askGames ? await post('/oauth/v1/token/resources', { token: tokens.access_token }) : null;
       const universes = new Set();
-      for (const info of resources.resource_infos || []) for (const id of info.resources?.universe?.ids || []) universes.add(String(id));
+      for (const info of resources?.resource_infos || []) for (const id of info.resources?.universe?.ids || []) universes.add(String(id));
       const userId = String(userinfo.sub || '');
       if (!/^\d+$/.test(userId)) throw new Error('no user id from Roblox');
-      const shared = games.filter((game) => game.universeId && universes.has(String(game.universeId))).map((game) => game.id);
+      const shared = ours.filter((game) => game.universeId && universes.has(String(game.universeId))).map((game) => game.id);
       const result = admit({ id: userId, username: userinfo.preferred_username, displayName: userinfo.name || userinfo.nickname }, shared, entry.invite);
       if (result.error) return fail(result.error);
       const session = issue(userId, ROBLOX_SESSION_DAYS * 24);
-      log(`signed in with Roblox: ${userinfo.preferred_username || userId} (${result.member.role}, ${shared.length} game${shared.length === 1 ? '' : 's'} shared; Roblox shared ${describeResources(resources)})`);
+      log(`signed in with Roblox: ${userinfo.preferred_username || userId} (${result.member.role}${askGames ? `, ${shared.length} game${shared.length === 1 ? '' : 's'} shared; Roblox shared ${describeResources(resources)}` : ''}${result.fresh ? ', new' : ''})`);
       return {
         location: '/',
         cookies: [clear, cookie('gs_session', session.token, { maxAge: ROBLOX_SESSION_DAYS * 86400, secure })],
@@ -238,19 +254,23 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     return db.transaction(() => {
       const existing = db.member(user.id);
       if (existing) {
-        const member = { ...existing, ...user, games: shared };
+        const member = { ...existing, ...user, games: askGames ? shared : existing.games }; // not asked: what they had
         db.putMember(member, at);
         return { member };
       }
-      if (!invite) return { error: 'no_invite' };
-      const row = db.inviteByHash(sha256(invite));
-      if (!row) return { error: 'no_invite' };
-      const state = inviteState(row, at);
-      if (state !== 'open') return { error: `invite_${state}` };
+      if (db.blocked(user.id)) return { error: 'blocked' };
+      const row = invite ? db.inviteByHash(sha256(invite)) : null;
+      const state = row ? inviteState(row, at) : 'none';
+      if (state !== 'open') {
+        if (!isOpen()) return { error: row ? `invite_${state}` : 'no_invite' };
+        const member = { ...user, role: 'member', games: shared };
+        db.putMember(member, at);
+        return { member, fresh: true };
+      }
       if (!db.useInvite(row.id, user.id, at)) return { error: 'invite_used' };
       const member = { ...user, role: row.role, games: shared };
       db.putMember(member, at);
-      return { member };
+      return { member, fresh: true };
     });
   }
 
@@ -261,6 +281,7 @@ export function createAuth({ db, games, secret, oauth = {}, log = () => {}, now 
     sessionCookie: (request, token, hours) => cookie('gs_session', token, { maxAge: hours * 3600, secure: isHttps(request) }),
     signOutCookie: (request) => cookie('gs_session', '', { maxAge: 0, secure: isHttps(request) }),
     startLogin, finishLogin, admit,
+    isOpen, setOpen, letBack: (id) => db.unblock(id),
     createInvite, people, removeMember, grantGames, allowIcons, revokeInvite: (id) => db.revokeInvite(Number(id)),
   };
 }

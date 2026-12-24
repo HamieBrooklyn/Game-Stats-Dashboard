@@ -67,8 +67,8 @@ export function createHome({ games, db, log, onChange, client, fetchJson, base =
 
   async function readThumbs(game, at) {
     try {
-      const list = await client.call('GET', `${base}${API}/${game.universeId}/thumbnails`, undefined, game.universeId);
-      const active = await client.call('GET', `${base}${API}/${game.universeId}/personalization?status=Active`, undefined, game.universeId);
+      const list = await client.call('GET', `${base}${API}/${game.universeId}/thumbnails`);
+      const active = await client.call('GET', `${base}${API}/${game.universeId}/personalization?status=Active`);
       db.putPromo(game.id, 'thumbs', thumbsOf(list, active), at);
       refusedThumbs.delete(game.id);
     } catch (error) {

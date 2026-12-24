@@ -125,7 +125,7 @@ test('feedback: entries deleted in the game go away', async () => {
   db.replaceFeedbackPage('g', 1, 50, [{ Id: 1, At: 1, Text: 'a' }, { Id: 2, At: 2, Text: 'b' }]);
   db.replaceFeedbackPage('g', 51, 100, [{ Id: 51, At: 3, Text: 'c' }]);
   db.replaceFeedbackPage('g', 1, 50, [{ Id: 2, At: 2, Text: 'b (edited)' }]);
-  const ids = db.feedback().map((row) => row.entry.Id).sort((a, b) => a - b);
+  const ids = db.feedback(['g']).map((row) => row.entry.Id).sort((a, b) => a - b);
   assert.deepEqual(ids, [2, 51], 'entry 1 deleted, other pages untouched');
   db.close();
   fs.rmSync(dir, { recursive: true, force: true });
@@ -153,10 +153,10 @@ test('feedback: one entry per player (feedback.playerKey) is read, kept once and
   };
   const game = { id: 'p', name: 'P', universeId: 1, shards: 1, feedback: { store: 'F', playerKey: 'User_{id}' } };
   const { pollFeedback } = createPoller({ games: [game], db, client, log: assert.fail })._internal;
-  const texts = () => db.feedback().map((row) => row.entry.Text);
+  const texts = () => db.feedback(['p']).map((row) => row.entry.Text);
   await pollFeedback(game, false);
   assert.deepEqual(texts(), ['again', 'more pets', 'fun'], 'newest first');
-  const ann = db.feedback().find((row) => row.entry.Name === 'ann').entry;
+  const ann = db.feedback(['p']).find((row) => row.entry.Name === 'ann').entry;
   assert.deepEqual([ann.At, ann.Tags, Number.isSafeInteger(ann.Id)], [10, ['lvl 5', 'v20'], true]);
   store.User_4 = { name: 'cy', list: [{ t: 40, text: 'new' }] };
   await pollFeedback(game, false);

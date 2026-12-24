@@ -8,13 +8,15 @@ import { openDatabase } from './db.js';
 import { createClient } from './opencloud.js';
 import { createPoller } from './poller.js';
 import { createPeers } from './peers.js';
-import { buildViews, buildCustomViews, gameStatus, viewGate } from './views.js';
+import { buildViews, buildCustomViews, friendRow, gameStatus, viewGate } from './views.js';
 import { openMinutes, KEEP as MINUTES_KEEP } from './minutes.js';
 import { createServer } from './server.js';
 import { createAuth } from './auth.js';
 import { trackMilestones } from './milestones.js';
-import { placeOf } from './cached.js';
-import { perGameClient } from './keys.js';
+import { isCached } from './cached.js';
+import { createPushed } from './pushed.js';
+import { createSetup } from './setup.js';
+import { createRobloxGames } from './robloxgames.js';
 import { createAnalytics, createAnalyticsClient } from './analytics.js';
 import { createAudience, createAudienceClient } from './audience.js';
 import { createAds } from './ads.js';
@@ -55,14 +57,12 @@ export function loadGames(file) {
 }
 
 // Whether collection works, for /health and the dead-man ping. A cached game may not be published or have stats yet:
-// it's listed, but it never fails the check or sends an alert. Nor does a friend's (they may cancel its key any day).
+// it's listed, but it never fails the check or sends an alert. (Friends' games aren't even listed: whether they send
+// anything is up to them.)
 export function healthOf(games, db, at, viewsBuiltAt = 0) {
   const sources = db.sources();
-  const list = games.map((game) => {
-    const place = placeOf(game, db);
-    return { id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(place === 'cached' ? { cached: true } : place === 'friends' ? { friend: true } : {}) };
-  });
-  const main = list.filter((game) => !game.cached && !game.friend);
+  const list = games.map((game) => ({ id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(isCached(game, db) ? { cached: true } : {}) }));
+  const main = list.filter((game) => !game.cached);
   const watched = main.filter((game) => game.state !== 'unconfigured' && game.state !== 'empty');
   const failing = main.filter((game) => game.state === 'error' || game.state === 'stale');
   return { ok: watched.length > 0 && failing.length === 0, games: list, viewsBuiltAt };
@@ -97,11 +97,7 @@ export function main() {
   // For deploy/update-mac.sh: it stops this process after an update, and launchd starts the new code
   const pidFile = path.join(dataDir, 'collector.pid');
   fs.writeFileSync(pidFile, String(process.pid));
-  // Each game is read with its own key when it has one (keys.js)
-  const client = perGameClient(games, createClient, { log });
-  // The Roblox account cookie is the owner's: friends' games are never read or changed with it
-  const ownGames = games.filter((game) => game.friend !== true);
-
+  const client = createClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY);
   // Milestones reached since the last build are saved before the views are built, so they show at once.
   // Only games reading normally are checked: a game that's still loading would look like it had nothing yet.
   const checkMilestones = () => {
@@ -115,10 +111,34 @@ export function main() {
     }
   };
 
-  let views = new Map();
-  let scoped = new Map(); // "<game ids>" -> views built for just those games (people who see some of them)
+  // Friends' games: added on the Setup page, they send their own stats (pushed.js). Never counted with ours.
+  const pushed = createPushed({ db, minutes, log, onChange: (id) => touch(id), owns: (id) => Boolean(db.member(id)) });
+  const every = () => [...games, ...pushed.games];
+  // What the owner's list shows of them. One that can't be shown is left out: it never stops our own pages.
+  const friendRows = () => pushed.games.flatMap((game) => {
+    try {
+      return [friendRow(game, db)];
+    } catch (error) {
+      log(`${game.id}: can't be listed: ${error.message}`);
+      return [];
+    }
+  });
+
+  let views = new Map(); // our games' pages, built after every read
+  // Built when someone asks, for just the games they see (or one friend's game): "<game ids>" -> { at, views }. Kept
+  // until one of those games changed, and for a few seconds at least.
+  let scoped = new Map();
+  const changed = new Map(); // game id -> when its stats last changed (ms); ours all change with a rebuild
+  let ownChanged = 0;
+  const touch = (id) => changed.set(id, Date.now());
+  const SCOPED_LEAST = 5000, SCOPED_MOST = 60 * 1000;
   let lastBuild = 0;
   let buildQueued = false;
+  const build = () => {
+    views = buildViews(games, db, S.now(), friendRows());
+    lastBuild = S.now();
+    ownChanged = Date.now();
+  };
   const rebuild = () => {
     if (buildQueued) return;
     buildQueued = true;
@@ -126,9 +146,7 @@ export function main() {
       buildQueued = false;
       try {
         checkMilestones();
-        views = buildViews(games, db);
-        scoped = new Map();
-        lastBuild = S.now();
+        build();
       } catch (error) {
         log(`building views failed: ${error.stack || error}`);
       }
@@ -137,33 +155,34 @@ export function main() {
 
   // Each game's Roblox title, icon and thumbnails (the title becomes game.name before the first build)
   const looks = createLooks({ games, db, log, onChange: rebuild, fetchJson: publicJson });
+  const pushedLooks = createLooks({ games: pushed.games, db, log, onChange: () => pushed.games.forEach((game) => touch(game.id)), fetchJson: publicJson });
   const poller = createPoller({ games, client, db, log, onChange: rebuild, minutes });
   // Other games in our games' Roblox genres, from Roblox's public data (the genre benchmark for playtime)
   const peers = createPeers({ games, db, log, onChange: rebuild });
   // Roblox's own analytics numbers (the benchmark cards' values, "High" engagement players), hourly
-  // One analytics client per key for every reader: they share the key's query limit (it paces them)
-  const analyticsClient = perGameClient(games, createAnalyticsClient);
+  // One analytics client for every reader: they share the key's query limit (it paces them)
+  const analyticsClient = createAnalyticsClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY);
   const analytics = createAnalytics({ games, db, log, onChange: rebuild, client: analyticsClient });
   // Ads Manager campaigns and their hourly numbers (every 5 min), and Home's hourly thumbnail numbers (every 30)
   const ads = createAds({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
   const home = createHome({ games, db, log, onChange: rebuild, client: analyticsClient, fetchJson: publicJson });
   // Who's in each server: avatars, and each online player's save (players.js), for the Live page
-  const players = createPlayers({ games, db, client, log, onChange: rebuild });
+  const players = createPlayers({ games, pushed: pushed.games, db, client, log, onChange: (game) => (game?.push ? touch(game.id) : rebuild()) });
   // The Audience page: each player's place in the rings (from their save and favorites), and Roblox's engagement
   // levels per source (ideal.js)
   const ideal = createIdeal({ games, db, log, onChange: rebuild, client: analyticsClient });
   // Highly engaged players, live from Creator Hub, when there's an account cookie (audience.js). Milestones are
   // checked by the rebuild.
   const cookie = (process.env.ROBLOX_CREATOR_COOKIE || '').replace(/^\.ROBLOSECURITY=/, '').trim();
-  const audience = createAudience({ games: ownGames, db, log, onChange: rebuild, client: cookie ? createAudienceClient(cookie) : null });
+  const audience = createAudience({ games, db, log, onChange: rebuild, client: cookie ? createAudienceClient(cookie) : null });
   if (!cookie) log('no ROBLOX_CREATOR_COOKIE: highly engaged players are copied in by hand');
   // Scheduled icons: put on before or during each Roblox event, the primary one back after (icons.js)
-  const icons = createIcons({ games: ownGames, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
+  const icons = createIcons({ games, db, log, onChange: rebuild, client: cookie ? createCreatorClient(cookie) : null, fetchJson: publicJson });
 
   const health = () => healthOf(games, db, S.now(), lastBuild);
 
   const auth = createAuth({
-    db, games, log,
+    db, games, pushed: pushed.games, log,
     secret: process.env.DASHBOARD_SECRET,
     oauth: {
       clientId: process.env.ROBLOX_OAUTH_CLIENT_ID,
@@ -181,23 +200,28 @@ export function main() {
     const saved = custom.get(key);
     if (saved && at - saved.at < 60) return saved.views;
     if (custom.size > 40) custom = new Map();
-    const built = buildCustomViews(allowed ? games.filter((game) => allowed.includes(game.id)) : games, db, range, at, minutes, Boolean(allowed));
+    const built = allowed ? buildCustomViews(every().filter((game) => allowed.includes(game.id)), db, range, at, minutes) : buildCustomViews(games, db, range, at, minutes, friendRows());
     custom.set(key, { at, views: built });
     return built;
   };
-  const getView = viewGate(() => views, (allowed) => {
+  const scopedViews = (allowed) => {
     const key = [...allowed].sort().join(',');
-    if (!scoped.has(key)) {
-      if (scoped.size > 50) scoped = new Map();
-      scoped.set(key, buildViews(games.filter((game) => allowed.includes(game.id)), db, S.now(), true));
+    const now = Date.now();
+    const saved = scoped.get(key);
+    if (saved) {
+      const news = Math.max(...allowed.map((id) => (pushed.get(id) ? changed.get(id) || 0 : ownChanged)), 0);
+      if (now - saved.at < SCOPED_LEAST || (news <= saved.at && now - saved.at < SCOPED_MOST)) return saved.views;
     }
-    return scoped.get(key);
-  }, customViews);
+    if (scoped.size > 50) scoped = new Map();
+    const built = buildViews(every().filter((game) => allowed.includes(game.id)), db);
+    scoped.set(key, { at: now, views: built });
+    return built;
+  };
+  const getView = viewGate(() => views, scopedViews, customViews, (id) => Boolean(pushed.get(id)));
   // Owner actions need fresh views before the response, without the background rebuild delay.
   const rebuildNow = () => {
-    views = buildViews(games, db);
+    build();
     scoped = new Map();
-    lastBuild = S.now();
   };
   const saveBenchmarks = (gameId, value) => {
     db.putBenchmarks(gameId, value, S.now());
@@ -213,8 +237,14 @@ export function main() {
     custom = new Map(); // picked ranges were built with the games as they were
     rebuildNow();
   };
+  const setup = createSetup({
+    db, pushed, roblox: createRobloxGames(), publicUrl: process.env.PUBLIC_URL || `http://127.0.0.1:${process.env.PORT || 8090}`, repo: process.env.GAME_STATS_REPO || undefined,
+    onList: () => { pushedLooks.refresh(); rebuild(); },
+  });
   const server = createServer({
     auth,
+    pushed,
+    setup,
     games,
     saveBenchmarks,
     saveEngaged,
@@ -232,6 +262,8 @@ export function main() {
 
   poller.start();
   looks.start();
+  pushedLooks.start();
+  pushed.start();
   icons.start();
   peers.start();
   analytics.start();
@@ -241,7 +273,7 @@ export function main() {
   players.start();
   ideal.start();
   checkMilestones();
-  views = buildViews(games, db);
+  build();
 
   // Housekeeping: the dead-man ping, online samples and the sales feed kept 35 days, the daily backup
   const timers = [];
@@ -272,6 +304,8 @@ export function main() {
     log(`${signal}: stopping`);
     poller.stop();
     looks.stop();
+    pushedLooks.stop();
+    pushed.stop();
     icons.stop();
     peers.stop();
     analytics.stop();

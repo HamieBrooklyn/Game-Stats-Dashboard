@@ -105,7 +105,9 @@ async function webJson(url, body) {
 }
 
 // web(url, body?): JSON from Roblox's public APIs (GET, or POST with a body); tests pass a fake, and a clock
-export function createPlayers({ games, db, client, log, onChange, web = webJson, clock = S.now }) {
+// pushed: friends' games, a list that can grow (pushed.js). Their servers say who's playing and what the stats know
+// about them, so there's no save to read, and their players' favorites are left alone.
+export function createPlayers({ games, pushed = [], db, client, log, onChange, web = webJson, clock = S.now }) {
   const timers = [];
   const presence = new Map(); // game id -> Map(lower name -> { from, observed, at })
   const misses = new Map(); // lower name -> when Roblox last didn't know it
@@ -289,7 +291,7 @@ export function createPlayers({ games, db, client, log, onChange, web = webJson,
     const at = clock();
     const live = db.entry(game.id, '$live');
     if (!live || live.fetchedAt < at - 60 || !Array.isArray(live.value)) return;
-    seedNames(game);
+    if (!game.push) seedNames(game);
     // Who's here, and since when this visit (players there at the collector's start: since unknown)
     const here = presence.get(game.id) || new Map();
     presence.set(game.id, here);
@@ -317,7 +319,7 @@ export function createPlayers({ games, db, client, log, onChange, web = webJson,
       }
     });
     if (await fetchHeadshots(game, ids, at)) changed = true;
-    if (await readSaves(game, ids, at)) changed = true;
+    if (!game.push && await readSaves(game, ids, at)) changed = true;
     // Whether each one is back, as the Live page counts it, kept for the 7-day favorites
     const stayed = [];
     db.transaction(() => {
@@ -332,8 +334,8 @@ export function createPlayers({ games, db, client, log, onChange, web = webJson,
         }
       }
     });
-    if (await readFavorites(game, stayed, at)) changed = true;
-    if (changed) onChange?.();
+    if (!game.push && await readFavorites(game, stayed, at)) changed = true;
+    if (changed) onChange?.(game);
   }
 
   function every(seconds, task, delay) {
@@ -360,6 +362,7 @@ export function createPlayers({ games, db, client, log, onChange, web = webJson,
       games.forEach((game, index) => {
         if (game.universeId) every(TICK, () => tick(game), 5000 + index * 2000); // after the first live read
       });
+      every(TICK, async () => { for (const game of [...pushed]) await tick(game); }, 7000);
       every(60, gameInfo, 30000);
     },
     stop() {
@@ -395,7 +398,7 @@ export function personOf(name, server, db, game, at) {
   if (!block) return { ...person, Kind: 'unknown', Note: "The save has no Spotlight Admin stats" };
   const serverStart = Number.isFinite(server?.At) && Number.isFinite(server?.Uptime) ? server.At - server.Uptime : 0;
   const joinedAfter = Math.max(serverStart, row.observed && row.seen_from ? row.seen_from : 0);
-  const unsaved = !(block.LastJoinAt >= joinedAfter - 90); // the save is from before this visit
+  const unsaved = !game.push && !(block.LastJoinAt >= joinedAfter - 90); // the save is from before this visit
   const session = (block.Sessions || 0) + (unsaved ? 1 : 0);
   const today = S.dayOf(at);
   return {

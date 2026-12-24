@@ -52,7 +52,7 @@ const playing = (online) => (Number.isFinite(online) ? format(online, 'int') : '
 // a cached game (null: not the owner). friends: the owner's friends' games, folded like the cached ones.
 let cachedOpen = false;
 let friendsOpen = false;
-export function drawRail(host, { games, cached, friends = [], current, total, link, bringOut }) {
+export function drawRail(host, { games, cached, friends = [], current, adding = false, total, link, bringOut }) {
   const row = (id, mark, name, online, title) => h('a', { class: 'rail-game', href: link(id), title: title || null, 'aria-current': id === current ? 'true' : null },
     mark, h('span', { class: 'rail-name' }, name), h('span', { class: `rail-now${online ? '' : ' none'}`, title: Number.isFinite(online) ? `${online} playing now` : 'No count right now' }, playing(online)));
   const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
@@ -72,6 +72,7 @@ export function drawRail(host, { games, cached, friends = [], current, total, li
       h('summary', {}, "Friends' games", h('span', { class: 'rail-now none' }, String(friends.length))),
       friends.map((game) => h('div', { class: 'rail-cached-row' }, row(game.id, gameMark(game, 24), shortName(game.name), game.online, game.name)))));
   }
+  nodes.push(h('a', { class: 'rail-game rail-add', href: '#/setup', 'aria-current': adding ? 'true' : null }, h('span', { class: 'add-mark', 'aria-hidden': 'true' }), h('span', { class: 'rail-name' }, 'Add a game')));
   host.replaceChildren(...nodes);
   if (focused) [...host.querySelectorAll('a')].find((link) => link.getAttribute('href') === focused)?.focus({ preventScroll: true });
 }
@@ -89,9 +90,10 @@ export function masthead(game, status, { launch = null, actions = [], tall = fal
   const facts = [fact(playing(game.online), 'playing now'), fact(playing(game.servers), game.servers === 1 ? 'server' : 'servers')];
   if (launch) {
     facts.push(fact(launch.Live === null ? '—' : format(launch.Live, 'int'), launch.Live === 1 ? 'day live' : 'days live', launch.Live === null ? 'Not released yet, or released before the first stats' : null));
-    facts.push(fact(launch.Created === null ? '—' : date(launch.Created), 'created'));
+    // (Roblox's own dates and ads are only looked up for the owner's games)
+    if (!game.friend) facts.push(fact(launch.Created === null ? '—' : date(launch.Created), 'created'));
     facts.push(fact(launch.Released === null ? '—' : date(launch.Released), 'released', RELEASED_BY[launch.ReleasedBy]));
-    facts.push(fact(launch.Ads === null ? 'None' : date(launch.Ads), launch.Ads === null ? 'ads yet' : 'ads started'));
+    if (!game.friend) facts.push(fact(launch.Ads === null ? 'None' : date(launch.Ads), launch.Ads === null ? 'ads yet' : 'ads started'));
   }
   const thumbs = game.thumbs || [];
   const root = h('header', { class: `mast${tall ? ' tall' : ''}` });

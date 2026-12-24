@@ -15,12 +15,15 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { promisify } from 'node:util';
 import { createAuth } from './auth.js';
 import { cleanBenchmarks } from './benchmarks.js';
 import { cleanEngaged } from './milestones.js';
 import { cleanCached } from './cached.js';
 import path from 'node:path';
 
+const gunzip = promisify(zlib.gunzip);
 const MAX_FAILS = 5; // wrong secrets per address per FAIL_WINDOW
 const FAIL_WINDOW = 15 * 60 * 1000;
 const MAX_FAILS_TOTAL = 50; // wrong secrets from everyone per FAIL_WINDOW
@@ -59,9 +62,10 @@ function loadSite(siteDir) {
 
 // auth: createAuth(...) (auth.js). getView(pathname, params, principal) answers a view for that person or null.
 // (Given only `secret`, it's the secret alone, with no Roblox sign-in: for tests and the demo.)
+// pushed, setup: friends' games and the Setup page (pushed.js, setup.js).
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
-export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons }) {
+export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup }) {
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
   const fails = new Map(); // address -> [times]
@@ -104,6 +108,21 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
     return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
   }
 
+  // A game's post (pushed.js), gzipped or not: up to 2 MB sent, 8 MB unpacked
+  async function readPost(request) {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) throw new Error('too large');
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.concat(chunks);
+    return JSON.parse((request.headers['content-encoding'] === 'gzip' ? await gunzip(bytes, { maxOutputLength: 8 * 1024 * 1024 }) : bytes).toString('utf8'));
+  }
+  const bearer = (request) => /^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1] || '';
+  const isJson = (request) => /^application\/json/.test(request.headers['content-type'] || '');
+
   const server = http.createServer(async (request, response) => {
     const origin = request.headers.origin;
     const cors = {};
@@ -144,7 +163,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         const address = addressOf(request);
         if (tooManyFails(address)) return redirect(response, { location: '/?auth_error=busy' });
         const next = await auth.finishLogin(request, url);
-        if (/auth_error=(no_invite|invite_|expired)/.test(next.location)) recordFail(address);
+        if (/auth_error=(no_invite|blocked|invite_|expired)/.test(next.location)) recordFail(address);
         return redirect(response, next);
       }
       if (url.pathname === '/auth/logout' && request.method === 'POST') {
@@ -167,10 +186,54 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         return send(response, 200, auth.ownerSession(), cors);
       }
       if (!url.pathname.startsWith('/v1/')) return send(response, 404, { error: 'not found' }, cors);
+      // Friends' games send their stats here, each with its own connection code
+      if (url.pathname === '/v1/ingest' && request.method === 'POST' && pushed) {
+        let body;
+        try {
+          body = await readPost(request);
+        } catch {
+          return send(response, 400, { error: 'Bad request.' });
+        }
+        const answer = pushed.receive(bearer(request), body);
+        return send(response, answer.status, answer.body);
+      }
+      // What someone's AI uses while it adds the package to their game, with their setup code
+      if (url.pathname.startsWith('/v1/ai/') && setup) {
+        const address = addressOf(request);
+        if (tooManyFails(address)) return send(response, 429, { error: 'Too many tries. Wait 15 minutes.' });
+        const owner = setup.whoseCode(bearer(request));
+        if (!owner) {
+          recordFail(address);
+          return send(response, 401, { error: "This setup code doesn't work (any more). Copy the message on the Setup page again." });
+        }
+        if (url.pathname === '/v1/ai/games' && request.method === 'GET') return send(response, 200, setup.aiGames(owner));
+        if (url.pathname === '/v1/ai/connect' && request.method === 'POST' && isJson(request)) {
+          try {
+            const answer = setup.aiConnect(owner, await readBody(request));
+            log(`${answer.game}: new connection code`);
+            return send(response, 200, answer);
+          } catch (error) {
+            return send(response, 400, { error: error.message });
+          }
+        }
+        return send(response, 404, { error: 'not found' });
+      }
       const who = auth.principal(request);
       if (!who) return send(response, 401, { error: 'Sign in again.' }, cors);
       if (url.pathname === '/v1/me' && request.method === 'GET') {
         return send(response, 200, { id: who.id, name: who.name, username: who.username || null, role: who.role, games: who.games, icons: who.icons === true, roblox: auth.robloxReady }, cors);
+      }
+      const step = /^\/v1\/setup(?:\/(choices|add|remove|cut-off|prompt))?$/.exec(url.pathname)?.[1];
+      if (setup && url.pathname === '/v1/setup' && request.method === 'GET') return send(response, 200, setup.view(who), cors);
+      if (setup && step) {
+        const reads = step === 'choices';
+        if (reads ? request.method !== 'GET' : request.method !== 'POST' || !isJson(request)) return send(response, 404, { error: 'not found' }, cors);
+        try {
+          const run = { choices: setup.choices, add: setup.add, remove: setup.remove, 'cut-off': setup.cutOff, prompt: setup.prompt }[step];
+          return send(response, 200, await run(who, reads ? null : await readBody(request)), cors);
+        } catch (error) {
+          return send(response, 400, { error: error.message }, cors);
+        }
       }
       if (url.pathname.startsWith('/v1/admin/')) {
         if (who.role !== 'owner') return send(response, 403, { error: 'Only the owner can do that.' }, cors);
@@ -191,6 +254,15 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
             const invite = auth.createInvite({ note: body.note, days: Math.min(Math.max(Number(body.days) || 7, 1), 30) });
             log(`invite ${invite.id} made by ${who.name}`);
             return send(response, 200, { id: invite.id, link: invite.link, expiresAt: invite.expiresAt }, cors);
+          }
+          if (url.pathname === '/v1/admin/open') {
+            const open = auth.setOpen(body.open);
+            log(`sign-up ${open ? 'opened to anyone' : 'closed to invited people'} by ${who.name}`);
+            return send(response, 200, { ok: true, open }, cors);
+          }
+          if (url.pathname === '/v1/admin/members/let-back') {
+            log(`${body.id} may sign in again, says ${who.name}`);
+            return send(response, 200, { ok: auth.letBack(body.id) }, cors);
           }
           if (url.pathname === '/v1/admin/invites/revoke') return send(response, 200, { ok: auth.revokeInvite(body.id) }, cors);
           if (url.pathname === '/v1/admin/benchmarks' && saveBenchmarks) {

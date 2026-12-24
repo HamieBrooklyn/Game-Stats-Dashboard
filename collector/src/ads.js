@@ -94,7 +94,6 @@ export async function refreshImages(db, ids, fetchJson, at) {
 // client: createAnalyticsClient (series, call). fetchJson: public Roblox JSON (images).
 export function createAds({ games, db, log, onChange, client, fetchJson, base = 'https://apis.roblox.com' }) {
   let timer = null, running = false, daysAt = 0, refused = false;
-  const refusedOwn = new Set(); // universes whose own key can't read ads (said once)
   const byUniverse = () => new Map(games.filter((game) => game.universeId).map((game) => [String(game.universeId), game]));
 
   // A poll that started before a change must never overwrite its result.
@@ -106,18 +105,17 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
   }
 
   const campaignUrl = (id) => `${base}${ADS_API}/campaigns/${encodeURIComponent(id)}`;
-  // universe: whose key asks (keys.js)
-  async function list(url, field, universe, filters = '') {
+  async function list(url, field, filters = '') {
     const items = [];
     let token = '';
     do {
-      const answer = await client.call('GET', `${url}?maxPageSize=100${filters}${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`, undefined, universe);
+      const answer = await client.call('GET', `${url}?maxPageSize=100${filters}${token ? `&pageToken=${encodeURIComponent(token)}` : ''}`);
       items.push(...(answer[field] || []));
       token = answer.nextPageToken;
     } while (token);
     return items;
   }
-  const listAds = (id, universe) => list(`${campaignUrl(id)}/ads`, 'ads', universe);
+  const listAds = (id) => list(`${campaignUrl(id)}/ads`, 'ads');
 
   // Delivery, review and individual ad status can change without a campaign edit.
   async function readCampaigns(at) {
@@ -125,27 +123,11 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
     const campaigns = [];
     const ours = byUniverse();
     // Without targetUniverseIds Roblox only lists the personal account, missing group campaigns.
-    const search = async (ids) => {
-      const found = [];
-      for (let i = 0; i < ids.length; i += 10) {
-        const filters = ids.slice(i, i + 10).map((id) => '&targetUniverseIds=' + encodeURIComponent(id)).join('');
-        found.push(...await list(`${base}${ADS_API}/campaigns`, 'campaigns', ids[0], filters));
-      }
-      return found;
-    };
-    // A friend's game, or one with its own key, is asked about on its own: its key may not read ads, and that must
-    // not stop the rest
-    const apart = (game) => game.friend === true || Boolean(game.key);
-    const found = await search([...ours].filter(([, game]) => !apart(game)).map(([id]) => id));
-    for (const [id, game] of [...ours].filter((entry) => apart(entry[1]))) {
-      try {
-        found.push(...(await search([id])).filter((raw) => String(raw.targetUniverseId) === id));
-        refusedOwn.delete(id);
-      } catch (error) {
-        if (!refusedOwn.has(id)) log(`${game.id}: reading its ad campaigns failed: ${error.message}`);
-        refusedOwn.add(id);
-        campaigns.push(...[...saved.values()].filter((campaign) => campaign.universe === id));
-      }
+    const ids = [...ours.keys()];
+    const found = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const filters = ids.slice(i, i + 10).map((id) => '&targetUniverseIds=' + encodeURIComponent(id)).join('');
+      found.push(...await list(`${base}${ADS_API}/campaigns`, 'campaigns', filters));
     }
     for (const raw of found) {
       const campaign = campaignOf(raw);
@@ -156,7 +138,7 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
         continue;
       }
       try {
-        campaigns.push({ ...campaignOf(raw, await listAds(raw.id, raw.targetUniverseId)), adsRead: true });
+        campaigns.push({ ...campaignOf(raw, await listAds(raw.id)), adsRead: true });
       } catch (error) {
         log(`ads: reading campaign ${raw.id}'s ads failed: ${error.message}`);
         campaigns.push({ ...campaign, ads: old?.ads || [], adsRead: false });
@@ -178,12 +160,11 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
     if (!old || byUniverse().get(old.universe)?.id !== game || !game || (single && !old.ads.some((item) => item.id === ad))) {
       throw new Error('This ad or campaign is not in this game.');
     }
-    if (byUniverse().get(old.universe).friend === true) throw new Error("This is a friend's game: only they can change its ads.");
     const url = campaignUrl(old.id);
     const read = async () => {
-      const raw = await client.call('GET', url, undefined, old.universe);
+      const raw = await client.call('GET', url);
       if (String(raw?.id) !== campaign || String(raw.targetUniverseId) !== old.universe) throw new Error('Campaign mismatch');
-      return { ...campaignOf(raw, await listAds(campaign, old.universe)), adsRead: true };
+      return { ...campaignOf(raw, await listAds(campaign)), adsRead: true };
     };
     const save = (current) => {
       saved.value[index] = current;
@@ -206,7 +187,7 @@ export function createAds({ games, db, log, onChange, client, fetchJson, base = 
     }
     log(`ads: ${who.id} requested ${status} for ${game}/${campaign}${single ? '/' + ad : ''}`);
     try {
-      await client.call('PATCH', single ? `${url}/ads/${encodeURIComponent(item.id)}` : url, { status }, old.universe);
+      await client.call('PATCH', single ? `${url}/ads/${encodeURIComponent(item.id)}` : url, { status });
     } catch (error) {
       if ([401, 403].includes(error.status)) throw new Error('Roblox denied this change. Check the collector key’s ad.campaign:write permission and account access.');
       if ([400, 404, 409].includes(error.status)) throw new Error('Roblox declined the change. Check the campaign in Ads Manager.');
