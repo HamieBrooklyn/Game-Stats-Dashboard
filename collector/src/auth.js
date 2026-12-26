@@ -82,6 +82,17 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
   // games.json order
   const seenBy = (member) => every().filter((game) => member.games.includes(game.id) || (member.granted || []).includes(game.id) || (game.push && game.addedBy === member.id)).map((game) => game.id);
 
+  // The games one person sees (null = every one), for deciding what may be shown to them together with others
+  function gamesFor(id) {
+    const member = db.member(String(id));
+    return !member ? [] : member.role === 'owner' ? null : seenBy(member);
+  }
+
+  // Pictures and videos on a page are asked for by the browser itself, which can't send the Bearer token the owner's
+  // secret gives: this cookie, only ever sent for those, stands in for it
+  const filePass = (request, who) => cookie('gs_files', issue(who.id, SECRET_SESSION_HOURS).token, { maxAge: SECRET_SESSION_HOURS * 3600, path: '/v1/plan/file', secure: isHttps(request) });
+  const fileVisitor = (request) => principal(request) || principal({ headers: { authorization: `Bearer ${parseCookies(request.headers.cookie).gs_files || ''}` } });
+
   // { id, role, name, games: null (every game) or [ids], icons: may change icons }, or null when not signed in
   function principal(request) {
     const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization || '');
@@ -276,7 +287,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
 
   return {
     robloxReady, redirectUri, OWNER,
-    principal, checkSecret, issue,
+    principal, checkSecret, issue, gamesFor, filePass, fileVisitor,
     ownerSession: () => issue(OWNER, SECRET_SESSION_HOURS),
     sessionCookie: (request, token, hours) => cookie('gs_session', token, { maxAge: hours * 3600, secure: isHttps(request) }),
     signOutCookie: (request) => cookie('gs_session', '', { maxAge: 0, secure: isHttps(request) }),

@@ -174,7 +174,7 @@ function fakeRoblox() {
   const game = (id, name) => ({ id, name, rootPlace: { id: id * 10 }, updated: new Date().toISOString() });
   globalThis.fetch = async (url, options) => {
     const { host, pathname } = new URL(String(url));
-    if (!host.endsWith('roblox.com')) return real(url, options);
+    if (!host.endsWith('roblox.com') || pathname.startsWith('/universes/v1/places/')) return real(url, options);
     let data = [];
     const events = EVENTS[/^\/virtual-events\/v1\/universes\/(\d+)\//.exec(pathname)?.[1]];
     if (events) data = events.map(([id, title, start, seconds, subtitle]) => ({ id, title, subtitle, description: 'Everyone in the game sees it at the same moment. Be there when the doors open.', eventStatus: 'active', eventVisibility: 'public', eventTime: { startUtc: new Date(start * 1000).toISOString(), endUtc: new Date((start + seconds) * 1000).toISOString() } }));
@@ -216,9 +216,11 @@ fake.listen(8099, '127.0.0.1', async () => {
   ]));
   Object.assign(process.env, {
     OPEN_CLOUD_BASE: 'http://127.0.0.1:8099', ROBLOX_OPEN_CLOUD_API_KEY: 'demo', DASHBOARD_SECRET: 'demo-secret-demo-secret-1234',
-    ALLOWED_ORIGINS: 'http://127.0.0.1:8091', GAMES_FILE: gamesFile, DATA_DIR: dir, PORT: API_PORT,
+    ALLOWED_ORIGINS: `http://127.0.0.1:8091,http://127.0.0.1:${API_PORT}`, GAMES_FILE: gamesFile, DATA_DIR: dir, PORT: API_PORT,
     ROBLOX_CREATOR_COOKIE: '', // never the real one from collector/.env
   });
+  // The Trends page is the real thing here too: Roblox's public charts. DEMO_TRENDS=a trends.db starts it with history.
+  if (process.env.DEMO_TRENDS) fs.copyFileSync(process.env.DEMO_TRENDS, path.join(dir, 'trends.db'));
   // 24 hours of online samples, as if the collector had been running
   const { openDatabase } = await import('../src/db.js');
   const db = openDatabase(path.join(dir, 'stats.db'));

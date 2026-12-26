@@ -9,6 +9,7 @@
 //   (saveBenchmarks) and highly engaged players (saveEngaged), moving a game in or out of the cache (setCached),
 //   and ad delivery controls.
 // - CORS allows only the dashboard's own origin(s) (ALLOWED_ORIGINS).
+// - /v1/live (a socket), /v1/plan/* and /v1/trends*: planning boards, chat and the Trends page (plan.js, planhttp.js).
 // - GET /health says whether collection works (no numbers), for watchdogs on the Mac itself: requests that
 //   came through the tunnel (they carry cf-connecting-ip) get 404.
 
@@ -22,6 +23,7 @@ import { cleanBenchmarks } from './benchmarks.js';
 import { cleanEngaged } from './milestones.js';
 import { cleanCached } from './cached.js';
 import path from 'node:path';
+import { attachSockets } from './sockets.js';
 
 const gunzip = promisify(zlib.gunzip);
 const MAX_FAILS = 5; // wrong secrets per address per FAIL_WINDOW
@@ -65,7 +67,7 @@ function loadSite(siteDir) {
 // pushed, setup: friends' games and the "Add a game" page (pushed.js, setup.js).
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
-export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup }) {
+export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup, planHttp, plan }) {
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
   const fails = new Map(); // address -> [times]
@@ -218,10 +220,16 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
         return send(response, 404, { error: 'not found' });
       }
+      // Files on boards and in chats: asked for by the page's own <img> and <video>, so they have their own way in
+      if (planHttp && url.pathname.startsWith('/v1/plan/file/')) { await planHttp.handle(request, response, url, null, cors, readBody); return; }
       const who = auth.principal(request);
       if (!who) return send(response, 401, { error: 'Sign in again.' }, cors);
       if (url.pathname === '/v1/me' && request.method === 'GET') {
         return send(response, 200, { id: who.id, name: who.name, username: who.username || null, role: who.role, games: who.games, icons: who.icons === true, roblox: auth.robloxReady }, cors);
+      }
+      if (planHttp && /^\/v1\/(plan|trends)(\/|$)/.test(url.pathname)) {
+        if (!(await planHttp.handle(request, response, url, who, cors, readBody))) send(response, 404, { error: 'not found' }, cors);
+        return;
       }
       const step = /^\/v1\/setup(?:\/(choices|add|remove|cut-off|prompt))?$/.exec(url.pathname)?.[1];
       if (setup && url.pathname === '/v1/setup' && request.method === 'GET') return send(response, 200, setup.view(who), cors);
@@ -345,5 +353,12 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
       return send(response, 500, { error: 'server error' }, cors);
     }
   });
+  // Boards and chat (plan.js), over a socket. The page says who it is in its first message (the owner's secret gives a
+  // token, not a cookie), and it's asked again for every message after it.
+  const sockets = plan ? attachSockets(server, {
+    path: '/v1/live', allowedOrigins, log,
+    onOpen: (socket, request) => plan.connect(socket, (token) => auth.principal(typeof token === 'string' && token ? { headers: { authorization: `Bearer ${token}` } } : request)),
+  }) : null;
+  server.closeSockets = () => sockets?.closeAll();
   return server;
 }

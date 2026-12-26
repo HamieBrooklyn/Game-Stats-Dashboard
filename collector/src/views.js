@@ -217,7 +217,7 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
     const entry = [...totals, ...cachedTotals].find((item) => item.game.id === row.game.id);
     const t = entry?.totals;
     return {
-      id: row.game.id, name: row.game.name, slot: row.game.slot, icon: row.game.icon || null, thumbs: row.game.thumbs || [], place: row.place, status: row.status,
+      id: row.game.id, name: row.game.name, slot: row.game.slot, universe: Number(row.game.universeId) || null, icon: row.game.icon || null, thumbs: row.game.thumbs || [], place: row.place, status: row.status,
       online: row.online, servers: row.servers, returning: row.returning ?? null, away: row.away ?? null,
       players: t ? t.players : null, newPlayers: t ? t.newUsers : null,
       avgSession: t ? ratio(t.sessionSum, t.sessionsEnded) : null, robux: t ? t.robux : null,
@@ -289,7 +289,7 @@ export function friendRow(game, db, at = S.now()) {
   const live = db.entry(game.id, '$live');
   const servers = live && live.fetchedAt >= at - LIVE_STALE && Array.isArray(live.value) ? live.value : null;
   return {
-    id: game.id, name: game.name, slot: game.slot, icon: game.icon || null, thumbs: game.thumbs || [], place: Number(game.placeId) || null,
+    id: game.id, name: game.name, slot: game.slot, universe: Number(game.universeId) || null, icon: game.icon || null, thumbs: game.thumbs || [], place: Number(game.placeId) || null,
     status: gameStatus(game, db.sources(), () => undefined, at),
     online: servers ? servers.reduce((sum, server) => sum + (server.Players || 0), 0) : null, servers: servers ? servers.length : null, events: gameEvents(game, db, servers, at), friend: true,
   };

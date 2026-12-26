@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.rbxcdn.com; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:*; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.rbxcdn.com https://i.ytimg.com http://127.0.0.1:* http://localhost:*; media-src 'self' blob: http://127.0.0.1:* http://localhost:*; frame-src https://www.youtube-nocookie.com; connect-src 'self' https: wss: http://127.0.0.1:* http://localhost:*; base-uri 'none'; form-action 'none'">
   <title>Game Stats</title>
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
   <link rel="preload" href="assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/plan.css">
   <script src="assets/theme-init.js"></script>
   <script src="assets/boot.js"></script>
   <script src="config.js"></script>
@@ -54,6 +55,8 @@
         <a class="later" href="#/ads" data-page="ads">Ads</a>
         <a class="later" href="#/icons" data-page="icons">Icons</a>
         <a class="later" href="#/feedback" data-page="feedback">Feedback</a>
+        <a class="later" href="#/plans" data-page="plans">Plans</a>
+        <a class="later" href="#/trends" data-page="trends">Trends</a>
         <a class="later" href="#/people" data-page="people" hidden>People</a>
         <button type="button" class="phone-only" id="more-pages" aria-expanded="false" aria-controls="pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></svg><span>More</span></button>
       </nav>

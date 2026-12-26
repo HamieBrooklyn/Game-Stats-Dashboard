@@ -25,6 +25,14 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
   brings it out with **Bring out** under Cached in the games list; after that the dashboard's choice wins over
   the entry. See "Cached games" in the README.
 
+## Plans, chat and trends
+
+- No npm packages, here either: the Mac only does `git pull`. The socket server is our own (`sockets.js`).
+- Whatever a browser sends about a board is cleaned in `planitems.js`. A new kind of card needs its fields there, its
+  look in `site/assets/cards.js`, and a line in `planai.js` (`itemText`) and both `labelOf`s.
+- Every action in `plan.js` checks who's asking again. The AI only ever gets private stats everyone on the board may see,
+  and never gets tools: a board is full of other people's text.
+
 ## Never block the collector
 
 One slow thing in the collector's own thread stops everything: pages, sign-in, friends' stats coming in. Anything that

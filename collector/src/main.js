@@ -27,6 +27,13 @@ import { publicJson } from './peers.js';
 import { createLooks } from './looks.js';
 import { createIcons, createCreatorClient } from './icons.js';
 import { createNextEvents } from './nextevent.js';
+import { createTrendsThread } from './trends.js';
+import { openPlan } from './plandb.js';
+import { createPlan } from './plan.js';
+import { createFiles } from './planfiles.js';
+import { createAi } from './planai.js';
+import { createPlanHttp } from './planhttp.js';
+import { createPlanRoblox, createGameFacts } from './planroblox.js';
 import * as S from './stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -166,8 +173,23 @@ export function main() {
     db, pushed, roblox: createRobloxGames(), publicUrl: process.env.PUBLIC_URL || `http://127.0.0.1:${process.env.PORT || 8090}`, repo: process.env.GAME_STATS_REPO || undefined,
     onList: () => { pushedLooks.refresh(); rebuild(); },
   });
+  // Planning (boards, the team chat, the AI on a board) and the Trends page: their own files, plan.db and trends.db, and
+  // a thread for the trends. Neither ever stops the stats.
+  const trends = createTrendsThread({ file: path.join(dataDir, 'trends.db'), statsFile: path.join(dataDir, 'stats.db'), log });
+  const planStore = openPlan(path.join(dataDir, 'plan.db'));
+  const planFiles = createFiles({ dir: path.join(dataDir, 'plan-files'), store: planStore });
+  const planRoblox = createPlanRoblox({ cookie });
+  const plan = createPlan({
+    store: planStore, files: planFiles, trends, log, publicUrl: process.env.PUBLIC_URL || '',
+    ai: createAi({ dir: dataDir, log }),
+    people: { member: (id) => db.member(id), members: () => db.members(), games: (id) => auth.gamesFor(id) },
+    gameFacts: createGameFacts({ getView, gameById: (id) => games.find((game) => game.id === id) || pushed.get(id) }),
+    ...planRoblox,
+  });
   const server = createServer({
     auth,
+    plan,
+    planHttp: createPlanHttp({ plan, files: planFiles, trends, auth, universeOf: planRoblox.universeOf }),
     pushed,
     setup,
     games,
@@ -206,6 +228,8 @@ export function main() {
   players.start();
   ideal.start();
   builder.start();
+  if (process.env.TRENDS !== 'off') trends.start();
+  plan.start();
 
   // Housekeeping: the dead-man ping, online samples and the sales feed kept 35 days, the daily backup
   const timers = [];
@@ -224,6 +248,11 @@ export function main() {
       minutes?.prune(S.now() - MINUTES_KEEP);
     } catch (error) {
       log(`pruning minute changes failed: ${error.message}`);
+    }
+    try {
+      planStore.backup(path.join(dataDir, 'backups'));
+    } catch (error) {
+      log(`backing up the plans failed: ${error.message}`);
     }
     builder.backup(path.join(dataDir, 'backups')).catch((error) => log(`backup failed: ${error.message}`));
   }, 3600 * 1000));
@@ -245,7 +274,11 @@ export function main() {
     players.stop();
     for (const timer of timers) clearInterval(timer);
     worker.stop();
+    trends.stop();
+    plan.stop();
+    server.closeSockets();
     server.close(() => {
+      planStore.close();
       db.close();
       minutes?.close();
       try {

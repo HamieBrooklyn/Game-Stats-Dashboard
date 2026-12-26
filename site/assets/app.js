@@ -14,12 +14,18 @@ import { board } from './board.js';
 import { buildBricks } from './bricks.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
 import { setupPage, setupBusy, leaveSetup } from './setup.js';
+import { live, setFiles } from './live.js';
+import { startChat } from './chat.js';
+import { plansPage, newPlan } from './plan.js';
+import { openBoard } from './canvas.js';
+import { createTrends, addToPlan, draggable } from './trends.js';
+import { iconButton } from './planui.js';
 
 window.statsStarted?.(); // every file is here (boot.js)
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', people: 'People', setup: 'Add a game' };
-const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, people: 120, setup: 10 }; // seconds
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', plans: 'Plans', trends: 'Trends', people: 'People', setup: 'Add a game' };
+const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, plans: 60, trends: 300, people: 120, setup: 10 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const RANGED = ['overview', 'funnels', 'money']; // pages the range applies to: Home, Ads and Audience have their own windows
 
@@ -161,7 +167,7 @@ async function api(path) {
   }
   if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `The collector answered ${response.status}.`);
   const data = await response.json().catch(() => { throw new Error("The collector's answer was cut off."); });
-  cache.set(path, { etag: response.headers.get('ETag'), data });
+  if (response.headers.get('ETag')) cache.set(path, { etag: response.headers.get('ETag'), data });
   setConnection('ok');
   return { data, changed: true };
 }
@@ -199,6 +205,9 @@ function readHash() {
   const params = new URLSearchParams(query);
   state.page = PAGES[path] ? path : 'overview';
   state.game = params.get('game') || 'all';
+  state.board = state.page === 'plans' ? params.get('board') : null;
+  // An invite to a board: kept while they sign in with Roblox, which comes back to the front page
+  if (state.page === 'plans' && params.get('join')) { sessionStorage.setItem('join', params.get('join')); history.replaceState(null, '', `${location.pathname}#/plans`); }
 }
 
 function go(page, game = state.game) {
@@ -292,7 +301,8 @@ function hasPage(page, game = gameById(state.game)) {
 
 function syncShell() {
   const game = gameById(state.game);
-  document.title = `${game && aboutGames() ? `${shortName(game.name)}, ` : ''}${PAGES[state.page]} | Game Stats`;
+  document.title = `${state.board ? `${live.state?.boards.find((board) => board.id === state.board)?.title || 'Plan'} | ` : game && aboutGames() ? `${shortName(game.name)}, ` : ''}${PAGES[state.page]} | Game Stats`;
+  chat?.retitle();
   // In a game's pages everything takes its colour
   if (game && aboutGames()) document.documentElement.dataset.slot = String(game.slot || 1);
   else delete document.documentElement.dataset.slot;
@@ -377,6 +387,7 @@ function gameHead(game, status = game.status, options = {}) {
   return masthead(game, status, {
     ...options,
     actions: [
+      h('button', { class: 'button', type: 'button', onclick: () => newPlan(planning, game.id) }, 'Plan an update'),
       game.place ? h('a', { class: 'button join-game', href: joinLink(game.place), title: `Join ${game.name} in Roblox (J)` }, 'Join game') : null,
       cached ? h('span', { class: 'mast-cached', title: 'Kept out of the main list, the totals and every all-games page. Its stats are still collected.' }, 'Cached') : null,
       friends ? h('span', { class: 'mast-cached', title: 'Kept out of your list, your totals and every all-games page. Whoever added it sees it as a game of their own.' }, "Friend's game") : null,
@@ -620,8 +631,10 @@ async function feedbackPage(quiet, token) {
       && (!words || `${item.text} ${item.name} ${item.displayName} ${item.tags.join(' ')}`.toLowerCase().includes(words)));
     list.replaceChildren(...(items.length ? items.slice(0, 200).map((item) => {
       const from = gameById(item.game);
-      return h('article', { class: 'feedback' },
-        h('p', { class: 'feedback-text' }, item.text), // text only: never rendered as HTML
+      const card = { kind: 'note', text: `“${item.text}”\n${item.displayName || item.name}, a player`, color: 'orange', size: 's', w: 240, h: 150, name: 'this feedback' };
+      return h('article', { class: 'feedback', ...draggable(card) },
+        h('div', { class: 'feedback-top' }, h('p', { class: 'feedback-text' }, item.text), // text only: never rendered as HTML
+          iconButton('plus', 'Add to a plan', (event) => addToPlan(event.currentTarget, card))),
         h('div', { class: 'feedback-about' },
           game ? null : gameLabel(from || { name: item.gameName }, 18),
           h('strong', { title: `@${item.name}` }, item.displayName || item.name),
@@ -819,8 +832,9 @@ async function render({ quiet = false, fresh = false } = {}) {
   if (fresh || errorShown) quiet = false; // drawn again whatever changed, without the placeholders
   try {
     // Nothing to see yet: start with adding a game
-    if (me && me.games && !me.games.length && state.page !== 'setup') return go('setup', 'all');
-    if (!state.loaded) takeGames((await api(`/v1/overview?${rangeQuery()}`)).data);
+    const none = me && me.games && !me.games.length;
+    if (none && !['setup', 'plans', 'trends'].includes(state.page)) return go('setup', 'all');
+    if (!none && !state.loaded) takeGames((await api(`/v1/overview?${rangeQuery()}`)).data);
     if (state.page === 'people') {
       if (!isOwner()) return go('overview');
       return await peoplePage(quiet, token);
@@ -830,6 +844,7 @@ async function render({ quiet = false, fresh = false } = {}) {
       if (quiet && me.games && !me.games.length) await loadMe(); // the owner may have given them one
       return await addGames(quiet, token);
     }
+    if (state.board) return showBoard();
     if (!hasPage(state.page)) return go('overview');
     const game = state.game !== 'all' ? gameById(state.game) : null;
     if (state.game !== 'all' && !game) {
@@ -840,7 +855,8 @@ async function render({ quiet = false, fresh = false } = {}) {
     const typing = quiet && content.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName);
     if (typing) {
       // try again at the next refresh
-    } else if (game?.status?.state === 'unconfigured' && state.page !== 'feedback') {
+    } else if (state.page === 'plans') await plansPage({ ...planning, game, show, here: () => token === renderToken });
+    else if (state.page === 'trends') { trendsHere = () => token === renderToken; await trends.load(quiet); } else if (game?.status?.state === 'unconfigured' && state.page !== 'feedback') {
       // Only its name so far: the collector has no pages for it
       show(gameHead(game), panel('Not set up yet', h('p', { class: 'note' }, "There's nothing to show until the collector knows which Roblox game this is. Add its universe id (\"universeId\") to the games list and restart the collector.")));
     } else if (state.page === 'overview') await (game ? gamePage('overview', true, quiet, token) : overviewAll(quiet, token));
@@ -868,6 +884,42 @@ function schedule(token, failed = false) {
   if (token === renderToken && !document.hidden) timer = setTimeout(() => render({ quiet: true }), Math.min(REFRESH[state.page], failed ? 10 : Infinity) * 1000);
 }
 
+// --- Plans, trends and the chat ---
+const planning = { api, ours: () => [...state.games, ...state.cached, ...state.friends], asOf: setAsOf, open: (id) => { location.hash = `#/plans?board=${id}`; } };
+let trendsHere = () => false; // is the Trends page still up?
+const trends = createTrends({ api, post: apiPost, asOf: setAsOf, draw: (nodes) => { if (trendsHere()) show(...nodes.flat(Infinity).filter(Boolean)); } });
+let onBoard = null, showItems = [], chat = null;
+function openItems(board, items = []) {
+  if (onBoard?.id === board) return items.length ? onBoard.focus(items) : undefined;
+  showItems = items;
+  planning.open(board);
+}
+function showBoard() {
+  if (onBoard?.id === state.board) return onBoard.refresh();
+  leaveBoard();
+  onBoard = openBoard({ id: state.board, api, ours: planning.ours, chat, show: showItems, leave: (why) => { notice(why); go('plans', 'all'); } });
+  showItems = [];
+}
+function leaveBoard() { onBoard?.stop(); onBoard = null; }
+// Once signed in: the socket that carries the chat and the boards, and the cookie that lets pictures load
+function connectLive() {
+  setFiles(API, authHeaders);
+  const pass = () => (sessionStorage.getItem('session') ? apiPost('/v1/plan/pass', {}).catch(() => {}) : null);
+  pass();
+  setInterval(pass, 6 * 3600 * 1000);
+  chat = startChat({ openBoard: openItems, boardChat: (id) => { if (onBoard?.id !== id) return false; onBoard.chat(); return true; } });
+  live.on('invited', (message) => notice(`${message.by} invited you to plan “${message.title}”`, { label: 'Open', run: () => openItems(message.board) }));
+  live.on('joined', (message) => notice(`${message.by} joined “${message.title}”`));
+  live.on('up', join);
+  live.start({ url: `${API.replace(/^http/, 'ws')}/v1/live`, token: () => sessionStorage.getItem('session'), signedOut: async () => { sessionStorage.removeItem('session'); if (!(await loadMe())) { await signIn(); render(); } pass(); } });
+}
+async function join() {
+  const code = sessionStorage.getItem('join');
+  if (!code) return;
+  sessionStorage.removeItem('join');
+  try { openItems((await live.ask('use-link', { code })).board); } catch (error) { notice(error.message); }
+}
+
 // Milestones: checked every 30 seconds whatever the page, and each new one celebrated once in this browser
 const MILESTONE_CHECK = 30; // seconds
 let checking = false;
@@ -885,7 +937,7 @@ async function checkMilestones() {
 }
 setInterval(checkMilestones, MILESTONE_CHECK * 1000);
 
-window.addEventListener('hashchange', () => { readHash(); openMore(false); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; if (state.page !== 'setup') leaveSetup(); render(); });
+window.addEventListener('hashchange', () => { readHash(); openMore(false); window.scrollTo(0, 0); if (state.page !== 'people') lastInvite = null; if (state.page !== 'setup') leaveSetup(); if (onBoard && onBoard.id !== state.board) leaveBoard(); if (live.up) join(); render(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render({ quiet: true }); checkMilestones(); } else clearTimeout(timer); });
 function setRange(range) {
   state.range = range;
@@ -981,6 +1033,7 @@ if (!API || API.includes('example.com')) {
       }
     }
     if (!me) await signIn();
+    connectLive();
     render();
     checkMilestones();
   })();
