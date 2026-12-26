@@ -52,7 +52,34 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
   const sandboxed = process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec') && !bins;
 
   // Which there are on this Mac: [{ id, name, provider, model }]
-  const options = () => Object.entries(MODELS).filter(([provider]) => find(provider)).flatMap(([provider, models]) => models.map((model) => ({ id: `${provider}:${model.id}`, name: model.name, provider, model: model.id })));
+  // (one that isn't signed in comes last, so the one that works is what's picked at first)
+  const signedOut = new Set();
+  const options = () => Object.entries(MODELS).filter(([provider]) => find(provider)).sort(([a], [b]) => signedOut.has(a) - signedOut.has(b)).flatMap(([provider, models]) => models.map((model) => ({ id: `${provider}:${model.id}`, name: model.name, provider, model: model.id })));
+
+  const envFor = (provider, bin) => ({ HOME: home, USER: os.userInfo().username, LANG: 'en_US.UTF-8', PATH: `${path.dirname(bin)}:${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.env.CLAUDE_CODE_OAUTH_TOKEN && provider === 'claude' ? { CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN } : {}) });
+  const run = (bin, args, env) => (sandboxed ? start('/usr/bin/sandbox-exec', ['-p', sandboxRules(home), bin, ...args], { cwd, env }) : start(bin, args, { cwd, env }));
+
+  // Are they signed in from here? The collector isn't started from Terminal, so what works there may not here.
+  function check() {
+    for (const [provider, args] of [['claude', ['auth', 'status']], ['codex', ['login', 'status']]]) {
+      const bin = find(provider);
+      if (!bin) continue;
+      const child = run(bin, args, envFor(provider, bin)), timer = setTimeout(() => child.kill('SIGKILL'), 30000);
+      child.stdout.resume();
+      child.stderr.resume();
+      child.stdin.on('error', () => {});
+      child.stdin.end();
+      child.on('error', () => clearTimeout(timer));
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        const known = signedOut.has(provider), yes = code === 0;
+        if (yes) signedOut.delete(provider); else signedOut.add(provider);
+        if (!yes || known || !checked.has(provider)) log(`the boards' AI: ${provider} is ${yes ? 'signed in' : `not signed in here (${code})`}`);
+        checked.add(provider);
+      });
+    }
+  }
+  const checked = new Set();
 
   // Asks; onText(the answer so far). Resolves to the whole answer. signal stops it.
   function ask({ option, system, prompt, images = [], onText = () => {}, signal }) {
@@ -64,8 +91,7 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
       : `${system}\n\n${prompt}`;
     return new Promise((resolve, reject) => {
       const bin = find(file);
-      const env = { HOME: home, USER: os.userInfo().username, LANG: 'en_US.UTF-8', PATH: `${path.dirname(bin)}:${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.env.CLAUDE_CODE_OAUTH_TOKEN && chosen.provider === 'claude' ? { CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN } : {}) };
-      const child = sandboxed ? start('/usr/bin/sandbox-exec', ['-p', sandboxRules(home), bin, ...args], { cwd, env }) : start(bin, args, { cwd, env });
+      const child = run(bin, args, envFor(chosen.provider, bin));
       let text = '', whole = null, failed = null, rest = '', complaints = '', over = false;
       const finish = (error, value) => {
         if (over) return;
@@ -111,7 +137,7 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
       child.stdin.end(input);
     });
   }
-  return { options, ask };
+  return { options, ask, check };
 }
 
 // --- What it's told ---

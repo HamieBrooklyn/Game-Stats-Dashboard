@@ -642,6 +642,8 @@ export function createPlan({ store, files, people, ai, trends, gameFacts = async
       return /^r:/.test(scope) && inRoom(scope.slice(2), me);
     },
     start() {
+      ai.check?.();
+      timers.push(setInterval(() => ai.check?.(), 3600 * 1000));
       trends.follow(allWords());
       timers.push(setInterval(flush, 600), setInterval(tidy, 6 * 3600 * 1000), setInterval(() => { for (const id of new Set([...clients].map((client) => client.me.id))) readFriends(id); }, 60000));
       setTimeout(tidy, 60000).unref();
