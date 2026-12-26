@@ -7,6 +7,7 @@
 // or keys. The worst a note can do is make the answer silly.
 
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,8 +46,8 @@ export function readEvent(provider, event) {
 }
 
 export function createAi({ dir, home = os.homedir(), log = () => {}, start = spawn, bins = null }) {
-  const cwd = path.join(dir, 'ai-empty');
-  fs.mkdirSync(cwd, { recursive: true });
+  // Its own empty folder, outside what the sandbox closes off: the collector's data usually lies in ~/Developer
+  const cwd = process.platform === 'darwin' && !bins ? path.join(home, 'Library/Caches/game-stats-ai') : path.join(dir, 'ai-empty');
   const places = [path.join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin'];
   const find = (name) => (bins ? bins[name] : places.map((place) => path.join(place, name)).find((file) => fs.existsSync(file)));
   const sandboxed = process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec') && !bins;
@@ -57,7 +58,7 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
   const options = () => Object.entries(MODELS).filter(([provider]) => find(provider)).sort(([a], [b]) => signedOut.has(a) - signedOut.has(b)).flatMap(([provider, models]) => models.map((model) => ({ id: `${provider}:${model.id}`, name: model.name, provider, model: model.id })));
 
   const envFor = (provider, bin) => ({ HOME: home, USER: os.userInfo().username, LANG: 'en_US.UTF-8', PATH: `${path.dirname(bin)}:${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.env.CLAUDE_CODE_OAUTH_TOKEN && provider === 'claude' ? { CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN } : {}) });
-  const run = (bin, args, env) => (sandboxed ? start('/usr/bin/sandbox-exec', ['-p', sandboxRules(home), bin, ...args], { cwd, env }) : start(bin, args, { cwd, env }));
+  const run = (bin, args, env) => (fs.mkdirSync(cwd, { recursive: true }), sandboxed ? start('/usr/bin/sandbox-exec', ['-p', sandboxRules(home), bin, ...args], { cwd, env }) : start(bin, args, { cwd, env }));
 
   // Are they signed in from here? The collector isn't started from Terminal, so what works there may not here.
   function check() {
@@ -66,7 +67,9 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
       if (!bin) continue;
       const child = run(bin, args, envFor(provider, bin)), timer = setTimeout(() => child.kill('SIGKILL'), 30000);
       child.stdout.resume();
-      child.stderr.resume();
+      let said = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk) => { said = (said + chunk).slice(-200); });
       child.stdin.on('error', () => {});
       child.stdin.end();
       child.on('error', () => clearTimeout(timer));
@@ -74,7 +77,7 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
         clearTimeout(timer);
         const known = signedOut.has(provider), yes = code === 0;
         if (yes) signedOut.delete(provider); else signedOut.add(provider);
-        if (!yes || known || !checked.has(provider)) log(`the boards' AI: ${provider} is ${yes ? 'signed in' : `not signed in here (${code})`}`);
+        if (!yes || known || !checked.has(provider)) log(`the boards' AI: ${provider} is ${yes ? 'signed in' : `not signed in here (${code}) ${said.replace(/\s+/g, ' ').trim()}`}`);
         checked.add(provider);
       });
     }
@@ -85,7 +88,11 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
   function ask({ option, system, prompt, images = [], onText = () => {}, signal }) {
     const chosen = options().find((entry) => entry.id === option) || options()[0];
     if (!chosen) return Promise.reject(new Error("Neither Claude nor Codex is on this Mac. Install one and sign in to it there."));
-    const { file, args } = commandFor(chosen.provider, { model: chosen.model, system, home, images, cwd });
+    // (Codex reads pictures itself, and can't where they're kept: copies, gone again after)
+    const copies = chosen.provider === 'codex' ? images.map((image) => ({ ...image, from: image.path, path: path.join(cwd, `${crypto.randomUUID()}.${image.type.split('/')[1]}`) })) : [];
+    if (copies.length) fs.mkdirSync(cwd, { recursive: true });
+    for (const copy of copies) fs.copyFileSync(copy.from, copy.path);
+    const { file, args } = commandFor(chosen.provider, { model: chosen.model, system, home, images: copies, cwd });
     const input = chosen.provider === 'claude'
       ? `${JSON.stringify({ type: 'user', message: { role: 'user', content: [...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.type, data: fs.readFileSync(image.path).toString('base64') } })), { type: 'text', text: prompt }] } })}\n`
       : `${system}\n\n${prompt}`;
@@ -97,6 +104,7 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
         if (over) return;
         over = true;
         clearTimeout(timer);
+        for (const copy of copies) fs.rmSync(copy.path, { force: true });
         signal?.removeEventListener('abort', stop);
         if (child.exitCode === null) child.kill('SIGKILL');
         if (error) reject(error);
