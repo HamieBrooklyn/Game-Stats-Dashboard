@@ -182,5 +182,28 @@
       "playerKey": "User_{id}"
     },
     "slot": 5
+  },
+  {
+    "id": "grow-a-fruit-house",
+    "name": "Grow a Fruit House",
+    "universeId": 10795120352,
+    "placeId": 130489055521632,
+    "playerSave": {
+      "store": "PlayerSave_v1",
+      "key": "Player_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "journeyFunnel": "Session",
+    "slot": 6,
+    "cached": true,
+    "funnelNotes": {
+      "Session": "How long a new player's first visit lasts: joined (once they can really play, after any loading screen or ad), then 2, 5, 10, 20 and 30 minutes. The journey funnel until the game has gameplay.",
+      "Favorite": "Roblox's favorite prompt: shown, said yes.",
+      "Remind": "The notification card, Roblox's notification question after it, and coming back through one of our notifications. Stays at zero for now: notifications are off until the game has something to come back for.",
+      "Community": "The group's join prompt: shown, joined.",
+      "Event": "The prompt for the next event: shown, said going."
+    }
   }
 ]
