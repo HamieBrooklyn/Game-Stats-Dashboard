@@ -195,7 +195,7 @@
     "store": "SpotlightAdminStats_v1",
     "liveMap": "SpotlightAdminStatsLive_v1",
     "shards": 1,
-    "journeyFunnel": "Session",
+    "journeyFunnel": "Journey",
     "slot": 6,
     "cached": true,
     "funnelNotes": {
