@@ -683,6 +683,18 @@ button.event-tag.near:hover { background: color-mix(in srgb, var(--ink) 86%, var
 /* --- Icons --- */
 .icon-pic { border-radius: 22%; object-fit: cover; flex: none; background: var(--plate-2); }
 .icon-pic.empty { display: inline-grid; place-items: center; color: var(--ink-2); font-weight: 600; }
+.icon-over { position: relative; display: inline-block; flex: none; overflow: hidden; border-radius: 22%; background: #55606a; }
+.icon-over img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.icon-switch { margin: 0; }
+.icon-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 12px 0; }
+.icon-time { display: grid; justify-items: center; align-content: start; gap: 5px; padding: 10px 4px 8px; border: 2px solid transparent; border-radius: 10px; background: none; color: var(--ink); font-size: 13px; font-weight: 550; }
+.icon-time .status { font-size: 12px; font-weight: 400; }
+button.icon-time:hover { background: var(--plate-2); }
+.icon-time[aria-pressed="true"] { border-color: var(--primary); }
+.icon-time[aria-pressed="false"] { color: var(--ink-2); }
+.icon-time[aria-pressed="false"] .icon-over { opacity: .45; }
+.icon-other { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.icon-other .input { width: 90px; }
 .icon-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 20px 32px; }
 .icon-slot, .icon-card { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
 .icon-slot-text, .icon-card-text { display: grid; justify-items: start; gap: 3px; min-width: 0; flex: 1; }

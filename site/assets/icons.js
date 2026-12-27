@@ -1,9 +1,10 @@
-// The Icons page: a game's icons scheduled before or during Roblox events (a during icon for the whole event, a
-// set time from its start, or a set time after it), its primary icon (back on after each event), what switches
-// when, and what was switched. The collector does the switching (collector/src/icons.js).
+// The Icons page: the countdown overlay (the primary icon with an hourglass and the time left, overlay.js), a game's own
+// icons scheduled before or during Roblox events (a during icon for the whole event, a set time from its start, or a
+// set time after it), its primary icon (back on after each event), what switches when, and what was switched. The collector does the switching (collector/src/icons.js).
 
 import { h, timeAgo } from './format.js';
 import { panel } from './ui.js';
+import { MAX_MINUTES, MAX_TIMES, PRESETS, overlayName, overlaySvg, overlayText } from './overlay.js';
 
 const MAX_IMAGE = 4 * 1024 * 1024;
 const SIDE = 512; // what a cropped or very big image is scaled to
@@ -16,6 +17,7 @@ const MODERATION = {
 // Keep the draft and the last countdown choice across refreshes and switches to "During event". `stay` is how
 // long a during icon is on: 'event' (the whole event), or `stayMinutes` from its 'start' or after its 'end'.
 let draft = null;
+let times = null; // the overlay's times while they're being changed: { game, minutes: [...], other, unit, error }
 const DAY = 24 * 60;
 const presets = [1, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, DAY, 2 * DAY, 3 * DAY, 7 * DAY, 14 * DAY, 30 * DAY];
 const blank = (game) => ({ game, editing: null, current: null, image: null, preview: null, note: '', name: '', during: false, minutes: DAY, custom: false, stay: 'event', stayMinutes: 60, target: 'all', busy: false, error: '', done: '' });
@@ -57,6 +59,13 @@ function picture(src, size, label = '') {
   return src
     ? h('img', { class: 'icon-pic', src, alt: label, width: size, height: size, style: `width:${size}px;height:${size}px`, referrerpolicy: 'no-referrer' })
     : h('span', { class: 'icon-pic empty', style: `width:${size}px;height:${size}px`, title: label }, '?');
+}
+
+// The primary icon with the overlay on it, as the collector draws it
+function overlaid(src, minutes, size, label = overlayName(minutes)) {
+  return h('span', { class: 'icon-over', role: 'img', 'aria-label': label, title: label, style: `width:${size}px;height:${size}px` },
+    src ? h('img', { src, alt: '', referrerpolicy: 'no-referrer' }) : null,
+    h('img', { src: overlaySvg(minutes), alt: '' }));
 }
 
 // A picked file -> { image (base64), preview (small data: URL), note } or throws. Square images up to 4 MB go as
@@ -173,6 +182,11 @@ function draw(data, gameId, base, ctx) {
   if (!draft || draft.game !== gameId) draft = blank(gameId);
   if (draft.editing && !draft.busy && !data.icons.some((icon) => icon.id === draft.editing)) Object.assign(draft, blank(gameId), { error: 'The icon you were editing was deleted.' });
   const pictures = new Map([[data.primary?.asset, data.primary?.preview], ...data.icons.map((icon) => [icon.asset, icon.preview])]);
+  const base0 = data.primary?.preview || data.game.icon;
+  const made = new Map(data.overlay.made.map((item) => [item.asset, item]));
+  const shot = (asset, size, label, other = null) => (made.has(asset) && !pictures.has(asset)
+    ? overlaid(made.get(asset).current ? base0 : null, made.get(asset).minutes, size, label)
+    : picture(pictures.get(asset) || other, size, label));
   const act = async (path, body, button) => {
     if (button) button.setAttribute('aria-disabled', 'true');
     try {
@@ -217,19 +231,19 @@ function draw(data, gameId, base, ctx) {
   parts.push(panel('Icon now',
     h('div', { class: 'icon-now' },
       h('div', { class: 'icon-slot' },
-        picture(nowOn ? pictures.get(nowOn.asset) || data.game.icon : data.game.icon, 96, 'Icon now'),
+        nowOn ? shot(nowOn.asset, 96, 'Icon now', data.game.icon) : picture(data.game.icon, 96, 'Icon now'),
         h('div', { class: 'icon-slot-text' },
           h('strong', {}, nowOn ? nowOn.label : 'Not managed yet'),
           h('span', { class: 'note' }, data.applied
             ? `Put on ${timeAgo(data.applied.at)}${data.applied.asset !== nowOn?.asset ? ', switching within a minute' : ''}`
-            : nowOn ? 'Goes on within a minute' : locked ? 'The icon it has on Roblox.' : 'Add an icon below and the game icon is managed from then on.'))),
+            : nowOn ? 'Goes on within a minute' : locked ? 'The icon it has on Roblox.' : 'Turn the countdown overlay on or add an event icon, and the game icon is managed from then on.'))),
       dropZone(h('div', { class: 'icon-slot', title: data.ready ? 'Drop an image here to make it the primary icon' : null },
         picture(primary?.preview, 96, 'Primary icon'),
         h('div', { class: 'icon-slot-text' },
           h('strong', {}, 'Primary icon'),
           primary
             ? [badge(primary.moderation), h('span', { class: 'note' }, primary.from === 'roblox' ? `The icon the game had on Roblox${primary.by ? `, picked by ${primary.by}` : ''}` : `Uploaded by ${primary.by} ${timeAgo(primary.at)}`)]
-            : h('span', { class: 'note' }, 'The game’s current icon becomes the primary one when you add the first event icon.'),
+            : h('span', { class: 'note' }, 'The game’s current icon becomes the primary one when you turn the overlay on or add the first event icon.'),
           h('span', { class: 'note' }, 'On whenever no event icon is.'),
           locked ? null : h('div', { class: 'icon-actions' },
             h('button', { class: 'button small', type: 'button', onclick: () => primaryPick.click(), 'aria-disabled': data.ready ? null : 'true' }, 'Upload a new primary'),
@@ -237,14 +251,16 @@ function draw(data, gameId, base, ctx) {
             primaryPick))), pickPrimary, data.ready)),
     data.eventsError ? h('p', { class: 'note error', style: 'margin-top:10px' }, `Reading the events from Roblox failed: ${data.eventsError}`) : null));
 
+  parts.push(overlayPanel(data, base0, locked, base, ctx));
+
   // --- Coming up ---
   parts.push(panel('Coming up',
-    h('p', { class: 'card-sub' }, 'Every switch in the next 45 days, from the events on Roblox. Times are UTC (hover one for your own time). The collector checks every minute.'),
+    h('p', { class: 'card-sub' }, 'The next switches (45 days ahead, 40 at most), from the events on Roblox. Times are UTC (hover one for your own time). The collector checks every minute.'),
     data.steps.length
       ? h('ol', { class: 'icon-steps' }, data.steps.map((step) => h('li', {},
-        picture(pictures.get(step.asset), 36, step.label),
+        shot(step.asset, 36, step.label),
         h('div', {}, h('strong', {}, step.label), h('div', { class: 'note', title: local(step.at) }, `${when(step.at)}, ${fromNow(step.at)}`)))))
-      : h('p', { class: 'note' }, data.icons.length ? 'No switch in the next 45 days: no event on Roblox matches the icons, or they wait for Roblox to approve them.' : 'Nothing scheduled.')));
+      : h('p', { class: 'note' }, data.icons.length || data.overlay.on ? 'No switch in the next 45 days: no event on Roblox matches the icons, or they wait for Roblox to approve them.' : 'Nothing scheduled.')));
 
   // --- The icons ---
   const allEvents = [...data.events, ...(data.past || [])];
@@ -291,7 +307,9 @@ function draw(data, gameId, base, ctx) {
           h('td', {}, event.title, event.start <= data.at ? h('span', { class: 'status', style: 'margin-left:8px' }, h('span', { class: 'dot ok' }), 'live') : null),
           h('td', { title: local(event.start) }, `${when(event.start)}, ${fromNow(event.start)}`),
           h('td', { title: local(event.end) }, when(event.end)),
-          h('td', {}, event.icons.length ? h('span', { class: 'icon-row' }, event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${timingText(icon.hours)} the event${stayText(icon)}`))) : h('span', { class: 'muted' }, 'none')))))))
+          h('td', {}, event.icons.length || data.overlay.on ? h('span', { class: 'icon-row' },
+            data.overlay.on && event.start > data.at ? overlaid(base0, data.overlay.minutes[0], 24, `Countdown overlay: ${data.overlay.minutes.map(overlayName).join(', ')}`) : null,
+            event.icons.map((id) => data.icons.find((icon) => icon.id === id)).filter(Boolean).map((icon) => picture(icon.preview, 24, `${icon.name}: ${timingText(icon.hours)} the event${stayText(icon)}`))) : h('span', { class: 'muted' }, 'none')))))))
       : h('p', { class: 'note' }, 'No upcoming events on Roblox.'),
     data.past?.length ? h('details', { class: 'icon-past' },
       h('summary', {}, `Past events (${data.past.length}, last 90 days)`),
@@ -302,11 +320,93 @@ function draw(data, gameId, base, ctx) {
   if (data.history.length) {
     parts.push(panel('Changes',
       h('ul', { class: 'icon-history' }, data.history.map((entry) => h('li', {},
-        picture(pictures.get(entry.asset), 24, entry.label),
+        shot(entry.asset, 24, entry.label),
         h('span', {}, entry.ok ? entry.label : h('span', { class: 'error-text' }, `${entry.label} failed: ${entry.error}`)),
         h('span', { class: 'note', title: `${when(entry.at)} (${local(entry.at)})` }, timeAgo(entry.at)))))));
   }
   return parts;
+}
+
+// The countdown overlay: on or off, and at which times it changes. Every time shows what the icon looks like then.
+function overlayPanel(data, src, locked, base, ctx) {
+  const { overlay } = data;
+  if (times && times.game !== data.game.id) times = null;
+  const chosen = times?.minutes || overlay.minutes;
+  const changed = times !== null && [...times.minutes].sort((a, b) => b - a).join() !== overlay.minutes.join();
+  if (times && !changed && !times.busy && !times.other && !times.error) times = null; // nothing left to save: refreshes go on
+  const edit = (change) => {
+    times = { game: data.game.id, minutes: [...overlay.minutes], other: '', unit: '60', ...times, error: '', ...change };
+    ctx.rerender();
+  };
+  const send = async (on, button) => {
+    if (times?.busy) return;
+    const minutes = [...chosen];
+    if (on && !minutes.length) return edit({ error: 'Pick at least one time.' });
+    button.setAttribute('aria-disabled', 'true');
+    times = { game: data.game.id, other: '', unit: '60', ...times, minutes, busy: true };
+    try {
+      // Turned off, it keeps the times it had
+      await ctx.post(`${base}/overlay`, on ? { on, minutes } : { on });
+      times = null;
+    } catch (error) {
+      times = { ...times, busy: false, error: error.message };
+    }
+    ctx.rerender();
+  };
+  const state = (minutes) => {
+    if (!overlay.on || !overlay.minutes.includes(minutes) || !chosen.includes(minutes)) return null;
+    const moderation = overlay.made.find((item) => item.current && item.minutes === minutes)?.moderation;
+    if (moderation === 'Approved') return ['ok', 'Ready'];
+    if (moderation === 'Rejected') return ['error', 'Rejected'];
+    return ['pending', moderation ? 'In review' : 'Uploading'];
+  };
+  const ready = data.ready;
+  const tile = (minutes) => {
+    const on = chosen.includes(minutes);
+    const [tone, text] = state(minutes) || [];
+    const inside = [overlaid(src, minutes, 72), h('span', {}, overlayText(minutes).toLowerCase()), tone ? h('span', { class: 'status' }, h('span', { class: `dot ${tone}` }), text) : null];
+    return locked ? h('div', { class: 'icon-time' }, inside) : h('button', { class: 'icon-time', type: 'button', 'aria-pressed': String(on), 'aria-label': `${overlayText(minutes).toLowerCase()} before${text ? `, ${text}` : ''}`, onclick: () => {
+      if (times?.busy) return;
+      if (!on && chosen.length >= MAX_TIMES) return edit({ error: `${MAX_TIMES} times at most.` });
+      edit({ minutes: on ? chosen.filter((item) => item !== minutes) : [...chosen, minutes] });
+    } }, inside);
+  };
+  const all = locked ? overlay.minutes : [...new Set([...PRESETS, ...overlay.minutes, ...chosen])];
+  const count = (tone) => overlay.minutes.filter((minutes) => state(minutes)?.[0] === tone).length;
+  const waiting = overlay.on && !changed ? count('pending') : 0;
+  const notes = [];
+  if (times?.error) notes.push(h('p', { class: 'note error', role: 'status' }, times.error));
+  if (overlay.error) notes.push(h('p', { class: 'note error' }, `Making the pictures failed: ${overlay.error} It tries again within 10 minutes.`));
+  else if (waiting) notes.push(h('p', { class: 'note' }, `${waiting} of ${overlay.minutes.length} aren’t ready yet. Each one is uploaded to Roblox and reviewed there; until it’s approved, the primary icon shows at its time.`));
+  if (!changed && count('error')) notes.push(h('p', { class: 'note error' }, 'Roblox rejected some. Turn the overlay off and on to try those again.'));
+  const otherTime = () => {
+    const number = h('input', { class: 'input', type: 'number', min: '1', step: '1', 'aria-label': 'Another time', placeholder: '8', value: times?.other || '', oninput: (event) => { keep({ other: event.currentTarget.value }); } });
+    const unit = h('select', { class: 'select', 'aria-label': 'Unit', onchange: (event) => { keep({ unit: event.currentTarget.value }); } },
+      [['1', 'minutes'], ['60', 'hours'], [String(DAY), 'days']].map(([value, name]) => h('option', { value }, name)));
+    unit.value = times?.unit || '60';
+    const keep = (change) => { times = { game: data.game.id, minutes: [...chosen], other: '', unit: '60', ...times, ...change }; };
+    return h('form', { class: 'icon-other', onsubmit: (event) => {
+      event.preventDefault();
+      if (times?.busy) return;
+      const minutes = Number(number.value) * Number(unit.value);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES) return edit({ error: 'Choose a time from 1 minute to 30 days.' });
+      if (!chosen.includes(minutes) && chosen.length >= MAX_TIMES) return edit({ error: `${MAX_TIMES} times at most.` });
+      edit({ minutes: [...new Set([...chosen, minutes])], other: '' });
+    } }, number, unit, h('button', { class: 'button', type: 'submit' }, 'Add time'));
+  };
+  return panel('Countdown overlay',
+    h('p', { class: 'card-sub' }, 'Counts down to every event on the game’s own icon, with nothing to draw: it goes darker, with an hourglass and the time left. The primary icon returns when the event starts. A new primary icon gets new countdowns by itself.'),
+    h('p', { class: 'card-sub' }, 'Your own event icons still work. One for the same time goes on instead of the overlay.'),
+    h('p', { class: 'status icon-switch' }, h('span', { class: `dot ${overlay.on ? 'ok' : ''}` }), overlay.on ? `On${overlay.by ? `, set by ${overlay.by} ${timeAgo(overlay.at)}` : ''}` : 'Off'),
+    locked && !overlay.on ? null : h('div', { class: 'icon-times', role: 'group', 'aria-label': 'Times before the event' }, all.sort((a, b) => b - a).map(tile)),
+    locked ? null : otherTime(),
+    notes,
+    locked ? null : h('div', { class: 'icon-actions' },
+      overlay.on
+        ? [changed ? h('button', { class: 'button primary', type: 'button', 'aria-disabled': ready ? null : 'true', onclick: (event) => ready && send(true, event.currentTarget) }, 'Save times') : null,
+          h('button', { class: 'button', type: 'button', onclick: (event) => send(false, event.currentTarget) }, 'Turn off')]
+        : h('button', { class: 'button primary', type: 'button', 'aria-disabled': ready ? null : 'true', onclick: (event) => ready && send(true, event.currentTarget) }, 'Turn on'),
+      changed ? h('button', { class: 'button', type: 'button', onclick: () => { if (!times?.busy) { times = null; ctx.rerender(); } } }, 'Undo changes') : null));
 }
 
 // Days, hours and minutes (30 days at most) for one of the draft's times, draft[key] in minutes
@@ -520,4 +620,4 @@ async function startEdit(icon, ctx, picked = null) {
 }
 
 // Keep a refresh from closing the time picker or interrupting an edit or upload.
-export const iconsBusy = () => Boolean(draft && (draft.busy || draft.image || draft.editing || document.activeElement?.closest('.icon-form')));
+export const iconsBusy = () => Boolean(times || document.activeElement?.closest('.icon-other')) || Boolean(draft && (draft.busy || draft.image || draft.editing || document.activeElement?.closest('.icon-form')));

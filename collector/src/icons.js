@@ -18,19 +18,28 @@
 //               until?: { from: 'start' | 'end', seconds } (a during icon, hours 0, that isn't on for exactly the event:
 //               off that long after the event's start, or after its end),
 //               edited?: { by, at }, replacement?: { asset, preview, moderation, by, at } }],
+//     overlay?: { on, minutes: [before the event], by, at, error, made: [{ base, minutes, version, asset, moderation, at }] },
 //     applied: { asset, at } | null (what this module last put on the game), history: [{ at, asset, label, ok, error }] }
+// The countdown overlay (off until someone turns it on) needs no icons of your own: the primary icon with an hourglass
+// and the time left on it, one picture for each chosen time, drawn here (overlay.js) and uploaded once. A new primary
+// icon gets new ones. An event icon for the same time wins over it. While it's on, an icon put on the game by hand on
+// Roblox becomes the primary one, so the overlay always goes on the icon the game really has.
 // An icon only goes on once Roblox has approved it. A change made by hand on Roblox stays until the next switch.
 // A new image for an approved icon waits as its `replacement` (the old image stays in use) until Roblox approves it.
 
 import crypto from 'node:crypto';
 import * as S from './stats.js';
 import { EVENTS, detailsOf } from './nextevent.js';
+import { decodePng, drawOverlay } from './overlay.js';
+import { DEFAULTS, MAX_MINUTES, MAX_TIMES, VERSION, overlayName } from '../../site/assets/overlay.js';
 
 const API = process.env.CREATOR_HUB_BASE || 'https://apis.roblox.com';
 const TICK = 60;
 const EVENTS_EVERY = 600;
 const MODERATION_EVERY = 300;
 const RETRY_AFTER = 300; // after a failed switch
+const DRAW_RETRY = 600; // after an overlay that couldn't be made
+const KEEP_MADE = 60; // overlays of earlier primary icons or times, used again if those come back
 const HISTORY = 30;
 const MAX_ICONS = 30;
 export const MAX_IMAGE = 4 * 1024 * 1024;
@@ -81,6 +90,7 @@ const matches = (icon, event) => icon.target?.kind === 'all'
   || (icon.target?.kind === 'title' && icon.target.value === event.title)
   || (icon.target?.kind === 'event' && icon.target.value === event.id);
 const SPECIFIC = { event: 2, title: 1, all: 0 };
+const specific = (icon) => (icon.overlay ? -1 : SPECIFIC[icon.target.kind]);
 const usable = (icon) => icon.asset && icon.moderation === 'Approved';
 
 // Keep the existing hours field for saved plans and older dashboards. Round only to the event
@@ -102,9 +112,30 @@ function cleanUntil(value, hours) {
   return { from: value.from, seconds };
 }
 function endsAt(event, icon) {
+  if (icon.overlay) return event.start - icon.nextMinutes * 60;
   if (icon.hours > 0) return event.start;
   if (!icon.until) return event.end;
   return (icon.until.from === 'end' ? event.end : event.start) + icon.until.seconds;
+}
+
+// The overlay's times: whole minutes, longest first
+function cleanTimes(value) {
+  const times = [...new Set((Array.isArray(value) ? value : []).map(Number))];
+  if (!times.length) throw new Error('Pick at least one time.');
+  if (times.length > MAX_TIMES) throw new Error(`${MAX_TIMES} times at most.`);
+  if (times.some((minutes) => !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES)) throw new Error('Choose times from 1 minute to 30 days before the event.');
+  return times.sort((a, b) => b - a);
+}
+const madeFor = (plan, minutes) => plan.overlay?.made?.find((item) => item.base === plan.primary?.asset && item.minutes === minutes && item.version === VERSION);
+
+// The overlay's pictures as countdown icons for every event. Each says how long is left, so it's only on until the
+// next time's turn, even when that one can't go on (yet).
+export function overlayIcons(plan) {
+  if (!plan?.overlay?.on) return [];
+  return plan.overlay.minutes.map((minutes, index, all) => {
+    const made = madeFor(plan, minutes);
+    return { id: `overlay-${minutes}`, overlay: true, name: overlayName(minutes), hours: minutes / 60, nextMinutes: all[index + 1] || 0, target: { kind: 'all' }, asset: made?.asset, moderation: made?.moderation };
+  });
 }
 
 const lower = (a, b) => {
@@ -118,13 +149,14 @@ const lower = (a, b) => {
 // active countdown, then the most specific target, then the icon that goes off first.
 export function desiredIcon(plan, events, now) {
   let best = null;
+  const icons = [...(plan?.icons || []), ...overlayIcons(plan)];
   for (const event of events || []) {
     const order = now < event.start ? [2, event.start] : now < event.end ? [0, event.start] : [1, -event.end];
-    for (const icon of plan?.icons || []) {
+    for (const icon of icons) {
       if (!usable(icon) || !matches(icon, event) || now < startsAt(event, icon)) continue;
       const off = endsAt(event, icon);
       if (now >= off) continue;
-      const rank = [...order, icon.hours, -SPECIFIC[icon.target.kind], off];
+      const rank = [...order, icon.hours, -specific(icon), off];
       if (!best || lower(rank, best.rank)) best = { rank, icon, event };
     }
   }
@@ -136,13 +168,14 @@ export function desiredIcon(plan, events, now) {
 // Every switch from `from` to `to`: [{ at, asset, label, icon?, event? }] (the first entry is what's on at `from`)
 export function timeline(plan, events, from, to) {
   const times = new Set([from]);
+  const icons = [...(plan?.icons || []), ...overlayIcons(plan)];
   const add = (at) => {
     if (at > from && at <= to) times.add(at);
   };
   for (const event of events || []) {
     add(event.start);
     add(event.end);
-    for (const icon of plan?.icons || []) {
+    for (const icon of icons) {
       if (!matches(icon, event)) continue;
       add(startsAt(event, icon));
       add(endsAt(event, icon));
@@ -278,15 +311,24 @@ export function createCreatorClient(cookie, { base = API, fetchImpl = fetch, wai
 
 // --- The scheduler ---
 
+async function fetchPicture(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`Roblox answered ${response.status} for the icon's picture.`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
 // client: createCreatorClient(cookie), or null without a cookie. fetchJson: Roblox's public JSON (who owns each
-// game and its start place).
-export function createIcons({ games, db, log, onChange, client, fetchJson, now = S.now }) {
+// game and its start place). fetchImage: a picture's bytes.
+export function createIcons({ games, db, log, onChange, client, fetchJson, fetchImage = fetchPicture, now = S.now }) {
   const gameOf = (id) => games.find((game) => game.id === id && game.universeId);
   const planOf = (id) => db.promo(id, PLAN)?.value || { primary: null, icons: [], applied: null, history: [] };
   const savePlan = (id, plan) => db.putPromo(id, PLAN, plan, now());
   const eventsOf = (id) => db.promo(id, EVENTS)?.value || { list: [], at: null, error: null };
   const owners = new Map(); // universe -> { creator, place }
   const failedAt = new Map(); // game id -> when a switch last failed
+  const drawFailedAt = new Map(); // game id -> when making an overlay last failed
+  let drawing = null; // the overlays being made now
+  let lastFollow = 0;
   const timers = [];
   let lastModeration = 0;
   let busy = false;
@@ -302,9 +344,9 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
   }
 
   // A Roblox image's picture (rbxcdn), for a primary icon that came from Roblox
-  async function pictureOf(asset) {
+  async function pictureOf(asset, side = 150) {
     try {
-      const url = (await fetchJson(`https://thumbnails.roblox.com/v1/assets?assetIds=${asset}&size=150x150&format=Png&isCircular=false`))?.data?.[0]?.imageUrl;
+      const url = (await fetchJson(`https://thumbnails.roblox.com/v1/assets?assetIds=${asset}&size=${side}x${side}&format=Png&isCircular=false`))?.data?.[0]?.imageUrl;
       return typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\.rbxcdn\.com\//i.test(url) ? url : null;
     } catch {
       return null;
@@ -315,12 +357,81 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     plan.history = [{ at: now(), ...entry }, ...(plan.history || [])].slice(0, HISTORY);
   };
 
-  // The game's icon on Roblox now becomes the primary one, when there's none yet
-  async function keepPrimary(game, plan) {
-    if (plan.primary?.asset) return;
+  // The game's icon on Roblox now, as a primary icon, or null
+  async function iconOnRoblox(game) {
     const { place } = await ownerOf(game);
     const asset = await client.icon(place);
-    if (asset) plan.primary = { asset, preview: await pictureOf(asset), moderation: 'Approved', from: 'roblox', by: null, at: now() };
+    return asset ? { asset, preview: await pictureOf(asset), moderation: 'Approved', from: 'roblox', by: null, at: now() } : null;
+  }
+
+  // With the overlay on, an icon put on the game by hand on Roblox becomes the primary one. Only while the primary
+  // is what should be on (never an event icon, or a primary that's still on its way), and not right after a switch.
+  async function followRoblox() {
+    const quiet = (plan) => plan.overlay?.on && plan.primary?.asset && plan.applied?.asset === plan.primary.asset && now() - plan.applied.at >= EVENTS_EVERY;
+    for (const game of games.filter((item) => item.universeId && quiet(planOf(item.id)))) {
+      try {
+        const { place } = await ownerOf(game);
+        const asset = await client.icon(place);
+        const known = (plan) => [plan.primary, ...plan.icons, ...plan.icons.map((icon) => icon.replacement), ...plan.overlay.made].some((item) => item?.asset === asset);
+        if (!asset || known(planOf(game.id))) continue;
+        const preview = await pictureOf(asset);
+        const plan = planOf(game.id);
+        if (!quiet(plan) || known(plan)) continue;
+        plan.primary = { asset, preview, moderation: 'Approved', from: 'roblox', by: null, at: now() };
+        plan.applied = { asset, at: now() };
+        record(plan, { asset, label: 'Primary icon, changed on Roblox', ok: true });
+        savePlan(game.id, plan);
+        log(`${game.id}: the icon was changed on Roblox (asset ${asset}): it's the primary one now`);
+        onChange?.();
+      } catch (error) {
+        log(`${game.id}: reading the current icon failed: ${error.message}`);
+      }
+    }
+  }
+
+  // Makes and uploads the overlay pictures that are missing, one after the other. It's not part of the tick: a whole
+  // set takes minutes and switches can't wait for it. A second call joins the one that's running.
+  function makeOverlays() {
+    drawing ??= makeMissing().catch((error) => log(`overlays: ${error.message}`)).finally(() => { drawing = null; });
+    return drawing;
+  }
+  async function makeMissing() {
+    for (const game of games.filter((item) => item.universeId)) {
+      let icon = null; // the primary icon's pixels, and which asset they're of
+      for (;;) {
+        const { primary, overlay, ...rest } = planOf(game.id);
+        if (!client || !overlay?.on || primary?.moderation !== 'Approved' || now() - (drawFailedAt.get(game.id) || 0) < DRAW_RETRY) break;
+        const minutes = overlay.minutes.find((time) => !madeFor({ ...rest, primary, overlay }, time));
+        if (!minutes) break;
+        const base = primary.asset;
+        let made = null, problem = null;
+        try {
+          if (icon?.base !== base) {
+            const url = await pictureOf(base, 512);
+            if (!url) throw new Error("Roblox has no picture of the primary icon yet.");
+            icon = { base, ...await decodePng(await fetchImage(url)) };
+          }
+          const buffer = await drawOverlay(icon, minutes);
+          const { creator } = await ownerOf(game);
+          const uploaded = await client.upload(creator, `${overlayName(minutes)} icon`, { buffer, type: 'image/png' });
+          made = { base, minutes, version: VERSION, asset: uploaded.asset, moderation: uploaded.moderation, at: now() };
+          log(`${game.id}: uploaded the ${overlayName(minutes)} overlay (asset ${uploaded.asset}, ${uploaded.moderation})`);
+        } catch (error) {
+          problem = error.message;
+          drawFailedAt.set(game.id, now());
+          log(`${game.id}: making the ${overlayName(minutes)} overlay failed: ${problem}`);
+        }
+        const plan = planOf(game.id); // read again: the upload took a while
+        if (made) {
+          const all = [made, ...plan.overlay.made];
+          const current = all.filter((item) => item.base === plan.primary?.asset);
+          plan.overlay.made = [...current, ...all.filter((item) => item.base !== plan.primary?.asset).slice(0, KEEP_MADE)];
+        }
+        plan.overlay.error = problem;
+        savePlan(game.id, plan);
+        onChange?.();
+      }
+    }
   }
 
   async function refreshEvents() {
@@ -338,19 +449,23 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
 
   async function refreshModeration() {
     for (const game of games.filter((item) => item.universeId)) {
-      const plan = planOf(game.id);
-      let changed = false;
-      const waiting = [plan.primary, ...plan.icons, ...plan.icons.map((icon) => icon.replacement)];
-      for (const item of waiting.filter((one) => one?.asset && one.moderation !== 'Approved' && one.moderation !== 'Rejected')) {
+      const waitingIn = (plan) => [plan.primary, ...plan.icons, ...plan.icons.map((icon) => icon.replacement), ...(plan.overlay?.on ? plan.overlay.made.filter((made) => made.base === plan.primary?.asset) : [])]
+        .filter((one) => one?.asset && one.moderation !== 'Approved' && one.moderation !== 'Rejected');
+      const states = new Map();
+      for (const { asset } of waitingIn(planOf(game.id))) {
         try {
-          const state = await client.moderation(item.asset);
-          if (state && state !== item.moderation) {
-            item.moderation = state;
-            changed = true;
-          }
+          states.set(asset, await client.moderation(asset));
         } catch (error) {
           log(`${game.id}: reading an icon's moderation failed: ${error.message}`);
         }
+      }
+      const plan = planOf(game.id); // read again: Roblox took a while, and an icon can have been added meanwhile
+      let changed = false;
+      for (const item of waitingIn(plan)) {
+        const state = states.get(item.asset);
+        if (!state || state === item.moderation) continue;
+        item.moderation = state;
+        changed = true;
       }
       // A new image Roblox approved takes the old one's place
       for (const icon of plan.icons) {
@@ -368,21 +483,23 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
   // Puts on each game the icon it should have, when that's not what was last put on
   async function switchIcons() {
     for (const game of games.filter((item) => item.universeId)) {
-      const plan = planOf(game.id);
+      let plan = planOf(game.id);
       // Nothing scheduled and the primary already on (or never touched): the game's icon is left alone
-      if (!plan.icons.length && plan.primary?.from !== 'upload' && (!plan.applied || plan.applied.asset === plan.primary?.asset)) continue;
+      if (!plan.icons.length && !plan.overlay?.on && plan.primary?.from !== 'upload' && (!plan.applied || plan.applied.asset === plan.primary?.asset)) continue;
       const want = desiredIcon(plan, eventsOf(game.id).list, now());
       if (!want || want.asset === plan.applied?.asset) continue;
       if (now() - (failedAt.get(game.id) || 0) < RETRY_AFTER) continue;
       try {
         const { place } = await ownerOf(game);
         await client.setIcon(place, want.asset);
+        plan = planOf(game.id); // read again: Roblox took a while
         plan.applied = { asset: want.asset, at: now() };
         record(plan, { asset: want.asset, label: want.label, ok: true });
         failedAt.delete(game.id);
         log(`${game.id}: icon is now ${want.label} (asset ${want.asset})`);
       } catch (error) {
         failedAt.set(game.id, now());
+        plan = planOf(game.id);
         record(plan, { asset: want.asset, label: want.label, ok: false, error: error.message });
         log(`${game.id}: changing the icon to ${want.label} failed: ${error.message}`);
       }
@@ -401,6 +518,11 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
         await refreshModeration();
       }
       await switchIcons();
+      if (now() - lastFollow >= EVENTS_EVERY) {
+        lastFollow = now();
+        await followRoblox();
+      }
+      makeOverlays();
     } catch (error) {
       log(`icons: ${error.message}`);
     } finally {
@@ -427,6 +549,8 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
       icons: plan.icons.map((icon) => ({ ...icon, waiting: !usable(icon) })),
       applied: plan.applied,
       now: desiredIcon(plan, events.list, at),
+      overlay: { on: plan.overlay?.on === true, minutes: plan.overlay?.minutes || DEFAULTS, by: plan.overlay?.by || null, at: plan.overlay?.at || null, error: plan.overlay?.on ? plan.overlay.error || null : null,
+        made: (plan.overlay?.made || []).map(({ base, minutes, asset, moderation, version }) => ({ minutes, asset, moderation, current: base === plan.primary?.asset && version === VERSION })) },
       steps: timeline(plan, events.list, at, at + 45 * 86400).slice(1, 41),
       events: upcoming.map((event) => ({ ...event, icons: plan.icons.filter((icon) => matches(icon, event)).map((icon) => icon.id) })),
       titles, past,
@@ -468,12 +592,14 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     const target = cleanTarget(body?.target, id);
     if (planOf(id).icons.length >= MAX_ICONS) throw new Error(`${MAX_ICONS} icons at most: delete some first.`);
     const uploaded = await uploadFor(game, name, body, who);
-    const plan = planOf(id); // read again: the upload took a while
+    let onRoblox = null;
     try {
-      await keepPrimary(game, plan);
+      if (!planOf(id).primary?.asset) onRoblox = await iconOnRoblox(game);
     } catch (error) {
       log(`${game.id}: reading the current icon failed: ${error.message}`);
     }
+    const plan = planOf(id); // read again: the upload took a while
+    if (!plan.primary?.asset && onRoblox) plan.primary = onRoblox;
     plan.icons.push({ id: crypto.randomUUID().slice(0, 8), name, asset: uploaded.asset, preview: uploaded.preview, moderation: uploaded.moderation, hours, target, ...(until ? { until } : {}), by: who.name, at: now() });
     savePlan(id, plan);
     onChange?.();
@@ -521,16 +647,20 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     if (!game) throw new Error('Unknown game.');
     if (body?.fromRoblox) {
       if (!client) throw new Error('Set ROBLOX_CREATOR_COOKIE in collector/.env first.');
-      const plan = planOf(id);
-      if (plan.applied && plan.applied.asset !== plan.primary?.asset) throw new Error("An event icon is on the game now: that one can't become the primary.");
-      const { place } = await ownerOf(game);
-      const asset = await client.icon(place);
-      if (!asset) throw new Error('The game has no icon on Roblox.');
-      plan.primary = { asset, preview: await pictureOf(asset), moderation: 'Approved', from: 'roblox', by: who.name, at: now() };
-      plan.applied = { asset, at: now() };
+      const eventIconOn = (plan) => {
+        if (plan.applied && plan.applied.asset !== plan.primary?.asset) throw new Error("An event icon is on the game now: that one can't become the primary.");
+        return plan;
+      };
+      eventIconOn(planOf(id));
+      const onRoblox = await iconOnRoblox(game);
+      if (!onRoblox) throw new Error('The game has no icon on Roblox.');
+      const plan = eventIconOn(planOf(id)); // read again: Roblox took a while
+      plan.primary = { ...onRoblox, by: who.name };
+      plan.applied = { asset: onRoblox.asset, at: now() };
       savePlan(id, plan);
-      log(`${id}: ${who.name} made the icon on Roblox the primary one (asset ${asset})`);
+      log(`${id}: ${who.name} made the icon on Roblox the primary one (asset ${onRoblox.asset})`);
       onChange?.();
+      makeOverlays();
       return view(id);
     }
     const uploaded = await uploadFor(game, 'Primary', body, who);
@@ -539,6 +669,33 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     savePlan(id, plan);
     onChange?.();
     tick();
+    return view(id);
+  }
+
+  // body: { on, minutes: [before the event] }: the countdown overlay on or off, and its times. Turning it on again
+  // also tries the pictures Roblox rejected again.
+  async function setOverlay(id, body, who) {
+    const game = gameOf(id);
+    if (!game) throw new Error('Unknown game.');
+    if (typeof body?.on !== 'boolean') throw new Error('Say whether the overlay is on: true or false.');
+    if (body.on && !client) throw new Error('Set ROBLOX_CREATOR_COOKIE in collector/.env first.');
+    const kept = planOf(id);
+    const minutes = body.minutes === undefined ? kept.overlay?.minutes || DEFAULTS : cleanTimes(body.minutes);
+    const onRoblox = body.on && !kept.primary?.asset ? await iconOnRoblox(game) : null;
+    const plan = planOf(id);
+    if (body.on && !plan.primary?.asset) {
+      if (!onRoblox) throw new Error('The game has no icon on Roblox to put the countdown on. Upload a primary icon first.');
+      plan.primary = onRoblox;
+      plan.applied ??= { asset: onRoblox.asset, at: now() }; // it's on already
+    }
+    const made = plan.overlay?.made || [];
+    plan.overlay = { on: body.on, minutes, by: who.name, at: now(), error: null, made: body.on && !plan.overlay?.on ? made.filter((item) => item.moderation !== 'Rejected') : made };
+    savePlan(id, plan);
+    drawFailedAt.delete(id);
+    log(`${id}: ${who.name} ${body.on ? `turned the countdown overlay on (${minutes.map(overlayName).join(', ')})` : 'turned the countdown overlay off'}`);
+    onChange?.();
+    tick();
+    makeOverlays();
     return view(id);
   }
 
@@ -577,7 +734,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, now =
     stop() {
       for (const timer of timers) clearInterval(timer);
     },
-    view, addIcon, editIcon, setPrimary, removeIcon, refresh,
-    _internal: { tick, refreshEvents, refreshModeration, switchIcons },
+    view, addIcon, editIcon, setPrimary, setOverlay, removeIcon, refresh,
+    _internal: { tick, refreshEvents, refreshModeration, switchIcons, followRoblox, makeOverlays },
   };
 }
