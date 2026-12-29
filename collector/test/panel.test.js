@@ -37,7 +37,7 @@ function world({ answers = true, contract = CONTRACT, levelOf, ask = async () =>
   };
   const panel = createPanel({
     games: [{ id: 'one', name: 'One', universeId: 1 }, { id: 'two', name: 'Two', universeId: 2 }], client,
-    reader: { getEntry: async (universe) => (universe === 1 ? contract : null), sortedMapItems: async () => [...map].map(([id, value]) => ({ id, value })) },
+    reader: { getEntry: async (universe) => (universe === 1 ? structuredClone(contract) : null), sortedMapItems: async () => [...map].map(([id, value]) => ({ id, value })) },
     ai: { options: () => [{ id: 'claude:opus', name: 'Claude Opus', provider: 'claude' }], ask: async (question) => { asked.push(question); return ask(question); }, warm: (how) => warmed.push(how) },
     live: (id) => servers[id], owner: () => ME, levelOf, pause: async () => {},
   });
@@ -244,6 +244,23 @@ test('the panel being opened gets everything ready, for the owner only', async (
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(later.asked.length, 1);
   assert.equal(later.asked[0].system, later.warmed[0].system);
+});
+
+test('opening the panel brings the commands of a version published just now', async () => {
+  const contract = structuredClone(CONTRACT);
+  const { panel, map, asked } = world({ contract });
+  await panel.look();
+  await panel.commands('one');
+  contract.commands = SCRIPTED.commands;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  map.set('open', { by: 7, at: Math.floor(Date.now() / 1000) });
+  await new Promise((resolve) => setTimeout(resolve, 2050));
+  await panel.look();
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  map.set('q:1', { text: 'red sky', by: 7, me: 'Owner', players: [] });
+  await panel.look();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(asked[0].system.includes('script-on'));
 });
 
 test('the words come while the rest is written, only to a panel that can show them, and the answer comes last', async () => {

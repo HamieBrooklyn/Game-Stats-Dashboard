@@ -240,9 +240,9 @@ export function createPanel({ games, reader, client, ai, live, owner, levelOf = 
 
   const gameOf = (id) => games.find((game) => game.id === id);
 
-  async function contractOf(game) {
+  async function contractOf(game, fresh = false) {
     const kept = contracts.get(game.id);
-    if (kept && clock() - kept.at < 120) return kept.value;
+    if (!fresh && kept && clock() - kept.at < 120) return kept.value;
     const value = await reader.getEntry(game.universeId, STORE, 'contract');
     contracts.set(game.id, { at: clock(), value });
     return value;
@@ -259,7 +259,8 @@ export function createPanel({ games, reader, client, ai, live, owner, levelOf = 
   // Everything an answer needs, before it's asked for
   async function getReady(game) {
     factsOf(game);
-    const contract = await contractOf(game);
+    // (read anew: a version published a moment ago may have new commands, or scripts switched on)
+    const contract = await contractOf(game, true);
     if (contract) ai.warm?.({ option: lastModel, system: buildSystem(contract), quick: true });
   }
 
