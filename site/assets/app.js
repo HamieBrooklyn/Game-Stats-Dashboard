@@ -24,8 +24,8 @@ import { iconButton } from './planui.js';
 window.statsStarted?.(); // every file is here (boot.js)
 
 const API = String(window.STATS_API || '').replace(/\/$/, '');
-const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', plans: 'Plans', trends: 'Trends', people: 'People', setup: 'Add a game' };
-const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, plans: 60, trends: 300, people: 120, setup: 10 }; // seconds
+const PAGES = { overview: 'Overview', funnels: 'Funnels', money: 'Money', home: 'Roblox Home', ads: 'Ads', audience: 'Audience', live: 'Live', icons: 'Icons', feedback: 'Feedback', plans: 'Plans', trends: 'Trends', people: 'People', ai: 'AI', setup: 'Add a game' };
+const REFRESH = { overview: 60, funnels: 60, money: 30, home: 300, ads: 60, audience: 300, live: 15, icons: 30, feedback: 120, plans: 60, trends: 300, people: 120, ai: 5, setup: 10 }; // seconds
 const RANGES = ['24h', '7d', '30d', 'update', 'dates', 'last']; // 'update': since each game's latest update; 'dates', 'last': picked
 const RANGED = ['overview', 'funnels', 'money']; // pages the range applies to: Home, Ads and Audience have their own windows
 
@@ -290,7 +290,7 @@ document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && 
 const withGame = (page, id = state.game) => `#/${page}${id !== 'all' ? `?game=${encodeURIComponent(id)}` : ''}`;
 const isOwner = () => me?.role === 'owner';
 // People and Setup aren't about one game
-const aboutGames = () => !['people', 'setup'].includes(state.page);
+const aboutGames = () => !['people', 'ai', 'setup'].includes(state.page);
 // Roblox Home, Ads, Audience and Icons come from the owner's own Roblox access, so friends' games don't have them
 const OWN_PAGES = ['audience', 'home', 'ads', 'icons'];
 function hasPage(page, game = gameById(state.game)) {
@@ -314,6 +314,7 @@ function syncShell() {
     else link.removeAttribute('aria-current');
   }
   pages.querySelector('[data-page="people"]').hidden = !isOwner();
+  pages.querySelector('[data-page="ai"]').hidden = !isOwner();
   const later = pages.querySelector('.later[aria-current]');
   more.classList.toggle('current', Boolean(later));
   more.querySelector('span').textContent = later ? PAGES[state.page] : 'More';
@@ -818,6 +819,61 @@ async function peoplePage(quiet, token) {
     data.open && !data.invites.some((item) => item.state === 'open') ? null : stackPanel('Invite links', invites));
 }
 
+// --- AI: what an AI app proposed for a game (collector/src/panel.js). It runs when the owner says so here, and only then ---
+const CARD_STATES = { running: 'Running…', done: 'Done', rejected: 'Turned down', expired: 'Too late', failed: 'Failed', unknown: "No answer from the game. It may have run: look in the game's log before trying again." };
+const SCOPES = { Player: 'one player', Server: 'everyone in one server', Global: 'everyone in every server' };
+
+async function aiPage(quiet, token) {
+  const { data, changed } = await api('/v1/admin/panel');
+  if (token !== renderToken || (quiet && !changed)) return;
+  setAsOf(Math.floor(Date.now() / 1000));
+  const press = (label, path, card, style = '') => {
+    const button = h('button', { class: `button small ${style}`, type: 'button' }, label);
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      button.textContent = '…';
+      try {
+        await apiPost(path, { id: card.id });
+      } catch (error) {
+        alert(error.message);
+      }
+      cache.delete('/v1/admin/panel');
+      render();
+    });
+    return button;
+  };
+  const values = (run) => Object.values(run.args).join(' ');
+  const cardView = (card) => panel(card.gameName,
+    card.say ? h('p', {}, card.say) : null,
+    h('ul', {}, card.runs.map((run) => h('li', {}, h('strong', {}, `${run.title} ${values(run)}`), ` for ${run.scope === 'Player' ? run.target : SCOPES[run.scope]}${run.forSeconds ? `, ${Math.round(run.forSeconds / 60)} min` : ''}`))),
+    card.state === 'waiting'
+      ? h('p', {}, press('Run it', '/v1/admin/panel/approve', card), ' ', press('No', '/v1/admin/panel/reject', card, 'danger'))
+      : h('p', { class: 'note' }, CARD_STATES[card.state] || card.state, card.results?.length ? `: ${card.results.join(' ')}` : ''),
+    h('p', { class: 'note' }, timeAgo(card.at)));
+  const waiting = data.cards.filter((card) => card.state === 'waiting'), past = data.cards.filter((card) => card.state !== 'waiting');
+
+  // The token opens the MCP and nothing else, but it's still a key: shown when asked for
+  const connect = h('button', { class: 'button small', type: 'button' }, 'Show how to connect');
+  const how = h('div', {});
+  connect.addEventListener('click', async () => {
+    const { token: key } = await apiPost('/v1/admin/panel/token', {});
+    const address = `${API || location.origin}/mcp`;
+    how.replaceChildren(
+      h('p', { class: 'card-sub' }, 'Claude Code, in a terminal:'), h('pre', {}, `claude mcp add --scope user --transport http game-panels ${address} --header "Authorization: Bearer ${key}"`),
+      h('p', { class: 'card-sub' }, 'Any other AI app that takes an MCP server over HTTP: this address, with this header.'), h('pre', {}, `${address}\nAuthorization: Bearer ${key}`),
+      h('p', { class: 'note' }, "Keep it to yourself. With it an AI can look at your games and propose, never approve."));
+    connect.hidden = true;
+  });
+  const ready = data.games.filter((game) => game.panel);
+
+  show(pageBar(PAGES.ai),
+    waiting.length ? waiting.map(cardView) : panel('Nothing is waiting', h('p', { class: 'note' }, 'When an AI wants to change something in a game, it waits here for you.')),
+    past.length ? past.slice(0, 15).map(cardView) : null,
+    panel('Connect an AI', connect, how,
+      h('p', { class: 'note' }, ready.length ? `Games it can use: ${ready.map((game) => game.name).join(', ')}.` : "No game has the panel's version 2 yet."),
+      h('p', { class: 'note' }, 'In a game itself, press Enter and start with ? to ask.')));
+}
+
 // --- Rendering and polling ---
 let timer = null;
 let renderToken = 0;
@@ -838,6 +894,10 @@ async function render({ quiet = false, fresh = false } = {}) {
     if (state.page === 'people') {
       if (!isOwner()) return go('overview');
       return await peoplePage(quiet, token);
+    }
+    if (state.page === 'ai') {
+      if (!isOwner()) return go('overview');
+      return await aiPage(quiet, token);
     }
     if (token !== renderToken) return;
     if (state.page === 'setup') {

@@ -33,6 +33,8 @@ import { createPlan } from './plan.js';
 import { createFiles } from './planfiles.js';
 import { createAi } from './planai.js';
 import { createPlanHttp } from './planhttp.js';
+import { createPanel, createPanelClient } from './panel.js';
+import { createMcp, mcpToken } from './mcp.js';
 import { createPlanRoblox, createGameFacts } from './planroblox.js';
 import * as S from './stats.js';
 
@@ -179,9 +181,20 @@ export function main() {
   const planStore = openPlan(path.join(dataDir, 'plan.db'));
   const planFiles = createFiles({ dir: path.join(dataDir, 'plan-files'), store: planStore });
   const planRoblox = createPlanRoblox({ cookie });
+  const ai = createAi({ dir: dataDir, log });
+  // The AI in the games' admin panels, and our own MCP (panel.js, mcp.js). On the owner's own subscriptions, so for one
+  // person: PANEL_OWNER_ID, or the only owner there is.
+  const panelOwner = () => {
+    const owners = db.members().filter((member) => member.role === 'owner');
+    const member = process.env.PANEL_OWNER_ID ? owners.find((entry) => String(entry.id) === process.env.PANEL_OWNER_ID) : owners.length === 1 ? owners[0] : null;
+    return member ? { id: member.id, username: member.username, name: member.displayName || member.username } : null;
+  };
+  const panel = createPanel({ games, reader: client, client: createPanelClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY), ai, live: (id) => db.entry(id, '$live')?.value, owner: panelOwner, log });
+  const mcp = createMcp({ panel, token: mcpToken(path.join(dataDir, 'mcp-token')), log });
+  if (!panelOwner()) log('panel: no single owner signed in with Roblox (set PANEL_OWNER_ID), so nobody can ask the AI in a game');
   const plan = createPlan({
     store: planStore, files: planFiles, trends, log, publicUrl: process.env.PUBLIC_URL || '',
-    ai: createAi({ dir: dataDir, log }),
+    ai,
     people: { member: (id) => db.member(id), members: () => db.members(), games: (id) => auth.gamesFor(id) },
     gameFacts: createGameFacts({ getView, gameById: (id) => games.find((game) => game.id === id) || pushed.get(id) }),
     ...planRoblox,
@@ -189,6 +202,8 @@ export function main() {
   const server = createServer({
     auth,
     plan,
+    panel,
+    mcp,
     planHttp: createPlanHttp({ plan, files: planFiles, trends, auth, universeOf: planRoblox.universeOf }),
     pushed,
     setup,
@@ -230,6 +245,7 @@ export function main() {
   builder.start();
   if (process.env.TRENDS !== 'off') trends.start();
   plan.start();
+  panel.start();
 
   // Housekeeping: the dead-man ping, online samples and the sales feed kept 35 days, the daily backup
   const timers = [];
@@ -276,6 +292,7 @@ export function main() {
     worker.stop();
     trends.stop();
     plan.stop();
+    panel.stop();
     server.closeSockets();
     server.close(() => {
       planStore.close();

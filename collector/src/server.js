@@ -67,7 +67,7 @@ function loadSite(siteDir) {
 // pushed, setup: friends' games and the "Add a game" page (pushed.js, setup.js).
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
-export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup, planHttp, plan }) {
+export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup, planHttp, plan, panel, mcp }) {
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
   const fails = new Map(); // address -> [times]
@@ -187,6 +187,24 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
         return send(response, 200, auth.ownerSession(), cors);
       }
+      // Our own MCP (mcp.js), for the owner's AI apps: its own token, which opens nothing else
+      if (url.pathname === '/mcp' && mcp) {
+        const address = addressOf(request);
+        if (tooManyFails(address)) return send(response, 429, { error: 'Too many tries. Wait 15 minutes.' });
+        if (!mcp.allowed(bearer(request))) {
+          recordFail(address);
+          return send(response, 401, { error: 'Wrong MCP token.' });
+        }
+        if (request.method !== 'POST' || !isJson(request)) return send(response, 405, { error: 'POST JSON.' }, { Allow: 'POST' });
+        let message;
+        try {
+          message = await readBody(request, 65536);
+        } catch {
+          return send(response, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Bad JSON' } });
+        }
+        const answer = await mcp.handle(message);
+        return answer ? send(response, 200, answer) : send(response, 202);
+      }
       if (!url.pathname.startsWith('/v1/')) return send(response, 404, { error: 'not found' }, cors);
       // Friends' games send their stats here, each with its own connection code
       if (url.pathname === '/v1/ingest' && request.method === 'POST' && pushed) {
@@ -246,6 +264,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
       if (url.pathname.startsWith('/v1/admin/')) {
         if (who.role !== 'owner') return send(response, 403, { error: 'Only the owner can do that.' }, cors);
         if (url.pathname === '/v1/admin/people' && request.method === 'GET') return send(response, 200, auth.people(), cors);
+        if (url.pathname === '/v1/admin/panel' && request.method === 'GET' && panel) return send(response, 200, { cards: panel.cards(), games: await panel.list() }, cors);
         if (request.method !== 'POST' || !/^application\/json/.test(request.headers['content-type'] || '')) return send(response, 404, { error: 'not found' }, cors);
         let body;
         try {
@@ -254,6 +273,13 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
           return send(response, 400, { error: 'Bad request.' }, cors);
         }
         try {
+          // What an AI proposed for a game (panel.js): only the owner's press here runs it
+          if (url.pathname === '/v1/admin/panel/approve' && panel) {
+            log(`card ${body.id} approved by ${who.name}`);
+            return send(response, 200, await panel.approve(String(body.id)), cors);
+          }
+          if (url.pathname === '/v1/admin/panel/reject' && panel) return send(response, 200, panel.reject(String(body.id)) || {}, cors);
+          if (url.pathname === '/v1/admin/panel/token' && mcp) return send(response, 200, { token: mcp.token }, cors);
           if (url.pathname === '/v1/admin/ads/status' && setAdStatus) {
             return send(response, 200, await setAdStatus(body, who), cors);
           }
