@@ -826,7 +826,7 @@ const SCOPES = { Player: 'one player', Server: 'everyone in one server', Global:
 const LEVELS = [
   ['ask', 'Always ask', 'Every change waits here until you press Run it.'],
   ['important', 'Ask if important', 'Runs at once: anything for you alone, and effects in one server, like weather or speed. Asks first: gifts to other players, announcements, restarts and anything in every server.'],
-  ['free', 'Never ask', 'Runs whatever you tell the AI to, also for all players in every server.'],
+  ['free', 'Never ask', 'Runs whatever you tell the AI to, also for all players in every server. Only scripts still ask: they can do nearly anything. Custom can change that.'],
   ['custom', 'Custom', 'Each command of each game has a level of its own, and asks until you change it.'],
 ];
 
@@ -852,7 +852,9 @@ async function aiPage(quiet, token) {
   const values = (run) => Object.values(run.args).join(' ');
   const cardView = (card) => panel(card.gameName,
     card.say ? h('p', {}, card.say) : null,
-    h('ul', {}, card.runs.map((run) => h('li', {}, h('strong', {}, `${run.title} ${values(run)}`), ` for ${run.scope === 'Player' ? run.target : SCOPES[run.scope]}${run.forSeconds ? `, ${Math.round(run.forSeconds / 60)} min` : ''}`))),
+    h('ul', {}, card.runs.map((run) => h('li', {}, h('strong', {}, `${run.title} ${values(run)}`), ` for ${run.scope === 'Player' ? run.target : SCOPES[run.scope]}${run.forSeconds ? `, ${Math.round(run.forSeconds / 60)} min` : ''}`,
+      // A script is run as it stands: they can read it first
+      run.code ? h('details', { open: card.state === 'waiting' }, h('summary', {}, 'The script'), h('pre', {}, run.code)) : null))),
     card.state === 'waiting'
       ? h('p', {}, press('Run it', '/v1/admin/panel/approve', card), ' ', press('No', '/v1/admin/panel/reject', card, 'danger'))
       : h('p', { class: 'note' }, CARD_STATES[card.state] || card.state, card.results?.length ? `: ${card.results.join(' ')}` : ''),
@@ -899,7 +901,7 @@ async function aiPage(quiet, token) {
     past.length ? past.slice(0, 15).map(cardView) : null,
     panel('What a connected AI may do by itself', choice('What a connected AI may do by itself', LEVELS, data.level, (level) => ({ level })),
       h('p', { class: 'note' }, LEVELS.find(([id]) => id === data.level)[2]), custom,
-      h('p', { class: 'note' }, 'This goes for the chat inside your games too. It never kicks, bans or wipes a player.')),
+      h('p', { class: 'note' }, 'This goes for the chat inside your games too. It never kicks, bans or wipes a player. Scripts ask first at every level, except where you set theirs under Custom.')),
     panel('Connect an AI', connect, how,
       h('p', { class: 'note' }, ready.length ? `Games it can use: ${ready.map((game) => game.name).join(', ')}.` : "No game has the panel's version 2 yet."),
       h('p', { class: 'note' }, 'In a game itself, press Enter and start with ? to ask.')));

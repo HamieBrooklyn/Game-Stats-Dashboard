@@ -15,6 +15,7 @@ import { labelOf } from './planitems.js';
 
 const PATIENCE = 4 * 60 * 1000;
 const LONGEST = 60000; // characters of an answer
+const SPARE_LIFE = 10 * 60 * 1000; // an app started ahead of the question waits this long for it
 
 const MODELS = {
   claude: [{ id: 'opus', name: 'Claude Opus' }, { id: 'sonnet', name: 'Claude Sonnet' }, { id: 'haiku', name: 'Claude Haiku' }],
@@ -26,11 +27,12 @@ const CODEX_OFF = ['shell_tool', 'unified_exec', 'code_mode_host', 'apps', 'plug
 const PRIVATE = ['Developer', 'Documents', 'Desktop', 'Downloads', 'Pictures', 'Movies', '.ssh', '.cloudflared', '.config', '.aws', '.gnupg', '.t3', '.zsh_history', '.netrc', '.npmrc'];
 export const sandboxRules = (home) => `(version 1)(allow default)(deny file-read-data file-write* ${PRIVATE.map((name) => `(subpath ${JSON.stringify(path.join(home, name))})`).join(' ')})`;
 
-export function commandFor(provider, { model, system, home, images = [], cwd }) {
+// quick: a short chat (the games' panels), where the wait matters more than long thought
+export function commandFor(provider, { model, system, home, images = [], cwd, quick = false }) {
   if (provider === 'claude') {
-    return { file: 'claude', args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', system, ...(model ? ['--model', model] : [])] };
+    return { file: 'claude', args: ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages', '--verbose', '--restricted', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', system, ...(model ? ['--model', model] : []), ...(quick ? ['--effort', 'low'] : [])] };
   }
-  return { file: 'codex', args: ['exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-c', 'approval_policy="never"', '--web-search', 'disabled', '--no-subagents', '--no-read-memories', '--effort', 'medium', ...CODEX_OFF.flatMap((name) => ['--disable', name]), ...images.flatMap((image) => ['-i', image.path]), '-C', cwd, '-'] };
+  return { file: 'codex', args: ['exec', '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-c', 'approval_policy="never"', '--web-search', 'disabled', '--no-subagents', '--no-read-memories', '--effort', quick ? 'low' : 'medium', ...CODEX_OFF.flatMap((name) => ['--disable', name]), ...images.flatMap((image) => ['-i', image.path]), '-C', cwd, '-'] };
 }
 
 // One line of an app's output -> { add: text } | { whole: text } | { error } | null
@@ -57,7 +59,7 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
   const signedOut = new Set();
   const options = () => Object.entries(MODELS).filter(([provider]) => find(provider)).sort(([a], [b]) => signedOut.has(a) - signedOut.has(b)).flatMap(([provider, models]) => models.map((model) => ({ id: `${provider}:${model.id}`, name: model.name, provider, model: model.id })));
 
-  const envFor = (provider, bin) => ({ HOME: home, USER: os.userInfo().username, LANG: 'en_US.UTF-8', PATH: `${path.dirname(bin)}:${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.env.CLAUDE_CODE_OAUTH_TOKEN && provider === 'claude' ? { CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN } : {}) });
+  const envFor = (provider, bin, quick = false) => ({ ...(quick ? { MAX_THINKING_TOKENS: '0' } : {}), HOME: home, USER: os.userInfo().username, LANG: 'en_US.UTF-8', PATH: `${path.dirname(bin)}:${path.dirname(process.execPath)}:/usr/bin:/bin:/usr/sbin:/sbin`, ...(process.env.CLAUDE_CODE_OAUTH_TOKEN && provider === 'claude' ? { CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN } : {}) });
   const run = (bin, args, env) => (fs.mkdirSync(cwd, { recursive: true }), sandboxed ? start('/usr/bin/sandbox-exec', ['-p', sandboxRules(home), bin, ...args], { cwd, env }) : start(bin, args, { cwd, env }));
 
   // Are they signed in from here? The collector isn't started from Terminal, so what works there may not here.
@@ -84,21 +86,49 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
   }
   const checked = new Set();
 
+  // An app started before there's a question: it signs in and gets ready meanwhile, and then only has to be told. One of
+  // each kind; used once.
+  const spares = new Map(); // the whole command -> { child, timer }
+  const pick = (option) => options().find((entry) => entry.id === option) || options()[0];
+  function warm({ option, system, quick }) {
+    const chosen = pick(option);
+    if (!chosen) return;
+    const { file, args } = commandFor(chosen.provider, { model: chosen.model, system, home, cwd, quick });
+    const key = JSON.stringify([file, args]), bin = find(file);
+    const drop = () => { const spare = spares.get(key); if (spare?.child === child) { clearTimeout(spare.timer); spares.delete(key); } };
+    const old = spares.get(key);
+    if (old) return void old.timer.refresh();
+    const child = run(bin, args, envFor(chosen.provider, bin, quick));
+    child.on('error', drop);
+    child.on('exit', drop);
+    child.stdin.on('error', () => {});
+    const timer = setTimeout(() => { drop(); child.kill('SIGKILL'); }, SPARE_LIFE);
+    timer.unref?.();
+    spares.set(key, { child, timer });
+  }
+  function takeSpare(file, args) {
+    const key = JSON.stringify([file, args]), spare = spares.get(key);
+    if (!spare) return null;
+    clearTimeout(spare.timer);
+    spares.delete(key);
+    return spare.child;
+  }
+
   // Asks; onText(the answer so far). Resolves to the whole answer. signal stops it.
-  function ask({ option, system, prompt, images = [], onText = () => {}, signal }) {
-    const chosen = options().find((entry) => entry.id === option) || options()[0];
+  function ask({ option, system, prompt, images = [], onText = () => {}, signal, quick = false }) {
+    const chosen = pick(option);
     if (!chosen) return Promise.reject(new Error("Neither Claude nor Codex is on this Mac. Install one and sign in to it there."));
     // (Codex reads pictures itself, and can't where they're kept: copies, gone again after)
     const copies = chosen.provider === 'codex' ? images.map((image) => ({ ...image, from: image.path, path: path.join(cwd, `${crypto.randomUUID()}.${image.type.split('/')[1]}`) })) : [];
     if (copies.length) fs.mkdirSync(cwd, { recursive: true });
     for (const copy of copies) fs.copyFileSync(copy.from, copy.path);
-    const { file, args } = commandFor(chosen.provider, { model: chosen.model, system, home, images: copies, cwd });
+    const { file, args } = commandFor(chosen.provider, { model: chosen.model, system, home, images: copies, cwd, quick });
     const input = chosen.provider === 'claude'
       ? `${JSON.stringify({ type: 'user', message: { role: 'user', content: [...images.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.type, data: fs.readFileSync(image.path).toString('base64') } })), { type: 'text', text: prompt }] } })}\n`
       : `${system}\n\n${prompt}`;
     return new Promise((resolve, reject) => {
       const bin = find(file);
-      const child = run(bin, args, envFor(chosen.provider, bin));
+      const child = takeSpare(file, args) || run(bin, args, envFor(chosen.provider, bin, quick));
       let text = '', whole = null, failed = null, rest = '', complaints = '', over = false;
       const finish = (error, value) => {
         if (over) return;
@@ -145,7 +175,8 @@ export function createAi({ dir, home = os.homedir(), log = () => {}, start = spa
       child.stdin.end(input);
     });
   }
-  return { options, ask, check };
+  const stop = () => { for (const { child, timer } of spares.values()) { clearTimeout(timer); child.kill('SIGKILL'); } spares.clear(); };
+  return { options, ask, warm, check, stop };
 }
 
 // --- What it's told ---
