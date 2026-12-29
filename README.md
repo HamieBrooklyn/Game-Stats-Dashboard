@@ -149,7 +149,8 @@ The steps by hand:
 2. **Clone** this repo somewhere permanent, e.g. `~/Developer/Game-Stats-Dashboard`.
 3. **Open Cloud key** (Creator Dashboard → Open Cloud → API Keys → Create): add every game's universe with
    - DataStores: **Read Entry** and **List Entry Keys**
-   - Memory Stores: **Read sorted map** (`memory-store.sorted-map:read`)
+   - Memory Stores: **Read sorted map** (`memory-store.sorted-map:read`), and **Write sorted map** (`memory-store.sorted-map:write`) for the AI in the games' admin panels
+   - Messaging Service: **Publish** (`universe-messaging-service:publish`), also for the AI in the games' admin panels
    - Analytics: **universe.analytics:read** (`universe-analytics`), for Roblox's own numbers, benchmarks, Home and the ads' numbers
    - Thumbnails: **universe.thumbnail:read**, for the Home page's thumbnails and thumbnail test
    - Ads: **ad.campaign:read** (the key's owner's Ads Manager), for the Ads page's campaigns
