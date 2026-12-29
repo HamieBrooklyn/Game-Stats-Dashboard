@@ -86,6 +86,7 @@ export const SCRIPT_HELP = `It's Luau, run on the game's server with everything 
 - With scope "Global" every server runs it by itself: never use MessagingService.
 - Use the game's own functions for its things (coins, items, saves), as its notes say: require(game:GetService("ServerScriptService")...). Never guess one: look with a script that prints first, or say what you don't know.
 - Effects and UI for players: make instances on the server (they show for everybody), or a ScreenGui in a player's PlayerGui.
+- The colour of the sky and the air: keep() a new Atmosphere in Lighting with Color and Decay = the colour, Haze 10, Density 0.4, Glare 0. The newest one counts, so this works also where the game's notes say that its own Lighting colours are set by the clients. A tint over everything: a new ColorCorrectionEffect in Lighting. Leave the game's own ones alone.
 - Loops need task.wait(). Short code, no comments, no types. At most ${MAX_CODE} characters.
 - It's refused when it kicks, bans, uses DataStores, MemoryStores, HTTP, teleports, purchase prompts, loadstring, assets by id through require/InsertService, or the admin panel. Never delete or lower what players own or have saved unless the owner asked for exactly that.`;
 const SCRIPTS = `
