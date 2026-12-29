@@ -189,8 +189,9 @@ export function main() {
     const member = process.env.PANEL_OWNER_ID ? owners.find((entry) => String(entry.id) === process.env.PANEL_OWNER_ID) : owners.length === 1 ? owners[0] : null;
     return member ? { id: member.id, username: member.username, name: member.displayName || member.username } : null;
   };
+  const panelFacts = createGameFacts({ getView, gameById: (id) => games.find((game) => game.id === id) });
   const panelLevels = openLevels(path.join(dataDir, 'panel-levels.json'));
-  const panel = createPanel({ games, reader: client, client: createPanelClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY), ai, live: (id) => db.entry(id, '$live')?.value, owner: panelOwner, levelOf: panelLevels.of, log });
+  const panel = createPanel({ games, reader: client, client: createPanelClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY), ai, live: (id) => db.entry(id, '$live')?.value, owner: panelOwner, levelOf: panelLevels.of, facts: async (id) => (await panelFacts(id))?.text || '', log });
   const mcp = createMcp({ panel, token: mcpToken(path.join(dataDir, 'mcp-token')), log });
   if (!panelOwner()) log('panel: no single owner signed in with Roblox (set PANEL_OWNER_ID), so nobody can ask the AI in a game');
   const plan = createPlan({

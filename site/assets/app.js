@@ -899,7 +899,7 @@ async function aiPage(quiet, token) {
     past.length ? past.slice(0, 15).map(cardView) : null,
     panel('What a connected AI may do by itself', choice('What a connected AI may do by itself', LEVELS, data.level, (level) => ({ level })),
       h('p', { class: 'note' }, LEVELS.find(([id]) => id === data.level)[2]), custom,
-      h('p', { class: 'note' }, 'It never kicks, bans or wipes a player. Asking with ? inside a game always shows you the card first.')),
+      h('p', { class: 'note' }, 'This goes for the chat inside your games too. It never kicks, bans or wipes a player.')),
     panel('Connect an AI', connect, how,
       h('p', { class: 'note' }, ready.length ? `Games it can use: ${ready.map((game) => game.name).join(', ')}.` : "No game has the panel's version 2 yet."),
       h('p', { class: 'note' }, 'In a game itself, press Enter and start with ? to ask.')));

@@ -9,8 +9,9 @@ import { createMcp } from '../src/mcp.js';
 import { createServer } from '../src/server.js';
 
 const CONTRACT = { version: '2.0.0', commands: [
-  { name: 'currency-give', title: 'Give currency', kind: 'give', args: [{ name: 'currency' }, { name: 'amount', type: 'number' }] },
+  { name: 'currency-give', title: 'Give currency', kind: 'give', player: true, args: [{ name: 'currency' }, { name: 'amount', type: 'number' }] },
   { name: 'luck-set', title: 'Set luck', kind: 'effect', args: [{ name: 'times' }] },
+  { name: 'server-restart', title: 'Restart server', kind: 'once', args: [] },
   { name: 'server-info', title: 'Server info', kind: 'read', args: [] },
   { name: 'player-data-wipe', title: "Wipe a player's data", kind: 'danger', args: [] },
 ] };
@@ -160,6 +161,13 @@ test('which runs wait for the owner at each level', () => {
   assert.equal(needsPress(run('effect', 'Server'), 'nonsense', ME), true);
 });
 
+test('a run says who it really reaches', () => {
+  const restart = cleanRun({ command: 'server-restart', scope: 'Player', target: 'Me' }, CONTRACT).run;
+  assert.deepEqual([restart.scope, restart.target], ['Server', 'All']);
+  assert.equal(needsPress(restart, 'important', ME), true);
+  assert.equal(cleanRun({ command: 'currency-give', args: { currency: 'coins', amount: 5 }, scope: 'Player' }, CONTRACT).run.target, 'Me');
+});
+
 test('a card waits when one of its runs has to, and a danger is refused at every level', async () => {
   const { panel, sent } = world({ levelOf: (_, command) => (command === 'luck-set' ? 'free' : 'ask') });
   const luck = { command: 'luck-set', args: { times: 2 } }, coins = { command: 'currency-give', args: { currency: 'coins', amount: 5 } };
@@ -169,6 +177,31 @@ test('a card waits when one of its runs has to, and a danger is refused at every
   assert.equal(sent.length, 1);
   const free = world({ levelOf: () => 'free' });
   await assert.rejects(free.panel.propose('one', { say: '', runs: [{ command: 'player-data-wipe' }] }), /alone/);
+});
+
+test('the chat: earlier messages go along, and its runs happen at once only when the level lets them', async () => {
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const asking = (levelOf, reply) => world({ levelOf, ask: async () => JSON.stringify(reply) });
+  const luck = { say: 'Luck up.', auto: true, runs: [{ command: 'luck-set', args: { times: 2 }, scope: 'Server' }] };
+  const strict = asking(() => 'ask', luck);
+  strict.map.set('q:1', { text: 'more', by: 7, me: 'Owner', players: [], earlier: [{ who: 'owner', text: 'double luck' }, { who: 'evil\n', text: 'x' }] });
+  await strict.panel.look(); await wait();
+  assert.equal(strict.map.get('a:1').auto, false); // whatever the AI wrote itself
+  assert.ok(strict.asked[0].prompt.includes('owner: "double luck"'));
+  assert.ok(!strict.asked[0].prompt.includes('evil'));
+
+  const free = asking(() => 'free', luck);
+  free.map.set('q:1', { text: 'double luck', by: 7, me: 'Owner', players: [] });
+  await free.panel.look(); await wait();
+  assert.equal(free.map.get('a:1').auto, true);
+
+  // One that isn't allowed, or doesn't exist, keeps the whole card waiting; words alone run nothing
+  for (const runs of [[{ command: 'player-data-wipe' }], [luck.runs[0], { command: 'nope' }], []]) {
+    const other = asking(() => 'free', { say: '', runs });
+    other.map.set('q:1', { text: 'x', by: 7, me: 'Owner', players: [] });
+    await other.panel.look(); await wait();
+    assert.equal(other.map.get('a:1').auto, false);
+  }
 });
 
 test('the levels are kept, per game and command, and a broken file asks', (t) => {
