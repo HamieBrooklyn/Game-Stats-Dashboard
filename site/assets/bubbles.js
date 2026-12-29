@@ -7,8 +7,13 @@
 //
 // The page is drawn again every 15 seconds, so there's one field, kept here: its canvas moves into the new page and
 // goes on where it was. It only runs while it's on screen; with reduced motion it's a still picture.
+//
+// It has to stay cheap with hundreds of players: every bubble is painted once on a sheet (sprites.js) and only copied
+// from there each frame, and only bubbles beside each other are compared (sweep). Nothing in a frame may read the
+// page's layout or styles.
 
 import { format, h } from './format.js';
+import { createSheet, levelOf } from './sprites.js';
 
 const MAX_BUBBLES = 400; // the best ones, when more are playing
 const STEP = 1 / 60;
@@ -18,6 +23,7 @@ const FLYING = 1; // seconds a thrown one can't be stopped by the pointer it was
 const FILL = 0.42; // of the field covered by bubbles, at most
 const RING_TEXT = { ideal: 'Ideal', core: 'Core', casual: 'Casual' };
 const KIND_TEXT = { returning: 'returning', new: 'new' };
+const PAINTS = 10; // bubbles painted again in one frame, at most (a new one always is)
 const TAU = Math.PI * 2;
 
 const keyOf = (person) => person.Name.toLowerCase(); // a name is there from the start, the user id comes later
@@ -70,11 +76,13 @@ function createField() {
 
   const bubbles = new Map(); // key -> bubble
   let list = []; // the same, in the order they're drawn
+  let across = []; // the same, from left to right (sweep)
   let puffs = [];
   let chains = []; // [{ a, b }]: bubbles of friends
   let game = null, onOpen = null;
   let width = 0, height = 0, ratio = 1;
-  let colors = {}, colorsAt = 0;
+  let colors = {}, colorsText = '';
+  let sheet = createSheet(), links = null; // links: a chain's two kinds of link on the sheet
   let pointer = null, held = null, tapped = null;
   let grab = null; // the bubble being dragged: { bubble, dx, dy (from the pointer), from, moved, trail }
   let dragged = false; // the last press was a drag: its click doesn't open anyone
@@ -82,7 +90,6 @@ function createField() {
 
   // Canvas can't use the page's colour variables, so they're read through an element
   function readColors() {
-    colorsAt = clock;
     const read = (value) => {
       probe.style.color = value;
       return getComputedStyle(probe).color;
@@ -96,12 +103,33 @@ function createField() {
         unknown: read('var(--plate)'),
       },
     };
+    const text = JSON.stringify(colors);
+    if (text === colorsText) return;
+    colorsText = text;
+    newSheet();
+  }
+
+  // Everything is painted again: other colours or another pixel ratio
+  function newSheet() {
+    sheet = createSheet();
+    links = null;
+    for (const bubble of list) bubble.sprite = null;
+    for (const { bubble } of puffs) bubble.sprite = null;
+  }
+
+  function freeSprite(bubble) {
+    if (bubble.sprite) sheet.free(bubble.sprite);
+    bubble.sprite = null;
   }
 
   function rescale() {
     if (!width) return;
     const scale = fieldScale(list.map((bubble) => baseRadius(bubble.person)), width, height);
-    for (const bubble of list) bubble.target = baseRadius(bubble.person) * scale;
+    for (const bubble of list) {
+      bubble.target = baseRadius(bubble.person) * scale;
+      bubble.level = levelOf(bubble.target * 2 * ratio);
+      if (bubble.sprite && bubble.sprite.level !== bubble.level) bubble.stale = true;
+    }
     list.sort((a, b) => a.target - b.target);
   }
 
@@ -109,15 +137,17 @@ function createField() {
     const url = bubble.person.Headshot;
     if (bubble.url === url) return;
     bubble.url = url;
-    if (!url) { bubble.picture = null; return; }
+    if (!url) { bubble.picture = null; bubble.stale = true; return; }
     const picture = new Image();
     picture.referrerPolicy = 'no-referrer';
-    picture.onload = () => {
+    picture.src = url;
+    // Decoded before it's painted, so no frame waits for it
+    picture.decode().then(() => {
       if (bubble.url !== url) return;
       bubble.picture = picture;
+      bubble.stale = true;
       if (still.matches) draw();
-    };
-    picture.src = url;
+    }, () => {}); // no picture: the letter stays
   }
 
   function add(person, wait) {
@@ -126,20 +156,25 @@ function createField() {
       person, key: keyOf(person), wait, pop: 0, popSpeed: 0, radius: 0, target: 0, picture: null, url: null,
       x: width / 2 + Math.cos(angle) * out * (width / 2), y: height / 2 + Math.sin(angle) * out * (height / 2),
       vx: 0, vy: 0, phase: random(0, TAU), pace: random(0.25, 0.6), chained: new Set(), reeled: false, slip: 0,
+      level: 0, sprite: null, stale: false, light: 0, left: 0, right: 0, px: 0, py: 0, sx: 0, sy: 0,
     };
+    bubble.px = bubble.x;
+    bubble.py = bubble.y;
     bubbles.set(bubble.key, bubble);
     list.push(bubble);
+    across.push(bubble);
     return bubble;
   }
 
   function leave(bubble) {
     bubbles.delete(bubble.key);
     list.splice(list.indexOf(bubble), 1);
+    across.splice(across.indexOf(bubble), 1);
     chains = chains.filter((chain) => chain.a !== bubble && chain.b !== bubble);
     for (const other of bubble.chained) other.chained.delete(bubble);
     if (held === bubble) held = null;
     if (grab?.bubble === bubble) grab = null;
-    if (still.matches || bubble.pop < 0.2) return;
+    if (!running || bubble.pop < 0.2) { freeSprite(bubble); return; }
     const radius = bubble.radius;
     puffs.push({
       bubble, radius, age: 0,
@@ -170,6 +205,8 @@ function createField() {
     const wide = Math.min(1, (height / width) ** 1.4), tall = Math.min(1, (width / height) ** 1.4);
     const drag = Math.exp(-1.5 * dt);
     for (const bubble of list) {
+      bubble.px = bubble.x;
+      bubble.py = bubble.y;
       if (bubble.wait > 0) { bubble.wait -= dt; continue; }
       // Popping up overshoots a little, like a spring
       bubble.popSpeed += (240 * (1 - bubble.pop) - 17 * bubble.popSpeed) * dt;
@@ -208,12 +245,18 @@ function createField() {
     for (const bubble of list) {
       bubble.slip += ((bubble.reeled ? 1 : 0) - bubble.slip) * (bubble.reeled ? 0.2 : 0.04);
       bubble.reeled = false;
+      bubble.light = bubble === held ? 0 : lightness(bubble);
     }
     for (let round = 0; round < 2; round++) {
+      sweep();
       hold();
       collide();
     }
-    for (const puff of puffs) puff.age += dt;
+    if (!puffs.length) return;
+    for (const puff of puffs) {
+      puff.age += dt;
+      if (puff.age >= 0.6) freeSprite(puff.bubble);
+    }
     puffs = puffs.filter((puff) => puff.age < 0.6);
   }
 
@@ -224,21 +267,39 @@ function createField() {
   const chainSize = (a, b) => Math.max(0.55, Math.min(1, (a.radius + b.radius) / 70));
   const CHAIN_SHORT = 16, CHAIN_LONG = 30;
 
+  // Sorts them by their left edge, so each one only has to be compared with those that start before its right edge.
+  // They've hardly moved since the last time: going through once is nearly all there is to it.
+  function sweep() {
+    for (const bubble of across) {
+      const reach = bubble.radius + (bubble.chained.size ? CHAIN_SHORT / 2 : 1);
+      bubble.left = bubble.wait > 0 ? Infinity : bubble.x - reach;
+      bubble.right = bubble.x + reach;
+    }
+    for (let i = 1; i < across.length; i++) {
+      const bubble = across[i], left = bubble.left;
+      let j = i - 1;
+      while (j >= 0 && across[j].left > left) { across[j + 1] = across[j]; j--; }
+      across[j + 1] = bubble;
+    }
+  }
+
   // Chains pull their two back together and push whoever is in between aside; the one under the pointer drags the other along
   function hold() {
     for (const { a, b } of chains) {
       if (a.wait > 0 || b.wait > 0) continue;
-      const dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy) || 1;
+      const dx = b.x - a.x, dy = b.y - a.y, distance = Math.sqrt(dx * dx + dy * dy) || 1;
       const over = distance - (a.radius + b.radius + CHAIN_LONG * chainSize(a, b));
       if (over <= 0) continue;
       if (over > 12) a.reeled = b.reeled = true;
-      const wa = a === held ? 0 : lightness(a), wb = b === held ? 0 : lightness(b), weight = wa + wb;
+      const wa = a.light, wb = b.light, weight = wa + wb;
       const nx = dx / distance, ny = dy / distance;
       const pull = Math.min(over * 0.3, 9) / weight; // from far away it reels them in instead of jumping
       a.x += nx * pull * wa; a.y += ny * pull * wa;
       b.x -= nx * pull * wb; b.y -= ny * pull * wb;
-      if (over > 12) for (const other of list) {
-        if (other === a || other === b || other === held || other.wait > 0) continue;
+      const far = Math.max(a.x, b.x) + 6;
+      if (over > 12) for (const other of across) {
+        if (other.left > far) break;
+        if (other === a || other === b || other === held) continue;
         const ox = other.x - a.x, oy = other.y - a.y, along = ox * nx + oy * ny;
         if (along <= 0 || along >= distance) continue;
         const beside = oy * nx - ox * ny, room = other.radius + 6 - Math.abs(beside);
@@ -256,24 +317,25 @@ function createField() {
   }
 
   function collide() {
-    for (let i = 0; i < list.length; i++) {
-      const a = list[i];
-      if (a.wait > 0) continue;
-      for (let j = i + 1; j < list.length; j++) {
-        const b = list[j];
-        if (b.wait > 0) continue;
-        const room = a.radius + b.radius + (a.chained.has(b) ? CHAIN_SHORT * chainSize(a, b) : 2);
+    for (let i = 0; i < across.length; i++) {
+      const a = across[i], right = a.right;
+      if (a.left === Infinity) break; // the ones still waiting are last
+      for (let j = i + 1; j < across.length; j++) {
+        const b = across[j];
+        if (b.left >= right) break;
+        const friends = a.chained.size > 0 && a.chained.has(b);
+        const room = a.radius + b.radius + (friends ? CHAIN_SHORT * chainSize(a, b) : 2);
         let dx = b.x - a.x, dy = b.y - a.y;
         if (dx > room || dx < -room || dy > room || dy < -room) continue;
-        let distance = Math.hypot(dx, dy);
-        if (distance >= room) continue;
+        const square = dx * dx + dy * dy;
+        if (square >= room * room) continue;
+        let distance = Math.sqrt(square);
         if (distance < 0.01) { dx = 0.01; dy = 0; distance = 0.01; }
         const nx = dx / distance, ny = dy / distance;
         // The bigger one moves less; the one under the pointer not at all
-        const wa = a === held ? 0 : lightness(a), wb = b === held ? 0 : lightness(b);
-        const weight = wa + wb;
+        const wa = a.light, wb = b.light, weight = wa + wb;
         // On their way back to a friend they slip past the others, or two groups could hang in each other's chains
-        const slip = a.chained.has(b) ? 0 : Math.max(a.slip, b.slip);
+        const slip = friends ? 0 : Math.max(a.slip, b.slip);
         const overlap = ((room - distance) * (0.6 - 0.45 * slip)) / weight;
         a.x -= nx * overlap * wa; a.y -= ny * overlap * wa;
         b.x += nx * overlap * wb; b.y += ny * overlap * wb;
@@ -293,79 +355,118 @@ function createField() {
     }
   }
 
-  const circle = (x, y, radius) => { context.beginPath(); context.arc(x, y, Math.max(0, radius), 0, TAU); };
+  const circle = (pen, x, y, radius) => { pen.beginPath(); pen.arc(x, y, Math.max(0, radius), 0, TAU); };
+  const kindOf = (person) => (KIND_TEXT[person.Kind] ? person.Kind : 'unknown');
+  const letterOf = (person) => (person.DisplayName || person.Name).slice(0, 1).toUpperCase();
 
-  function drawBubble(bubble, radius, alpha) {
-    const kind = KIND_TEXT[bubble.person.Kind] ? bubble.person.Kind : 'unknown';
+  // A bubble on the sheet, as wide as `side`
+  function paintBubble(bubble) {
+    const { person, picture, target } = bubble, kind = kindOf(person);
+    bubble.stale = false;
+    bubble.sprite = sheet.paint(bubble.sprite, bubble.level, (pen, side) => {
+      const radius = side / 2;
+      circle(pen, 0, 0, radius);
+      pen.fillStyle = colors.fill[kind];
+      pen.fill();
+      if (picture) {
+        pen.save();
+        pen.clip();
+        pen.drawImage(picture, -radius, -radius, side, side);
+        pen.restore();
+      } else {
+        pen.fillStyle = colors.soft;
+        pen.font = `600 ${(radius * 0.8).toFixed(1)}px "Mona Sans", sans-serif`;
+        pen.textAlign = 'center';
+        pen.textBaseline = 'middle';
+        pen.fillText(letterOf(person), 0, radius * 0.05);
+      }
+      const line = Math.max(1.5, Math.min(4, target * 0.09)) * (radius / target);
+      circle(pen, 0, 0, radius - line / 2);
+      pen.lineWidth = line;
+      pen.strokeStyle = colors[kind];
+      pen.stroke();
+    });
+  }
+
+  function drawBubble(bubble, x, y, radius, alpha) {
+    const spot = bubble.sprite;
+    if (!spot || radius <= 0) return;
     context.globalAlpha = alpha;
-    circle(bubble.x, bubble.y, radius);
-    context.fillStyle = colors.fill[kind];
-    context.fill();
-    if (bubble.picture) {
-      context.save();
-      context.clip();
-      context.drawImage(bubble.picture, bubble.x - radius, bubble.y - radius, radius * 2, radius * 2);
-      context.restore();
-    } else {
-      context.fillStyle = colors.soft;
-      context.font = `600 ${(radius * 0.8).toFixed(1)}px "Mona Sans", sans-serif`;
-      context.textAlign = 'center';
-      context.textBaseline = 'middle';
-      context.fillText((bubble.person.DisplayName || bubble.person.Name).slice(0, 1).toUpperCase(), bubble.x, bubble.y + radius * 0.05);
-    }
-    const line = Math.max(1.5, Math.min(4, radius * 0.09));
-    circle(bubble.x, bubble.y, radius - line / 2);
-    context.lineWidth = line;
-    context.strokeStyle = colors[kind];
-    context.stroke();
+    const out = radius * (1 + 2 / spot.side); // with a pixel around it, for a smooth edge
+    context.drawImage(sheet.canvas, spot.x - 1, spot.y - 1, spot.side + 2, spot.side + 2, x - out, y - out, out * 2, out * 2);
+  }
+
+  // A chain's links on the sheet, flat ([0]) and edge-on ([1]), for a chain of size 1 with a link every LINK pixels
+  const LINK = 7, LINK_ROOM = 16;
+  function paintLinks() {
+    const level = levelOf(LINK_ROOM * ratio);
+    links = [0, 1].map((edge) => sheet.paint(null, level, (pen, side) => {
+      pen.scale(side / LINK_ROOM, side / LINK_ROOM);
+      pen.lineCap = 'round';
+      pen.strokeStyle = colors.soft;
+      pen.lineWidth = edge ? 3 : 2;
+      pen.beginPath();
+      if (edge) { pen.moveTo(-LINK * 0.55, 0); pen.lineTo(LINK * 0.55, 0); }
+      else pen.ellipse(0, 0, LINK * 0.78, 4, 0, 0, TAU);
+      pen.stroke();
+    }));
   }
 
   // Links, flat and edge-on by turns, from one bubble's edge to the other's
   function drawChain({ a, b }) {
     if (a.wait > 0 || b.wait > 0) return;
-    const angle = Math.atan2(b.y - a.y, b.x - a.x), size = chainSize(a, b);
-    const from = a.radius - 3, length = Math.hypot(b.x - a.x, b.y - a.y) - from - b.radius + 3;
-    if (length <= 0) return;
-    const links = Math.max(3, Math.round(length / (7 * size)) | 1), each = length / links;
-    context.save();
-    context.translate(a.x, a.y);
-    context.rotate(angle);
-    context.lineCap = 'round';
-    context.strokeStyle = colors.soft;
-    for (let index = 0; index < links; index++) {
-      const x = from + (index + 0.5) * each;
-      context.beginPath();
-      context.lineWidth = (index % 2 ? 3 : 2) * size;
-      if (index % 2) { context.moveTo(x - each * 0.55, 0); context.lineTo(x + each * 0.55, 0); }
-      else context.ellipse(x, 0, each * 0.78, 4 * size, 0, 0, TAU);
-      context.stroke();
+    const dx = b.sx - a.sx, dy = b.sy - a.sy, distance = Math.sqrt(dx * dx + dy * dy), size = chainSize(a, b);
+    const from = a.radius - 3, length = distance - from - b.radius + 3;
+    if (length <= 0 || !distance) return;
+    const count = Math.max(3, Math.round(length / (LINK * size)) | 1), each = length / count;
+    const cos = (dx / distance) * ratio, sin = (dy / distance) * ratio;
+    context.setTransform(cos, sin, -sin, cos, a.sx * ratio, a.sy * ratio);
+    const wide = (LINK_ROOM * each) / LINK, tall = LINK_ROOM * size;
+    for (let index = 0; index < count; index++) {
+      const spot = links[index % 2];
+      if (spot) context.drawImage(sheet.canvas, spot.x, spot.y, spot.side, spot.side, from + (index + 0.5) * each - wide / 2, -tall / 2, wide, tall);
     }
-    context.restore();
   }
 
-  function draw() {
+  // part: how far it is from the last step to the next, so it moves evenly whatever the screen's refresh rate
+  function draw(part = 1) {
+    let paints = PAINTS;
+    for (const bubble of list) {
+      if (bubble.wait > 0) continue;
+      bubble.sx = bubble.px + (bubble.x - bubble.px) * part;
+      bubble.sy = bubble.py + (bubble.y - bubble.py) * part;
+      if (!bubble.sprite || (bubble.stale && (still.matches || paints-- > 0))) paintBubble(bubble);
+    }
+    if (chains.length && !links) paintLinks();
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.globalAlpha = 1;
     context.clearRect(0, 0, width, height);
-    context.imageSmoothingQuality = 'high';
-    for (const chain of chains) drawChain(chain);
+    if (chains.length) {
+      for (const chain of chains) drawChain(chain);
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
     for (const bubble of list) {
       if (bubble.wait > 0 || bubble === held) continue;
-      drawBubble(bubble, bubble.radius, bubble.person.Away ? 0.5 : 1);
+      drawBubble(bubble, bubble.sx, bubble.sy, bubble.radius, bubble.person.Away ? 0.5 : 1);
     }
     for (const { bubble, radius, age, bits } of puffs) {
       const at = age / 0.6, ease = 1 - (1 - at) ** 3;
-      if (at < 0.4) drawBubble(bubble, radius * (1 + at * 0.7), 1 - at / 0.4);
+      if (!bubble.sprite) paintBubble(bubble);
+      if (at < 0.4) drawBubble(bubble, bubble.x, bubble.y, radius * (1 + at * 0.7), 1 - at / 0.4);
       context.globalAlpha = 1 - at;
-      context.fillStyle = colors[bubble.person.Kind] || colors.unknown;
+      context.fillStyle = colors[kindOf(bubble.person)];
+      context.beginPath();
       for (const bit of bits) {
-        const far = radius * (0.7 + ease * bit.far);
-        circle(bubble.x + Math.cos(bit.angle) * far, bubble.y + Math.sin(bit.angle) * far, radius * bit.size * (1 - at * 0.6));
-        context.fill();
+        const far = radius * (0.7 + ease * bit.far), size = radius * bit.size * (1 - at * 0.6);
+        const x = bubble.x + Math.cos(bit.angle) * far, y = bubble.y + Math.sin(bit.angle) * far;
+        context.moveTo(x + size, y);
+        context.arc(x, y, size, 0, TAU);
       }
+      context.fill();
     }
     if (held) {
-      drawBubble(held, held.radius, 1);
-      circle(held.x, held.y, held.radius + 2.5);
+      drawBubble(held, held.sx, held.sy, held.radius, 1);
+      circle(context, held.sx, held.sy, held.radius + 2.5);
       context.lineWidth = 2;
       context.strokeStyle = colors.ink;
       context.stroke();
@@ -393,6 +494,7 @@ function createField() {
     ];
   }
 
+  const shown = { person: null, cursor: '', half: 0, tall: 0, left: '', top: '' }; // the tooltip as it is now
   function point() {
     const before = held;
     held = null;
@@ -405,18 +507,27 @@ function createField() {
         if (!(bubble.wait > 0 || bubble.flying > 0) && Math.hypot(bubble.x - pointer.x, bubble.y - pointer.y) <= bubble.radius) held = bubble;
       }
     }
-    canvas.style.cursor = grab?.moved ? 'grabbing' : held ? 'grab' : '';
-    if (!held || grab?.moved) { tooltip.hidden = true; tooltip.person = null; return; }
-    if (tooltip.person !== held.person) {
-      tooltip.person = held.person;
-      tooltip.replaceChildren(...describe(held.person).filter(Boolean));
+    const cursor = grab?.moved ? 'grabbing' : held ? 'grab' : '';
+    if (cursor !== shown.cursor) canvas.style.cursor = shown.cursor = cursor;
+    if (!held || grab?.moved) {
+      if (shown.person) { tooltip.hidden = true; shown.person = null; }
+      return;
     }
-    tooltip.hidden = false;
+    // Measured only when it says something new: that makes the browser lay out the page
+    if (shown.person !== held.person) {
+      shown.person = held.person;
+      tooltip.replaceChildren(...describe(held.person).filter(Boolean));
+      tooltip.hidden = false;
+      shown.half = tooltip.offsetWidth / 2;
+      shown.tall = tooltip.offsetHeight;
+    }
     // Above it, or below when there's no room above; never off the sides
-    const half = tooltip.offsetWidth / 2, tall = tooltip.offsetHeight;
+    const { half, tall } = shown;
     const above = held.y - held.radius - 8;
-    tooltip.style.left = `${Math.min(Math.max(held.x, half), Math.max(half, width - half))}px`;
-    tooltip.style.top = `${above - tall < -60 ? held.y + held.radius + 8 + tall : above}px`;
+    const left = `${Math.min(Math.max(held.x, half), Math.max(half, width - half)).toFixed(1)}px`;
+    const top = `${(above - tall < -60 ? held.y + held.radius + 8 + tall : above).toFixed(1)}px`;
+    if (left !== shown.left) tooltip.style.left = shown.left = left;
+    if (top !== shown.top) tooltip.style.top = shown.top = top;
   }
 
   function movePointer(event) {
@@ -484,14 +595,14 @@ function createField() {
     spare = Math.min(spare + (now - last) / 1000, STEP * 4); // back from a hidden tab: no leap
     last = now;
     if (!width) return;
-    if (clock - colorsAt > 1) readColors(); // the theme may have changed
     while (spare >= STEP) { step(STEP); spare -= STEP; }
     point();
-    draw();
+    draw(spare / STEP);
   }
   function start() {
     if (still.matches) return settle();
     if (running) return;
+    readColors();
     if (nextShove === Infinity) nextShove = clock + 1; // was a still picture
     running = true;
     last = performance.now();
@@ -510,18 +621,32 @@ function createField() {
   }
   still.addEventListener('change', start);
 
+  // Another theme: picked here, or the computer's own
+  const recolor = () => {
+    if (!stage.isConnected) return; // read when it starts again
+    readColors();
+    if (still.matches) draw();
+  };
+  new MutationObserver(recolor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolor);
+  // Letters painted before the page's font was there
+  document.fonts.ready.then(() => { for (const bubble of list) if (!bubble.picture) bubble.stale = true; });
+
   new ResizeObserver(() => {
     const before = { width, height };
     if (!canvas.clientWidth) return;
     width = canvas.clientWidth;
     height = canvas.clientHeight;
-    ratio = Math.min(devicePixelRatio || 1, 2);
+    const sharp = Math.min(devicePixelRatio || 1, 2);
+    if (sharp !== ratio) { ratio = sharp; newSheet(); }
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     for (const bubble of list) {
       // The first size: they were added before the field had one
       bubble.x = before.width ? (bubble.x / before.width) * width : random(0.1, 0.9) * width;
       bubble.y = before.height ? (bubble.y / before.height) * height : random(0.1, 0.9) * height;
+      bubble.px = bubble.x;
+      bubble.py = bubble.y;
     }
     rescale();
     if (still.matches) settle();
@@ -541,9 +666,11 @@ function createField() {
         game = id;
         bubbles.clear();
         list = [];
+        across = [];
         puffs = [];
         chains = [];
         held = pointer = grab = null;
+        newSheet();
       }
       const now = new Map();
       const ranked = [...people].sort((a, b) => (b.Fit?.Score ?? -1) - (a.Fit?.Score ?? -1));
@@ -553,6 +680,7 @@ function createField() {
       let index = 0;
       for (const [key, person] of now) {
         const bubble = bubbles.get(key) || add(person, index++ * Math.min(0.07, 2.2 / fresh)); // one after another
+        if (bubble.sprite && (bubble.person.Kind !== person.Kind || letterOf(bubble.person) !== letterOf(person))) bubble.stale = true;
         bubble.person = person;
         loadPicture(bubble);
       }
