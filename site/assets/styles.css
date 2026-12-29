@@ -980,3 +980,9 @@ dialog.player-dialog { width: min(780px, calc(100vw - 28px)); }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
 }
+
+/* The AI page: a level per command */
+.ai-levels { margin-top: 12px; }
+.ai-levels summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ai-level { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 0; }
+.segmented.wraps { flex-wrap: wrap; }

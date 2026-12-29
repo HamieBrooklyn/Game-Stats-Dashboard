@@ -10,6 +10,7 @@
 // Only for the owner: it runs on their own subscriptions.
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 
 const RUNS_MAP = 'SpotlightAdminRuns_v1';
 const LOG_MAP = 'SpotlightAdminLog_v1';
@@ -118,9 +119,52 @@ export function cleanRun(raw, contract) {
   };
 }
 
+// How much an AI app may do through the MCP without the owner's press. Set by the owner on the dashboard's AI page; the MCP
+// has no way to change it. Kind "danger" (kicks, bans, wipes) never gets this far: cleanRun refuses it at every level.
+export const LEVELS = ['ask', 'important', 'free'];
+export function needsPress(run, level, me) {
+  if (level === 'free') return false;
+  if (level !== 'important') return true;
+  if (run.scope === 'Global') return true;
+  const mine = run.scope === 'Player' && [me?.username?.toLowerCase(), 'me'].includes(run.target.toLowerCase());
+  return !mine && run.kind !== 'effect'; // (an effect in one server can be switched off again)
+}
+
+// The owner's setting, kept in a file beside the database: one of LEVELS for everything, or "custom", a level per game and
+// command (one that isn't in there asks). Anything unreadable is the strictest.
+export function openLevels(file) {
+  let kept = { level: 'ask', custom: {} };
+  try {
+    const { level, custom } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if ([...LEVELS, 'custom'].includes(level) && custom && typeof custom === 'object') kept = { level, custom };
+  } catch {}
+  const save = (next) => {
+    fs.writeFileSync(`${file}.new`, JSON.stringify(next));
+    fs.renameSync(`${file}.new`, file);
+    kept = next;
+    return kept;
+  };
+  return {
+    get: () => kept,
+    of(game, command) {
+      if (kept.level !== 'custom') return kept.level;
+      const level = Object.hasOwn(kept.custom, game) && Object.hasOwn(kept.custom[game], command) ? kept.custom[game][command] : 'ask';
+      return LEVELS.includes(level) ? level : 'ask';
+    },
+    set(level) {
+      if (![...LEVELS, 'custom'].includes(level)) throw new Error('No such level.');
+      return save({ ...kept, level });
+    },
+    setCommand(game, command, level) {
+      if (!LEVELS.includes(level)) throw new Error('No such level.');
+      return save({ ...kept, custom: { ...kept.custom, [game]: { ...kept.custom[game], [command]: level } } });
+    },
+  };
+}
+
 // games: the collector's list. live(id): a game's servers from their heartbeats. ai: planai's. owner(): { id, username,
 // name } of the one whose subscriptions these are, or null.
-export function createPanel({ games, reader, client, ai, live, owner, log = () => {}, clock = now, pause = sleep }) {
+export function createPanel({ games, reader, client, ai, live, owner, levelOf = () => 'ask', log = () => {}, clock = now, pause = sleep }) {
   const cards = new Map(); // id -> card
   const contracts = new Map(); // game id -> { at, value }
   const answering = new Set();
@@ -256,6 +300,15 @@ export function createPanel({ games, reader, client, ai, live, owner, log = () =
           .map((run) => ({ command: run.c, args: run.a, scope: run.s, target: run.t, by: run.n, via: run.v, at: run.at, said: run.l, worked: run.d, failed: run.f, servers: run.sv, state: run.st })),
       };
     },
+    // What the owner can give a level of its own: every command that changes something, in each game that has the panel
+    async adjustable() {
+      const all = {};
+      for (const game of games) {
+        const contract = await contractOf(game).catch(() => null);
+        if (contract) all[game.id] = (contract.commands || []).filter((command) => command.kind !== 'read' && command.kind !== 'danger').map(({ name, title }) => ({ name, title }));
+      }
+      return all;
+    },
     // Runs a command that only shows something, right away
     async read(id, raw, server) {
       const game = need(id);
@@ -269,7 +322,7 @@ export function createPanel({ games, reader, client, ai, live, owner, log = () =
       const results = await toServer(game, to, crypto.randomUUID(), { read: true, by: Number(me?.id) || 0, byName: 'The AI', runs: [run] });
       return results ? results.flatMap((result) => result.lines || []) : ["The server didn't answer."];
     },
-    // Puts a card in front of the owner. It does nothing until they approve it.
+    // Puts a card in front of the owner. It does nothing until they approve it, unless their level lets it run at once.
     async propose(id, { say, runs, server }) {
       const game = need(id);
       const contract = await needContract(game);
@@ -284,7 +337,10 @@ export function createPanel({ games, reader, client, ai, live, owner, log = () =
       const card = { id: crypto.randomUUID(), game: game.id, gameName: game.name, say: text(say, 600), runs: clean, server: to.Id, at: clock(), state: 'waiting', results: null };
       cards.set(card.id, card);
       prune();
-      return card;
+      if (clean.some((run) => needsPress(run, levelOf(game.id, run.command), owner()))) return card;
+      log(`card ${card.id} run at once: ${clean.map((run) => run.command).join(', ')}`);
+      card.direct = true;
+      return this.approve(card.id);
     },
     card(id) {
       prune();
@@ -294,7 +350,7 @@ export function createPanel({ games, reader, client, ai, live, owner, log = () =
       prune();
       return [...cards.values()].reverse();
     },
-    // The owner's press, from the dashboard. Works once.
+    // The owner's press, from the dashboard (or their level, in propose). Works once.
     async approve(id) {
       prune();
       const card = cards.get(id);

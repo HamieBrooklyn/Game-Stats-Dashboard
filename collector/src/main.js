@@ -33,7 +33,7 @@ import { createPlan } from './plan.js';
 import { createFiles } from './planfiles.js';
 import { createAi } from './planai.js';
 import { createPlanHttp } from './planhttp.js';
-import { createPanel, createPanelClient } from './panel.js';
+import { createPanel, createPanelClient, openLevels } from './panel.js';
 import { createMcp, mcpToken } from './mcp.js';
 import { createPlanRoblox, createGameFacts } from './planroblox.js';
 import * as S from './stats.js';
@@ -189,7 +189,8 @@ export function main() {
     const member = process.env.PANEL_OWNER_ID ? owners.find((entry) => String(entry.id) === process.env.PANEL_OWNER_ID) : owners.length === 1 ? owners[0] : null;
     return member ? { id: member.id, username: member.username, name: member.displayName || member.username } : null;
   };
-  const panel = createPanel({ games, reader: client, client: createPanelClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY), ai, live: (id) => db.entry(id, '$live')?.value, owner: panelOwner, log });
+  const panelLevels = openLevels(path.join(dataDir, 'panel-levels.json'));
+  const panel = createPanel({ games, reader: client, client: createPanelClient(process.env.ROBLOX_OPEN_CLOUD_API_KEY), ai, live: (id) => db.entry(id, '$live')?.value, owner: panelOwner, levelOf: panelLevels.of, log });
   const mcp = createMcp({ panel, token: mcpToken(path.join(dataDir, 'mcp-token')), log });
   if (!panelOwner()) log('panel: no single owner signed in with Roblox (set PANEL_OWNER_ID), so nobody can ask the AI in a game');
   const plan = createPlan({
@@ -203,6 +204,7 @@ export function main() {
     auth,
     plan,
     panel,
+    panelLevels,
     mcp,
     planHttp: createPlanHttp({ plan, files: planFiles, trends, auth, universeOf: planRoblox.universeOf }),
     pushed,

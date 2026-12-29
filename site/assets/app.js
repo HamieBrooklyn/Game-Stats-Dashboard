@@ -819,9 +819,16 @@ async function peoplePage(quiet, token) {
     data.open && !data.invites.some((item) => item.state === 'open') ? null : stackPanel('Invite links', invites));
 }
 
-// --- AI: what an AI app proposed for a game (collector/src/panel.js). It runs when the owner says so here, and only then ---
+// --- AI: what an AI app proposed for a game (collector/src/panel.js). It waits for the owner here, or runs at once: their level decides ---
 const CARD_STATES = { running: 'Running…', done: 'Done', rejected: 'Turned down', expired: 'Too late', failed: 'Failed', unknown: "No answer from the game. It may have run: look in the game's log before trying again." };
 const SCOPES = { Player: 'one player', Server: 'everyone in one server', Global: 'everyone in every server' };
+
+const LEVELS = [
+  ['ask', 'Always ask', 'Every change waits here until you press Run it.'],
+  ['important', 'Ask if important', 'Runs at once: anything for you alone, and effects in one server, like weather or speed. Asks first: gifts to other players, announcements, restarts and anything in every server.'],
+  ['free', 'Never ask', 'Runs whatever you tell the AI to, also for all players in every server.'],
+  ['custom', 'Custom', 'Each command of each game has a level of its own, and asks until you change it.'],
+];
 
 async function aiPage(quiet, token) {
   const { data, changed } = await api('/v1/admin/panel');
@@ -852,6 +859,27 @@ async function aiPage(quiet, token) {
     h('p', { class: 'note' }, timeAgo(card.at)));
   const waiting = data.cards.filter((card) => card.state === 'waiting'), past = data.cards.filter((card) => card.state !== 'waiting');
 
+  // One level for everything, or Custom: one per command
+  const setLevel = (change) => async () => {
+    try {
+      await apiPost('/v1/admin/panel/level', change);
+    } catch (error) {
+      alert(error.message);
+    }
+    cache.delete('/v1/admin/panel');
+    render();
+  };
+  const choice = (label, options, current, change) => h('div', { class: 'segmented wraps', role: 'group', 'aria-label': label }, options.map(([id, name]) => {
+    const button = h('button', { type: 'button', 'aria-pressed': String(id === current) }, name);
+    button.addEventListener('click', setLevel(change(id)));
+    return button;
+  }));
+  const names = Object.fromEntries(data.games.map((game) => [game.id, game.name]));
+  const custom = data.level !== 'custom' ? null : Object.entries(data.commands).map(([game, commands]) => h('details', { class: 'ai-levels', open: true },
+    h('summary', {}, names[game] || game),
+    commands.map(({ name, title }) => h('div', { class: 'ai-level' }, h('span', {}, title),
+      choice(`${title}: what an AI may do`, [['ask', 'Ask'], ['important', 'If important'], ['free', 'Never ask']], data.custom[game]?.[name] || 'ask', (level) => ({ game, command: name, level }))))));
+
   // The token opens the MCP and nothing else, but it's still a key: shown when asked for
   const connect = h('button', { class: 'button small', type: 'button' }, 'Show how to connect');
   const how = h('div', {});
@@ -861,7 +889,7 @@ async function aiPage(quiet, token) {
     how.replaceChildren(
       h('p', { class: 'card-sub' }, 'Claude Code, in a terminal:'), h('pre', {}, `claude mcp add --scope user --transport http game-panels ${address} --header "Authorization: Bearer ${key}"`),
       h('p', { class: 'card-sub' }, 'Any other AI app that takes an MCP server over HTTP: this address, with this header.'), h('pre', {}, `${address}\nAuthorization: Bearer ${key}`),
-      h('p', { class: 'note' }, "Keep it to yourself. With it an AI can look at your games and propose, never approve."));
+      h('p', { class: 'note' }, "Keep it to yourself. With it an AI can look at your games and change what your level above allows."));
     connect.hidden = true;
   });
   const ready = data.games.filter((game) => game.panel);
@@ -869,6 +897,9 @@ async function aiPage(quiet, token) {
   show(pageBar(PAGES.ai),
     waiting.length ? waiting.map(cardView) : panel('Nothing is waiting', h('p', { class: 'note' }, 'When an AI wants to change something in a game, it waits here for you.')),
     past.length ? past.slice(0, 15).map(cardView) : null,
+    panel('What a connected AI may do by itself', choice('What a connected AI may do by itself', LEVELS, data.level, (level) => ({ level })),
+      h('p', { class: 'note' }, LEVELS.find(([id]) => id === data.level)[2]), custom,
+      h('p', { class: 'note' }, 'It never kicks, bans or wipes a player. Asking with ? inside a game always shows you the card first.')),
     panel('Connect an AI', connect, how,
       h('p', { class: 'note' }, ready.length ? `Games it can use: ${ready.map((game) => game.name).join(', ')}.` : "No game has the panel's version 2 yet."),
       h('p', { class: 'note' }, 'In a game itself, press Enter and start with ? to ask.')));

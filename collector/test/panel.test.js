@@ -1,7 +1,10 @@
 // The AI and the games' panels: cards, who may approve them, and our MCP.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPrompt, cleanRun, createPanel, readAnswer } from '../src/panel.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildPrompt, cleanRun, createPanel, needsPress, openLevels, readAnswer } from '../src/panel.js';
 import { createMcp } from '../src/mcp.js';
 import { createServer } from '../src/server.js';
 
@@ -13,7 +16,7 @@ const CONTRACT = { version: '2.0.0', commands: [
 ] };
 const ME = { id: '7', username: 'Owner', name: 'The Owner' };
 
-function world({ answers = true, ask = async () => '{"say":"Sure","runs":[{"command":"luck-set","args":{"times":2},"scope":"Server","forSeconds":600}]}' } = {}) {
+function world({ answers = true, levelOf, ask = async () => '{"say":"Sure","runs":[{"command":"luck-set","args":{"times":2},"scope":"Server","forSeconds":600}]}' } = {}) {
   const map = new Map(), sent = [], asked = [];
   const servers = { one: [{ Id: 'srv-a', Players: 3, Names: ['Bo'] }, { Id: 'srv-b', Players: 1, Names: ['owner'] }], two: [] };
   const client = {
@@ -27,7 +30,7 @@ function world({ answers = true, ask = async () => '{"say":"Sure","runs":[{"comm
     games: [{ id: 'one', name: 'One', universeId: 1 }, { id: 'two', name: 'Two', universeId: 2 }], client,
     reader: { getEntry: async (universe) => (universe === 1 ? CONTRACT : null), sortedMapItems: async () => [...map].map(([id, value]) => ({ id, value })) },
     ai: { options: () => [{ id: 'claude:opus', name: 'Claude Opus', provider: 'claude' }], ask: async (question) => { asked.push(question); return ask(question); } },
-    live: (id) => servers[id], owner: () => ME, pause: async () => {},
+    live: (id) => servers[id], owner: () => ME, levelOf, pause: async () => {},
   });
   return { panel, map, sent, asked, servers };
 }
@@ -101,10 +104,11 @@ test('reading is only for commands that only read', async () => {
 });
 
 test('the MCP: its own token, and no way to approve', async (t) => {
-  const { panel } = world();
+  const levels = tempLevels(t);
+  const { panel } = world({ levelOf: levels.of });
   const mcp = createMcp({ panel, token: 't'.repeat(43) });
   const secret = 'x'.repeat(32);
-  const server = createServer({ secret, allowedOrigins: [], getView: async () => null, health: () => ({ ok: true }), log: () => {}, panel, mcp });
+  const server = createServer({ secret, allowedOrigins: [], getView: async () => null, health: () => ({ ok: true }), log: () => {}, panel, panelLevels: levels, mcp });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -123,5 +127,61 @@ test('the MCP: its own token, and no way to approve', async (t) => {
   const { token } = await (await post('/v1/session', '', { secret })).json();
   const approved = await (await post('/v1/admin/panel/approve', token, { id: proposed.card })).json();
   assert.equal(approved.state, 'done');
+
+  // Nor can it change what it may do by itself: only the owner's session
+  assert.equal((await post('/v1/admin/panel/level', 't'.repeat(43), { level: 'free' })).status, 401);
+  assert.equal(levels.get().level, 'ask');
+  assert.equal((await post('/v1/admin/panel/level', token, { level: 'custom' })).status, 200);
+  assert.equal((await post('/v1/admin/panel/level', token, { game: 'one', command: 'player-data-wipe', level: 'free' })).ok, false);
+  assert.equal((await post('/v1/admin/panel/level', token, { game: '__proto__', command: 'luck-set', level: 'free' })).ok, false);
+  assert.equal((await post('/v1/admin/panel/level', token, { game: 'one', command: 'luck-set', level: 'free' })).status, 200);
+  const atOnce = await call('panel_propose', { game: 'one', say: 'Luck', runs: [{ command: 'luck-set', args: { times: 2 } }] });
+  assert.equal(atOnce.state, 'done');
+  assert.deepEqual(atOnce.results, ['did luck-set']);
   assert.equal((await call('panel_card', { card: proposed.card })).state, 'done');
+});
+
+function tempLevels(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'levels-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return Object.assign(openLevels(path.join(dir, 'levels.json')), { file: path.join(dir, 'levels.json') });
+}
+
+test('which runs wait for the owner at each level', () => {
+  const run = (kind, scope, target = 'All') => ({ kind, scope, target });
+  for (const one of [run('give', 'Player', 'Owner'), run('effect', 'Server')]) {
+    assert.equal(needsPress(one, 'ask', ME), true);
+    assert.equal(needsPress(one, 'important', ME), false);
+  }
+  for (const one of [run('give', 'Player', 'Bo'), run('give', 'Server'), run('once', 'Server'), run('effect', 'Global')]) {
+    assert.equal(needsPress(one, 'important', ME), true);
+    assert.equal(needsPress(one, 'free', ME), false);
+  }
+  assert.equal(needsPress(run('effect', 'Server'), 'nonsense', ME), true);
+});
+
+test('a card waits when one of its runs has to, and a danger is refused at every level', async () => {
+  const { panel, sent } = world({ levelOf: (_, command) => (command === 'luck-set' ? 'free' : 'ask') });
+  const luck = { command: 'luck-set', args: { times: 2 } }, coins = { command: 'currency-give', args: { currency: 'coins', amount: 5 } };
+  assert.equal((await panel.propose('one', { say: '', runs: [luck, coins] })).state, 'waiting');
+  assert.equal(sent.length, 0);
+  assert.equal((await panel.propose('one', { say: '', runs: [luck] })).state, 'done');
+  assert.equal(sent.length, 1);
+  const free = world({ levelOf: () => 'free' });
+  await assert.rejects(free.panel.propose('one', { say: '', runs: [{ command: 'player-data-wipe' }] }), /alone/);
+});
+
+test('the levels are kept, per game and command, and a broken file asks', (t) => {
+  const levels = tempLevels(t);
+  assert.equal(levels.of('one', 'luck-set'), 'ask');
+  levels.setCommand('one', 'luck-set', 'free');
+  assert.equal(levels.of('one', 'luck-set'), 'ask'); // (only counts in Custom)
+  levels.set('custom');
+  const again = openLevels(levels.file);
+  assert.equal(again.of('one', 'luck-set'), 'free');
+  assert.equal(again.of('two', 'luck-set'), 'ask');
+  assert.equal(again.of('one', 'constructor'), 'ask');
+  assert.throws(() => levels.set('everything'));
+  fs.writeFileSync(levels.file, '{"level":"free"');
+  assert.equal(openLevels(levels.file).of('one', 'luck-set'), 'ask');
 });
