@@ -240,12 +240,14 @@ export function createPanel({ games, reader, client, ai, live, owner, levelOf = 
     }
   }
 
-  // Tells the games the owner is in that they can ask, and whom
+  // Tells every game with the panel whom its owner can ask. Not only the ones the owner is in: that's known a minute after
+  // they joined, and until then the chat wasn't there.
   async function sayReady() {
     const me = owner();
     const models = ai.options().slice(0, 5).map(({ id, name }) => ({ id, name }));
     if (!me || !models.length) return;
-    for (const game of ownersGames()) {
+    for (const game of games) {
+      if (!(await contractOf(game).catch(() => null))) continue;
       await client.set(game.universeId, AI_MAP, 'ready', { owner: Number(me.id), models }, 150).catch((error) => log(`panel: ${game.id}: ${error.message}`));
     }
   }
