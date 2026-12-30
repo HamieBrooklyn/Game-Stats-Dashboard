@@ -220,6 +220,6 @@
     "shards": 4,
     "journeyFunnel": "Onboarding",
     "slot": 2,
-    "cached": true
+    "devOf": "odd-game-about-sausage"
   }
 ]

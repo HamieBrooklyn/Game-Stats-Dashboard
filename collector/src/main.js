@@ -13,7 +13,7 @@ import { createBuilder, createWorker } from './builder.js';
 import { openMinutes, KEEP as MINUTES_KEEP } from './minutes.js';
 import { createServer } from './server.js';
 import { createAuth } from './auth.js';
-import { isCached } from './cached.js';
+import { checkDevPlaces, isCached, isDevPlace } from './cached.js';
 import { createPushed } from './pushed.js';
 import { createSetup } from './setup.js';
 import { createRobloxGames } from './robloxgames.js';
@@ -56,8 +56,8 @@ function loadEnv(file) {
   }
 }
 
-export function loadGames(file) {
-  const games = JSON.parse(fs.readFileSync(file, 'utf8'));
+export function loadGames(file, say = log) {
+  const games = checkDevPlaces(JSON.parse(fs.readFileSync(file, 'utf8')), say);
   return games.map((game) => ({
     store: 'SpotlightAdminStats_v1',
     liveMap: 'SpotlightAdminStatsLive_v1',
@@ -67,11 +67,11 @@ export function loadGames(file) {
 }
 
 // Whether collection works, for /health and the dead-man ping. A cached game may not be published or have stats yet:
-// it's listed, but it never fails the check or sends an alert. (Friends' games aren't even listed: whether they send
-// anything is up to them.)
+// it's listed, but it never fails the check or sends an alert. (Dev places and friends' games aren't even listed: a dev
+// place may be off for weeks, and whether friends' games send anything is up to them.)
 export function healthOf(games, db, at, viewsBuiltAt = 0) {
   const sources = db.sources();
-  const list = games.map((game) => ({ id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(isCached(game, db) ? { cached: true } : {}) }));
+  const list = games.filter((game) => !isDevPlace(game)).map((game) => ({ id: game.id, state: gameStatus(game, sources, (key) => db.entry(game.id, key)?.value, at).state, ...(isCached(game, db) ? { cached: true } : {}) }));
   const main = list.filter((game) => !game.cached);
   const watched = main.filter((game) => game.state !== 'unconfigured' && game.state !== 'empty');
   const failing = main.filter((game) => game.state === 'error' || game.state === 'stale');

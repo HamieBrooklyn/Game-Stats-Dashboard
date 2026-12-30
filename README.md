@@ -23,6 +23,7 @@ Browser: https://stats.pokepon.org ── sign in with Roblox, sees only their o
 
 - **Getting around:** the games are down the left with how many are playing in each, the pages along the top; on a phone the games open from the button at the top and the pages are along the bottom (the rest under **More**). Every page is for the game picked on the left, or for all of them. A game's colour (its `"slot"`) and its Roblox thumbnail head its pages.
 - **Cached** (folded, under the games on the left): games kept out of the way, like a project that's only just set up. See [Cached games](#cached-games).
+- **Dev places** (a smaller row marked DEV under a game): the place its next update is tried out in, never counted. See [Dev places](#dev-places).
 - **Next event** (a tag with the date and time, in your own time, under each game on the left, in the header of its pages, and in the Overview's table): the game's next Roblox event, dark from 24 hours before. Hover it (or click it in the header or the table) for the event itself: picture, title, text, when it starts and ends, how many are going, and a link to it. An event that's already on is only mentioned there; the tag always goes on to the next one (`collector/src/nextevent.js`, `site/assets/upcoming.js`).
   - **Is its update out?** The mark on the tag fills up: empty ring **Not published yet**, half **On 3 of 5 servers** (restart the rest), full **On every server**: the event starts by itself in all of them, nobody restarts anything. A diamond: the game starts it at another time than Roblox says. A dotted ring: the game has no auto events yet, so its version and servers are shown but nothing is claimed about the event.
   - **How it knows:** the games' servers say which events they have code for, and when they start them, in their heartbeat (`Events`, from Spotlight Admin's `AutoEvents.lua`; its AGENTS.md has how to add an event). That's put next to the start place's newest published version (Open Cloud, with the key, every minute) and the version each server runs. A version nobody has run yet is said to be just that.
@@ -217,6 +218,20 @@ A cached game is on the dashboard but out of the way: it isn't in the main list,
   On the Mac `collector/games.local.json` is the list that counts when it exists, so put a new game in both it and `collector/games.json`, then restart the collector.
 - **On the dashboard:** open **Cached** under the games on the left (on a phone: the game button at the top). **Bring out** moves a game to the main list. On a game's own page the button is **Move to cache**, or **Bring out of cache**. Only the owner has these buttons.
 - `"cached"` is only how a game starts. Once it's been moved on the dashboard, that choice wins (it's saved in the database, so it's the same on every device and survives restarts and updates), whatever the games list says later.
+
+## Dev places
+
+A dev place, where the next update is tried out, is a game of its own on Roblox (another universe id). On the dashboard it's connected to its main game: a smaller row marked **DEV** right under it in the list (under Cached when the main game is there), and each one's header links to the other. All its own pages work, and it's changed separately: on the AI page it has its own levels per command under **Custom**. (The other levels are one setting for every game.)
+
+- **Add one:** give it an entry like any other game, in `collector/games.json` and on the Mac in `collector/games.local.json`, with its main game's id as `devOf`, and restart the collector:
+  ```json
+  { "id": "my-game-dev", "name": "My Game [DEV]", "universeId": 1234567891, "slot": 6, "devOf": "my-game" }
+  ```
+  The API key needs access to its universe too.
+- **Never counted:** not in totals, comparisons, rankings, milestones, the sales feed, alerts or `/health`, and it can't be moved in or out of the cache (`"cached"` does nothing on it).
+- **Who sees it:** the owner, and members it's ticked for on the People page. Seeing the main game doesn't include it, and who only sees the dev place isn't told which game it's of.
+- **`devOf` is checked at start:** the main game has to be on the list and can't be a dev place itself. A wrong one gets a line in the log, and the place is listed on its own, still marked DEV and never counted.
+- **Nothing is shared:** no stats, settings or AI levels go from one to the other (`collector/src/cached.js`).
 
 ## Friends' games
 

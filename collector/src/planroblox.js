@@ -46,7 +46,7 @@ export function createGameFacts({ getView, gameById }) {
     const who = { games: game.push ? [id] : null };
     const read = async (path, params = '') => { const view = await getView(path, new URLSearchParams(params), who); return view ? JSON.parse(view.json) : null; };
     const overview = await read('/v1/overview', 'range=7d');
-    const row = [...(overview?.games || []), ...(overview?.cached || [])].find((entry) => entry.id === id);
+    const row = [...(overview?.games || []), ...(overview?.cached || []), ...(overview?.dev || [])].find((entry) => entry.id === id);
     const feedback = ((await read('/v1/feedback'))?.items || []).filter((item) => item.game === id).slice(0, 30);
     const event = row?.events?.next;
     const text = row ? [`${JSON.stringify(row.name || game.name)}, one of their own games, last 7 days:`,

@@ -7,7 +7,7 @@ import { renderWidgets, figures } from './widgets.js';
 import { engagedCard, milestoneRow } from './milestones.js';
 import { celebrateNew } from './celebrate.js';
 import { eventTag } from './upcoming.js';
-import { setGames, gameMark, gameLabel, joinLink, shortName, drawRail, masthead } from './games.js';
+import { setGames, gameMark, gameLabel, joinLink, shortName, nameOf, devMark, drawRail, masthead } from './games.js';
 import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 import { board } from './board.js';
@@ -47,6 +47,7 @@ const state = {
   last: stored('rangeLast', (value) => Number.isInteger(value) && value >= 10), // seconds
   games: [], // the main list, from the all-games overview
   cached: [], // games put away: only listed under Cached
+  dev: [], // dev places: listed under their main game (devOf), never counted
   friends: [], // the owner's friends' games: only listed under Friends' games
   loaded: false,
   online: null, // everyone playing now, over the main list
@@ -233,10 +234,11 @@ function rangeWords() {
 function takeGames(data) {
   state.games = data.games;
   state.cached = data.cached || [];
+  state.dev = data.dev || [];
   state.friends = data.friends || [];
   state.online = data.kpis.online;
   state.loaded = true;
-  setGames([...state.games, ...state.cached, ...state.friends]);
+  setGames([...state.dev, ...state.games, ...state.cached, ...state.friends]); // (a dev place can have its main game's name: that one's first by name)
   syncShell();
 }
 
@@ -296,12 +298,15 @@ const OWN_PAGES = ['audience', 'home', 'ads', 'icons'];
 function hasPage(page, game = gameById(state.game)) {
   if (!OWN_PAGES.includes(page)) return true;
   if (game) return !game.friend;
-  return isOwner() || !state.loaded || state.games.some((entry) => !entry.friend) || state.cached.length > 0;
+  return isOwner() || !state.loaded || state.games.some((entry) => !entry.friend) || state.cached.length > 0 || state.dev.length > 0;
 }
+
+// The page in view, for another game ('all' = every game)
+const samePage = (id) => withGame(aboutGames() && hasPage(state.page, gameById(id)) ? state.page : 'overview', id);
 
 function syncShell() {
   const game = gameById(state.game);
-  document.title = `${state.board ? `${live.state?.boards.find((board) => board.id === state.board)?.title || 'Plan'} | ` : game && aboutGames() ? `${shortName(game.name)}, ` : ''}${PAGES[state.page]} | Game Stats`;
+  document.title = `${state.board ? `${live.state?.boards.find((board) => board.id === state.board)?.title || 'Plan'} | ` : game && aboutGames() ? `${nameOf(game)}, ` : ''}${PAGES[state.page]} | Game Stats`;
   chat?.retitle();
   // In a game's pages everything takes its colour
   if (game && aboutGames()) document.documentElement.dataset.slot = String(game.slot || 1);
@@ -321,15 +326,15 @@ function syncShell() {
   document.getElementById('who').textContent = me ? me.name : '';
   document.getElementById('who').title = me?.username ? `@${me.username}` : '';
   drawRail(document.getElementById('rail-games'), {
-    games: state.games, cached: state.cached, friends: state.friends, current: aboutGames() ? state.game : null, adding: state.page === 'setup', total: state.online,
-    link: (id) => withGame(aboutGames() && hasPage(state.page, gameById(id)) ? state.page : 'overview', id),
+    games: state.games, cached: state.cached, dev: state.dev, friends: state.friends, current: aboutGames() ? state.game : null, adding: state.page === 'setup', total: state.online,
+    link: samePage,
     bringOut: isOwner() ? (cachedGame) => setCached(cachedGame, false) : null,
   });
   openRail.replaceChildren(...(game && aboutGames()
-    ? [gameMark(game, 32), h('span', {}, shortName(game.name))]
+    ? [gameMark(game, 32), h('span', {}, nameOf(game))]
     : [h('span', { class: 'all-mark', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')), h('span', {}, 'All games')]),
   h('span', { class: 'phone-count' }, format((game && aboutGames() ? game.online : state.online) ?? null, 'int')));
-  openRail.setAttribute('aria-label', `Choose a game. Now: ${game ? game.name : 'all games'}`);
+  openRail.setAttribute('aria-label', `Choose a game. Now: ${game ? nameOf(game) : 'all games'}`);
 }
 
 // --- The range: one group of buttons that lives in the page bar of whichever page is up ---
@@ -383,16 +388,28 @@ async function setCached(game, cached) {
   render({ quiet: true, fresh: true });
 }
 
+// Under a dev place's name which game it's of, and under a main game's its dev place: the same page of the other one
+function devLine(game) {
+  const link = (other, name) => h('a', { href: samePage(other.id) }, name);
+  if (game.dev) {
+    const main = game.devOf ? gameById(game.devOf) : null;
+    return h('p', { class: 'mast-dev' }, devMark(), main ? ['Dev place of ', link(main, shortName(main.name))] : 'Dev place');
+  }
+  const places = state.dev.filter((place) => place.devOf === game.id);
+  return places.length ? h('p', { class: 'mast-dev' }, places.length > 1 ? 'Dev places: ' : 'Dev place: ', places.flatMap((place, index) => [index ? ', ' : null, link(place, nameOf(place))])) : null;
+}
+
 function gameHead(game, status = game.status, options = {}) {
   const cached = isCached(game), friends = isFriends(game);
   return masthead(game, status, {
     ...options,
+    relation: devLine(game),
     actions: [
       h('button', { class: 'button', type: 'button', onclick: () => newPlan(planning, game.id) }, 'Plan an update'),
       game.place ? h('a', { class: 'button join-game', href: joinLink(game.place), title: `Join ${game.name} in Roblox (J)` }, 'Join game') : null,
       cached ? h('span', { class: 'mast-cached', title: 'Kept out of the main list, the totals and every all-games page. Its stats are still collected.' }, 'Cached') : null,
       friends ? h('span', { class: 'mast-cached', title: 'Kept out of your list, your totals and every all-games page. Whoever added it sees it as a game of their own.' }, "Friend's game") : null,
-      isOwner() && !friends ? h('button', {
+      isOwner() && !friends && !game.dev ? h('button', {
         class: 'button', type: 'button', onclick: () => setCached(game, !cached),
         title: cached ? 'Show it in the main list and count it in the totals again' : 'Take it out of the main list and the totals. Its stats are still collected, and you find it under Cached.',
       }, cached ? 'Bring out of cache' : 'Move to cache') : null,
@@ -401,7 +418,7 @@ function gameHead(game, status = game.status, options = {}) {
 }
 
 const gameColor = (game) => `var(--game-${game.slot || 1})`;
-const gameById = (id) => state.games.find((game) => game.id === id) || state.cached.find((game) => game.id === id) || state.friends.find((game) => game.id === id) || null;
+const gameById = (id) => state.games.find((game) => game.id === id) || state.cached.find((game) => game.id === id) || state.dev.find((game) => game.id === id) || state.friends.find((game) => game.id === id) || null;
 
 // Puts nodes on the page (null ones skipped: replaceChildren would print "null"). The range buttons keep the focus.
 function show(...nodes) {
@@ -449,6 +466,7 @@ async function overviewAll(quiet, token) {
 function noMainGames() {
   return message(state.cached.length
     ? 'Every game is in the cache. Open one under Cached in the list of games, or bring it out to see it here.'
+    : state.dev.length ? 'Only a dev place so far. Open it in the list of games.'
     : isOwner() ? 'No games yet. Add one to collector/games.json and restart the collector.' : 'No games yet.');
 }
 
@@ -850,7 +868,16 @@ async function aiPage(quiet, token) {
     return button;
   };
   const values = (run) => Object.values(run.args).join(' ');
-  const cardView = (card) => panel(card.gameName,
+  // Which of the two it is, wherever a dev place or its main game comes up
+  const games = Object.fromEntries(data.games.map((game) => [game.id, { ...game, dev: game.devOf !== undefined }]));
+  const titleOf = (id, name) => (games[id] ? nameOf(games[id]) : name);
+  const placed = (id) => {
+    const game = games[id];
+    if (!game) return null;
+    if (game.dev) return games[game.devOf] ? `Dev place of ${titleOf(game.devOf)}` : 'Dev place';
+    return data.games.some((other) => other.devOf === id) ? 'The main game, not its dev place' : null;
+  };
+  const cardView = (card) => panel(titleOf(card.game, card.gameName), placed(card.game) ? h('p', { class: 'note' }, placed(card.game)) : null,
     card.say ? h('p', {}, card.say) : null,
     h('ul', {}, card.runs.map((run) => h('li', {}, h('strong', {}, `${run.title} ${values(run)}`), ` for ${run.scope === 'Player' ? run.target : SCOPES[run.scope]}${run.forSeconds ? `, ${Math.round(run.forSeconds / 60)} min` : ''}`,
       // A script is run as it stands: they can read it first
@@ -876,11 +903,12 @@ async function aiPage(quiet, token) {
     button.addEventListener('click', setLevel(change(id)));
     return button;
   }));
-  const names = Object.fromEntries(data.games.map((game) => [game.id, game.name]));
-  const custom = data.level !== 'custom' ? null : Object.entries(data.commands).map(([game, commands]) => h('details', { class: 'ai-levels', open: true },
-    h('summary', {}, names[game] || game),
-    commands.map(({ name, title }) => h('div', { class: 'ai-level' }, h('span', {}, title),
-      choice(`${title}: what an AI may do`, [['ask', 'Ask'], ['important', 'If important'], ['free', 'Never ask']], data.custom[game]?.[name] || 'ask', (level) => ({ game, command: name, level }))))));
+  // (each dev place right after its main game)
+  const order = data.games.filter((game) => !games[game.devOf]).flatMap((game) => [game.id, ...data.games.filter((place) => place.devOf === game.id).map((place) => place.id)]);
+  const custom = data.level !== 'custom' ? null : order.filter((game) => data.commands[game]).map((game) => h('details', { class: `ai-levels${games[game].dev ? ' ai-dev' : ''}`, open: true },
+    h('summary', {}, titleOf(game), placed(game) ? h('span', { class: 'note' }, placed(game)) : null),
+    data.commands[game].map(({ name, title }) => h('div', { class: 'ai-level' }, h('span', {}, title),
+      choice(`${titleOf(game)}, ${title}: what an AI may do`, [['ask', 'Ask'], ['important', 'If important'], ['free', 'Never ask']], data.custom[game]?.[name] || 'ask', (level) => ({ game, command: name, level }))))));
 
   // The token opens the MCP and nothing else, but it's still a key: shown when asked for
   const connect = h('button', { class: 'button small', type: 'button' }, 'Show how to connect');
@@ -900,10 +928,11 @@ async function aiPage(quiet, token) {
     waiting.length ? waiting.map(cardView) : panel('Nothing is waiting', h('p', { class: 'note' }, 'When an AI wants to change something in a game, it waits here for you.')),
     past.length ? past.slice(0, 15).map(cardView) : null,
     panel('What a connected AI may do by itself', choice('What a connected AI may do by itself', LEVELS, data.level, (level) => ({ level })),
-      h('p', { class: 'note' }, LEVELS.find(([id]) => id === data.level)[2]), custom,
+      h('p', { class: 'note' }, LEVELS.find(([id]) => id === data.level)[2]),
+      data.games.some((game) => games[game.id].dev) ? h('p', { class: 'note' }, custom ? "A dev place's levels are its own: changing them never changes its main game's, nor the other way round." : 'This goes for dev places too. To set a dev place apart from its main game, pick Custom.') : null, custom,
       h('p', { class: 'note' }, 'This goes for the chat inside your games too. It never kicks, bans or wipes a player. Scripts ask first at every level, except where you set theirs under Custom.')),
     panel('Connect an AI', connect, how,
-      h('p', { class: 'note' }, ready.length ? `Games it can use: ${ready.map((game) => game.name).join(', ')}.` : "No game has the panel's version 2 yet."),
+      h('p', { class: 'note' }, ready.length ? `Games it can use: ${ready.map((game) => titleOf(game.id)).join(', ')}.` : "No game has the panel's version 2 yet."),
       h('p', { class: 'note' }, 'In a game itself, press Enter and start with ? to ask.')));
 }
 
@@ -978,7 +1007,7 @@ function schedule(token, failed = false) {
 }
 
 // --- Plans, trends and the chat ---
-const planning = { api, ours: () => [...state.games, ...state.cached, ...state.friends], asOf: setAsOf, open: (id) => { location.hash = `#/plans?board=${id}`; } };
+const planning = { api, ours: () => [...state.games, ...state.cached, ...state.dev.map((game) => ({ ...game, name: nameOf(game) })), ...state.friends], asOf: setAsOf, open: (id) => { location.hash = `#/plans?board=${id}`; } };
 let trendsHere = () => false; // is the Trends page still up?
 const trends = createTrends({ api, post: apiPost, asOf: setAsOf, draw: (nodes) => { if (trendsHere()) show(...nodes.flat(Infinity).filter(Boolean)); } });
 let onBoard = null, showItems = [], chat = null;

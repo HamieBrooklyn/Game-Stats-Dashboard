@@ -115,6 +115,8 @@ div.small { font-size: 12px; }
 .rail-cached summary .rail-now { margin-left: auto; }
 .rail-cached-row { display: flex; align-items: center; gap: 4px; }
 .rail-cached-row .rail-game { flex: 1; min-width: 0; }
+.rail-dev { margin-left: 30px; min-height: 38px; gap: 9px; font-size: 13px; }
+.dev-mark { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--ink); color: var(--plate); font-size: 10.5px; font-weight: 700; line-height: 16px; letter-spacing: .03em; vertical-align: 1px; }
 .rail-foot { border-top: 1px solid var(--field); padding: 8px 0 0 10px; color: var(--ink-2); font-size: 13px; }
 .rail-line { display: flex; align-items: center; gap: 2px; min-height: 36px; }
 .rail-line > :first-child { flex: 1; min-width: 0; }
@@ -346,6 +348,9 @@ button.event-tag.near:hover { background: color-mix(in srgb, var(--ink) 86%, var
 .event-tag.near .update-mark.good { color: light-dark(#43c587, #0b7a48); }
 .event-tag.near .update-mark.warn { color: light-dark(#eab04e, #96590a); }
 .event-tag.near .update-mark.bad { color: light-dark(#ff8585, #bd2a34); }
+.mast-dev { margin-top: 4px; font-size: 13px; text-shadow: 0 0 10px var(--mast); }
+.mast-dev a { font-weight: 650; text-underline-offset: 2px; }
+.mast .dev-mark { background: #fff; color: #1b2024; text-shadow: none; }
 .mast-event { margin-top: 8px; font-size: 13px; text-shadow: 0 0 10px var(--mast); }
 .mast .event-tag, .mast .event-tag:hover { min-height: 28px; padding: 0 10px; border-radius: 6px; background: #fff; color: #1b2024; font-size: 13px; text-shadow: none; flex-wrap: wrap; max-width: 100%; white-space: normal; text-align: left; }
 .mast .event-tag b { color: inherit; }
@@ -984,5 +989,7 @@ dialog.player-dialog { width: min(780px, calc(100vw - 28px)); }
 /* The AI page: a level per command */
 .ai-levels { margin-top: 12px; }
 .ai-levels summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ai-levels summary .note { margin-left: 8px; font-weight: 400; }
+.ai-dev { margin-left: 20px; padding-left: 14px; border-left: 2px solid var(--field); }
 .ai-level { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 6px 0; }
 .segmented.wraps { flex-wrap: wrap; }

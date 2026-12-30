@@ -15,6 +15,7 @@
 // them in 60 days; 25 keeps a game listed.
 
 import * as S from './stats.js';
+import { isDevPlace } from './cached.js';
 
 export const ENGAGED_GOAL = 250;
 export const ENGAGED_KEEP = 25;
@@ -106,7 +107,7 @@ export const milestoneId = (kind, value) => `${kind}:${value}`;
 export function trackMilestones(games, db, at = S.now(), isReady = () => true) {
   const added = [];
   for (const game of games) {
-    if (!game.universeId || !isReady(game)) continue;
+    if (!game.universeId || isDevPlace(game) || !isReady(game)) continue;
     const reached = new Set(db.milestones(game.id).map((row) => row.id));
     const first = !reached.has(START);
     const values = gameValues(game, db);

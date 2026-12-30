@@ -16,7 +16,7 @@ import { adsData, adsWidgets } from './ads.js';
 import { homeData, homeWidgets } from './home.js';
 import { personOf, playerDetail, tasteWidget } from './players.js';
 import { audienceData, audienceWidgets, fitReader } from './ideal.js';
-import { isCached, mainGames } from './cached.js';
+import { isCached, isDevPlace, mainGames } from './cached.js';
 import { gameEvents } from './nextevent.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
@@ -139,7 +139,7 @@ function gameContext(game, games, db, sources, feed, at) {
   ctx.benchmarks = benchmarksWidget(game, read, at, db.benchmarks ? db.benchmarks(game.id) : null, { ...benchmarkContext(game, games, db, at), roblox: db.robloxMetrics ? db.robloxMetrics(game.id) : null, hub: db.hubBenchmarks ? db.hubBenchmarks(game.id) : null });
   // Roblox's highly engaged players (the big counter; only for the owner's own games) first, the game's milestones last (milestones.js)
   ctx.engaged = db.engagedHistory && !game.push ? engagedWidget(game, db) : null;
-  ctx.milestones = db.milestones ? milestonesWidget(game, db) : null;
+  ctx.milestones = db.milestones && !isDevPlace(game) ? milestonesWidget(game, db) : null;
   // When it was made, released and first advertised, and how many days it's been live (the Overview's first card)
   ctx.launch = launchOf(game, read, db, at);
   // Join server: each server's own place (its heartbeat) or the game's start place (Roblox's games API, games.json
@@ -211,7 +211,7 @@ function gameRange(ctx, views, key, rangeId, custom, at, extra) {
 }
 
 // The all-games Overview and Money for one range. games, gameRows, totals and money: the main games only;
-// cachedRows and cachedTotals: the cached ones, listed on their own (cached.js) and never added up.
+// cachedRows and cachedTotals: the cached ones and the dev places, listed on their own (cached.js) and never added up.
 function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, money, shared, cachedRows = [], cachedTotals = [], friends = [] }) {
   const describe = (row) => {
     const entry = [...totals, ...cachedTotals].find((item) => item.game.id === row.game.id);
@@ -226,6 +226,8 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
       since: entry?.since ? { at: entry.since.at, text: entry.since.text } : null,
       released: row.launch?.Released ?? null, daysLive: row.launch?.Live ?? null, events: row.events ?? null,
       ...(row.game.push ? { friend: true } : {}),
+      // (its main game's id only for who sees that one too)
+      ...(isDevPlace(row.game) ? { dev: true, ...(shared.ids.has(row.game.devOf) ? { devOf: row.game.devOf } : {}) } : {}),
     };
   };
   const sum = (field) => totals.reduce((total, entry) => total + (entry.totals[field] || 0), 0);
@@ -250,7 +252,8 @@ function allRange(views, key, rangeId, custom, at, { games, gameRows, totals, mo
     engaged: shared.engaged,
     milestones: shared.reached.slice(0, 8),
     games: gameRows.map(describe),
-    cached: cachedRows.map(describe),
+    cached: cachedRows.filter((row) => !isDevPlace(row.game)).map(describe),
+    dev: cachedRows.filter((row) => isDevPlace(row.game)).map(describe),
     friends,
   }));
   views.set(`/v1/money?range=${key}`, withEtag({
@@ -275,6 +278,7 @@ function prepare(games, db, at) {
   const cachedRows = contexts.filter((ctx) => !shown.has(ctx.game.id)).map(rowOf);
   const configured = main.filter((game) => game.universeId);
   const shared = {
+    ids,
     feed: feed.filter((sale) => shown.has(sale.game)),
     online: onlineSeries(main, db.ccuSince(at - 86400 - SAMPLE_BIN), at),
     engaged: db.engagedHistory ? configured.filter((game) => !game.push).map((game) => engagedEntry(game, db)) : [],

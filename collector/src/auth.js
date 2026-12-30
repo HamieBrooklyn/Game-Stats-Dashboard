@@ -9,6 +9,7 @@
 // or a Bearer header (secret). Members are looked up on every request, so removing someone works at once.
 
 import crypto from 'node:crypto';
+import { nameApart } from './cached.js';
 
 const SECRET_SESSION_HOURS = 12;
 const ROBLOX_SESSION_DAYS = 7;
@@ -132,7 +133,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
 
   function people() {
     const at = Math.floor(now() / 1000);
-    const names = Object.fromEntries(every().map((game) => [game.id, game.name]));
+    const names = Object.fromEntries(every().map((game) => [game.id, nameApart(game)]));
     const members = db.members();
     const nameOf = Object.fromEntries(members.map((member) => [member.id, member.displayName || member.username || member.id]));
     return {
@@ -143,7 +144,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
         icons: member.role === 'owner' || member.icons === true,
         createdAt: member.createdAt, lastLogin: member.lastLogin,
       })),
-      allGames: every().map((game) => ({ id: game.id, name: game.name, ...(game.push ? { friend: true, addedBy: nameOf[game.addedBy] || null } : {}) })),
+      allGames: every().map((game) => ({ id: game.id, name: nameApart(game), ...(game.push ? { friend: true, addedBy: nameOf[game.addedBy] || null } : {}) })),
       open: isOpen(), blocked: db.blocked(),
       invites: db.invites().map((row) => ({
         id: row.id, role: row.role, note: row.note, createdAt: row.created_at, expiresAt: row.expires_at,

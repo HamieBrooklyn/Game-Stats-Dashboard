@@ -13,6 +13,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { isDevPlace } from './cached.js';
 
 const RUNS_MAP = 'SpotlightAdminRuns_v1';
 const LOG_MAP = 'SpotlightAdminLog_v1';
@@ -416,7 +417,7 @@ export function createPanel({ games, reader, client, ai, live, owner, levelOf = 
       return Promise.all(games.map(async (game) => {
         const servers = live(game.id) || [];
         const contract = await contractOf(game).catch(() => null);
-        return { id: game.id, name: game.name, panel: contract?.version || null, servers: servers.length, players: servers.reduce((sum, server) => sum + (server.Players || 0), 0) };
+        return { id: game.id, name: game.name, panel: contract?.version || null, servers: servers.length, players: servers.reduce((sum, server) => sum + (server.Players || 0), 0), ...(isDevPlace(game) ? { devOf: game.devOf } : {}) };
       }));
     },
     async commands(id) {

@@ -24,6 +24,10 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 - A new project that isn't ready to be with the others starts cached: `"cached": true` in its entry. The owner
   brings it out with **Bring out** under Cached in the games list; after that the dashboard's choice wins over
   the entry. See "Cached games" in the README.
+- A dev place is a game of its own on Roblox (its own universe id): give it its own entry, in both files, with
+  `"devOf": "<main game's id>"` and no `cached`. It's shown under its main game and never counted
+  (`isDevPlace` / `isCached` in `collector/src/cached.js`). Anything new that adds up, compares or announces games goes
+  through `mainGames`. Never copy data, settings or AI levels between the two. See "Dev places" in the README.
 
 ## Plans, chat and trends
 

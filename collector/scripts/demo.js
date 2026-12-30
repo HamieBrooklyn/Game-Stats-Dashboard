@@ -99,7 +99,11 @@ function gameStore(scale) {
   return data;
 }
 
-const universes = { 101: gameStore(1), 102: gameStore(0.35) };
+const universes = { 101: gameStore(1), 102: gameStore(0.35), 109: gameStore(0.01) }; // 109: the first game's dev place
+// The first game and its dev place have the admin panel's version 2: the AI page's levels
+const command = (name, title, kind) => ({ name, title, kind, args: [] });
+universes[101].contract = { version: '2.2.0', commands: [command('luck-set', 'Set luck', 'effect'), command('currency-give', 'Give currency', 'give'), command('announce', 'Announce', 'once')] };
+universes[109].contract = { version: '2.3.0', commands: [...universes[101].contract.commands, command('car-spawn', 'Spawn a car', 'give')] };
 // Roblox events: the first game's is on 2 of its 3 servers, the second's isn't published yet, the friend's can't be told
 const EVENTS = {
   101: [['501', '🎄 Christmas Car Show', AT + 2 * 86400 + 4000, 3600, 'Three new cars under the tree'], ['502', '🎆 New Year Parade', AT + 8 * 86400, 7200, '']],
@@ -211,6 +215,7 @@ fake.listen(8099, '127.0.0.1', async () => {
   fs.writeFileSync(gamesFile, JSON.stringify([
     { id: 'roll-a-car-show', name: 'Roll a Car Show', universeId: 101, placeId: 107364761548326, store: 'Stats_v1', liveMap: 'StatsLive_v1', journeyFunnel: 'Onboarding', slot: 1, feedback: { store: 'Feedback_v1', pageSize: 50 } },
     { id: 'cut-the-chocolate', name: 'Cut The Chocolate', universeId: 102, placeId: 110607459043846, slot: 2 },
+    { id: 'roll-a-car-show-dev', name: 'Roll a Car Show [DEV]', universeId: 109, placeId: 1090, store: 'Stats_v1', liveMap: 'StatsLive_v1', journeyFunnel: 'Onboarding', slot: 1, devOf: 'roll-a-car-show' },
     { id: 'keyboard-farm', name: 'Keyboard Farm', universeId: null, slot: 5 },
     { id: 'brand-new', name: 'Brand New Project', universeId: null, slot: 6, cached: true },
   ]));
