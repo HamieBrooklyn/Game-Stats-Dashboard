@@ -27,7 +27,7 @@ execFileSync('cargo', ['tauri', 'signer', 'generate', '--ci', '-p', 'test', '-w'
 const bundles = path.join(APP, 'target', 'debug', 'bundle', WINDOWS ? 'nsis' : 'macos');
 function build(version, updater) {
   const config = path.join(dir, `${version}.json`);
-  fs.writeFileSync(config, JSON.stringify({ version, bundle: { createUpdaterArtifacts: updater }, plugins: { updater: { pubkey: fs.readFileSync(`${key}.pub`, 'utf8').trim() } } }));
+  fs.writeFileSync(config, JSON.stringify({ version, bundle: { createUpdaterArtifacts: updater, windows: { nsis: { compression: 'none' } } }, plugins: { updater: { pubkey: fs.readFileSync(`${key}.pub`, 'utf8').trim() } } }));
   execFileSync('cargo', ['tauri', 'build', '--debug', '--bundles', WINDOWS ? 'nsis' : 'app', '--config', config, '--', '--locked'],
     { cwd: APP, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY: fs.readFileSync(key, 'utf8'), TAURI_SIGNING_PRIVATE_KEY_PASSWORD: 'test' } });
   const name = WINDOWS ? fs.readdirSync(bundles).find((file) => file.includes(`_${version}_`) && file.endsWith('-setup.exe')) : 'Game Stats.app';

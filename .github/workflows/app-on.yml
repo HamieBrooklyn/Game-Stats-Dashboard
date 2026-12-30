@@ -34,6 +34,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # Windows gives every folder a short name too (AWS-LC~1), in the order they're made, so unpacking what's kept mixes
+      # them up. The encryption library notes its files by short name, didn't find them and was compiled again every time.
+      - if: runner.os == 'Windows'
+        run: fsutil 8dot3name set 1
       # What's been compiled is kept until something it's made of changes. Our own version isn't that: it's new in every
       # release, and with it in the key each one would compile everything again.
       - id: parts
@@ -46,7 +50,7 @@ jobs:
           path: |
             ~/.cargo/registry
             app/target
-          key: check-parts-${{ inputs.os }}-${{ steps.parts.outputs.key }}
+          key: check-parts2-${{ inputs.os }}-${{ steps.parts.outputs.key }}
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked
@@ -75,6 +79,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # Windows gives every folder a short name too (AWS-LC~1), in the order they're made, so unpacking what's kept mixes
+      # them up. The encryption library notes its files by short name, didn't find them and was compiled again every time.
+      - if: runner.os == 'Windows'
+        run: fsutil 8dot3name set 1
       # What's been compiled is kept until something it's made of changes. Our own version isn't that: it's new in every
       # release, and with it in the key each one would compile everything again.
       - id: parts
@@ -87,7 +95,7 @@ jobs:
           path: |
             ~/.cargo/registry
             app/target
-          key: update-parts-${{ inputs.os }}-${{ steps.parts.outputs.key }}
+          key: update-parts2-${{ inputs.os }}-${{ steps.parts.outputs.key }}
       - name: Tauri's build tool
         run: |
           gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ inputs.cli }}' -D "$RUNNER_TEMP/cli"
@@ -109,6 +117,10 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v4
+      # Windows gives every folder a short name too (AWS-LC~1), in the order they're made, so unpacking what's kept mixes
+      # them up. The encryption library notes its files by short name, didn't find them and was compiled again every time.
+      - if: runner.os == 'Windows'
+        run: fsutil 8dot3name set 1
       # What's been compiled is kept until something it's made of changes. Our own version isn't that: it's new in every
       # release, and with it in the key each one would compile everything again.
       - id: parts
@@ -121,7 +133,7 @@ jobs:
           path: |
             ~/.cargo/registry
             app/target
-          key: installer-parts-${{ inputs.os }}-${{ steps.parts.outputs.key }}
+          key: installer-parts2-${{ inputs.os }}-${{ steps.parts.outputs.key }}
       - name: Tauri's build tool
         run: |
           gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ inputs.cli }}' -D "$RUNNER_TEMP/cli"

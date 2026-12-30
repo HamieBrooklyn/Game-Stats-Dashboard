@@ -1,6 +1,6 @@
 [package]
 name = "game-stats"
-version = "1.2.2"
+version = "1.2.3"
 description = "Game Stats for Mac and Windows"
 edition = "2024"
 rust-version = "1.94"
