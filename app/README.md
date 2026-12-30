@@ -23,7 +23,7 @@ The dashboard in a window of its own, with who's playing in the menu bar (Mac) o
 
 **Signing in:** the browser opens `/auth/app`, Roblox sign-in goes as always, and the browser hands a single-use code to the app on `127.0.0.1`. The code is worth nothing without the app's secret half (PKCE). The app's own token lasts 60 days, renews itself, and never reaches the pages: they get one that lasts 12 hours. Removing someone on People works at once here too.
 
-**Updating itself:** soon after the start and every hour the app looks at the latest release's `latest.json`. When there's a newer version, a green **Update** button shows at the bottom of the games list; one press downloads it, puts it in the old one's place and starts it again. An update is only installed when it's signed with our key: the public half is in `tauri.conf.json`, the private one in `~/.config/game-stats/updater.key` (with `updater.password`) on the Mac and in the repo's secrets (`APP_UPDATE_KEY`, `APP_UPDATE_KEY_PASSWORD`). **Lose it, and everybody has to install the next version by hand.** 1.0.0 can't do this yet: it shows a link to download the app once more.
+**Updating itself:** soon after the start and every ten minutes the app looks at the latest release's `latest.json`. When there's a newer version, a green **Update the app** button shows at the bottom of the games list (new pages have the same button, and only load the page again: `site/assets/update.js`); one press downloads it, puts it in the old one's place and starts it again. An update is only installed when it's signed with our key: the public half is in `tauri.conf.json`, the private one in `~/.config/game-stats/updater.key` (with `updater.password`) on the Mac and in the repo's secrets (`APP_UPDATE_KEY`, `APP_UPDATE_KEY_PASSWORD`). **Lose it, and everybody has to install the next version by hand.** 1.0.0 can't do this yet: it shows a link to download the app once more.
 
 **On disk:** `~/Library/Application Support/org.pokepon.stats` (Mac), `%APPDATA%\org.pokepon.stats` (Windows): the session, saved numbers and the site. Signing out deletes the session and the numbers.
 
@@ -38,4 +38,4 @@ GAME_STATS_URL=http://127.0.0.1:8090 cargo run   # against another collector
 cargo tauri build                       # an installer (cargo install tauri-cli)
 ```
 
-`.github/workflows/app.yml` does all of it on a Mac and on Windows for every push that touches `app/`. **To put out a new version, raise `version` in `Cargo.toml`** (and run `cargo check`, so `Cargo.lock` has it too): it's released once everything passes. Installed apps offer it within the hour.
+`.github/workflows/app.yml` does all of it on a Mac and on Windows for every push that touches `app/`. **To put out a new version, raise `version` in `Cargo.toml`** (and run `cargo check`, so `Cargo.lock` has it too): it's released once everything passes. Installed apps offer it within ten minutes.

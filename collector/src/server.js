@@ -35,7 +35,7 @@ const MAX_FAILS_TOTAL = 50; // wrong secrets from everyone per FAIL_WINDOW
 // The app's pages (only the app can have these: a scheme of its own on a Mac, a name that's always this computer on Windows)
 const APP_ORIGINS = ['stats://localhost', 'http://stats.localhost'];
 const MAX_TRACKED = 1000; // addresses remembered
-const SITE_TYPES = { '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webm': 'video/webm' };
+const SITE_TYPES = { '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webm': 'video/webm', '.json': 'application/json; charset=utf-8' };
 // Pages beside the dashboard (for the Roblox OAuth app's listing): /privacy, /terms, /demo.webm
 const EXTRA_PAGES = { '/privacy': 'privacy.html', '/privacy.html': 'privacy.html', '/terms': 'terms.html', '/terms.html': 'terms.html', '/demo.webm': 'demo.webm' };
 // On the Mac the API is the page's own origin, so this replaces site/config.js (which is for a separately hosted site)

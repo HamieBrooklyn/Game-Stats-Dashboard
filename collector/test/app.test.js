@@ -29,6 +29,7 @@ async function setup(t) {
   fs.mkdirSync(path.join(siteDir, 'assets'), { recursive: true });
   fs.writeFileSync(path.join(siteDir, 'index.html'), '<script type="module" src="assets/app.js"></script>');
   fs.writeFileSync(path.join(siteDir, 'assets', 'app.js'), 'ok()');
+  fs.writeFileSync(path.join(siteDir, 'assets', 'version.json'), '{"version":"1.2.3"}');
   const db = openDatabase(path.join(dir, 'stats.db'));
   let time = Date.now();
   const auth = createAuth({ db, games: [], secret: SECRET, now: () => time, oauth: { clientId: 'c', clientSecret: 's', publicUrl: 'https://stats.example', base: apis } });
@@ -122,7 +123,9 @@ test("the phone app: back to its own address, and a day in a few numbers", async
 test("the list of the site's files matches what's served, and the app's pages may call", async (t) => {
   const { get } = await setup(t);
   const list = await (await get('/app/site.json')).json();
-  assert.deepEqual(list.files.map((file) => file.name), ['index.html', 'assets/app.js']);
+  assert.deepEqual(list.files.map((file) => file.name), ['index.html', 'assets/app.js', 'assets/version.json']);
+  const version = await get('/assets/version.json'); // what an open page asks for
+  assert.deepEqual([version.headers.get('cache-control'), await version.json()], ['no-cache', { version: '1.2.3' }]);
   for (const file of list.files) assert.equal(sha(Buffer.from(await (await get(file.from)).arrayBuffer()), 'hex'), file.sha256);
   assert.match(list.version, /^[0-9a-f]{16}$/);
   for (const origin of ['stats://localhost', 'http://stats.localhost']) assert.equal((await get('/v1/me', { Origin: origin })).status, 401);

@@ -13,7 +13,7 @@ import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from 
 import { board } from './board.js';
 import { buildBricks } from './bricks.js';
 import { earningsBlock } from './earnings.js';
-import { startUpdates, updatesBefore, hearUpdate } from './update.js';
+import { startUpdates, updatesBefore, hearUpdate, lookForPages } from './update.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
 import { setupPage, setupBusy, leaveSetup } from './setup.js';
 import { live, setFiles } from './live.js';
@@ -1074,12 +1074,12 @@ function warmAround() {
     ...state.games.map((entry) => pathOf('overview', entry.id, query)),
   ]);
 }
+startUpdates(document.querySelector('.rail-foot'), document.getElementById('version'));
 if (APP) {
   document.documentElement.dataset.app = APP.phone ? 'phone' : APP.os;
   // An app's screen doesn't zoom (boards do their own)
   if (APP.phone) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1, user-scalable=no';
   warmOnHover(rangeQuery);
-  startUpdates(document.querySelector('.rail-foot'));
   let redraw = null;
   const heard = {
     // Newer numbers for something that was shown from what was saved
@@ -1100,8 +1100,8 @@ if (APP) {
     },
     // (the phone's bar can be pressed with a box open: it belongs to the page that's left)
     go(hash) { for (const box of document.querySelectorAll('dialog[open]')) box.close(); location.hash = `#${hash}`; },
-    // The dashboard itself changed: it's used from the next start, or now
-    site() { notice('The dashboard has been updated', { label: 'Show it', run: () => location.reload() }); },
+    // The app has got newer pages: they're used from the next start, or now
+    site: () => lookForPages(true),
   };
   APP.listen((type, value) => heard[type]?.(value));
   // Refresh, where a browser has it
@@ -1137,6 +1137,7 @@ function connectLive() {
   live.on('invited', (message) => notice(`${message.by} invited you to plan “${message.title}”`, { label: 'Open', run: () => openItems(message.board) }));
   live.on('joined', (message) => notice(`${message.by} joined “${message.title}”`));
   live.on('up', join);
+  live.on('up', () => lookForPages(true)); // (it was away: often because there's a new version)
   const start = () => live.start({ url: `${(APP ? APP.home : API).replace(/^http/, 'ws')}/v1/live`, token: () => (APP ? appPass() : sessionStorage.getItem('session')), signedOut: async () => { sessionStorage.removeItem('session'); if (!(await loadMe())) { await signIn(); render(); } await pass(); } });
   if (APP) passed.then(start);
   else start();

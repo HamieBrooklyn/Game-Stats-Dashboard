@@ -32,7 +32,7 @@ use tauri_plugin_opener::OpenerExt;
 
 const HOME: &str = "https://stats.pokepon.org";
 const COUNT_EVERY: Duration = Duration::from_secs(15); // as often as the collector reads it
-const SITE_EVERY: Duration = Duration::from_secs(10 * 60);
+const SITE_EVERY: Duration = Duration::from_secs(60);
 const OLD: u64 = 5 * 60; // seconds: a count from before that isn't who's playing now
 
 /// Where the pages are: a scheme of our own on a Mac, a name that's always this computer on Windows

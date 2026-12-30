@@ -13,6 +13,21 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
   ~/Developer/Game-Stats-Dashboard, then `kill -TERM "$(cat collector/data/collector.pid)"` (launchd starts it
   again).
 
+## Every change is a new version
+
+The owner tries every change right away, with the green Update button. So every change raises the version, in the same
+commit, and is released at once. One number for the pages and the apps, in `site/assets/version.json`:
+
+- **major** (2.0.0): a redesign, or something big that changes how it's used. **minor** (1.3.0): something new, or something
+  that works differently. **patch** (1.2.1): a fix or a small improvement. Pick it from what the change is; don't ask.
+- `news` there is one plain sentence (140 characters at most) on what changed: it's shown right after updating.
+- A change to `site/` or `collector/src/`: only that file. Also a change to `app/`: the same number in `app/Cargo.toml` (then
+  `cargo check`, for Cargo.lock). Also a change to `phone/`: the same number in `phone/version.xcconfig`. The apps skip the
+  numbers that weren't theirs.
+- `npm test` fails when something changed and the number didn't (`collector/test/version.test.js`).
+- Then push, and on the Mac restart the collector (above), so the button is there within a minute. For `app/` and `phone/`:
+  watch the release until it's out, and say so with the version.
+
 ## Adding a game
 
 - Add it to `collector/games.json`, and on the Mac to `collector/games.local.json` too (when that file exists,

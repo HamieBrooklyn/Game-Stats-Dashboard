@@ -123,6 +123,7 @@ div.small { font-size: 12px; }
 .rail-line { display: flex; align-items: center; gap: 2px; min-height: 36px; }
 .rail-line > :first-child { flex: 1; min-width: 0; }
 .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version { margin-left: auto; color: var(--ink-2); font-size: 12px; }
 .drawer { border: 0; padding: 0; margin: 0; width: min(330px, 88vw); height: 100dvh; max-height: none; background: var(--ground); color: inherit; }
 /* (the same green in the light and the dark, white is readable on both parts of it) */
 .button.app-update { width: calc(100% - 10px); margin-bottom: 6px; border-color: transparent; color: #fff; background: linear-gradient(to right, #07532f var(--done, 0%), #0b7a48 var(--done, 0%)); }

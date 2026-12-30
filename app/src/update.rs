@@ -1,7 +1,7 @@
 //! New versions of the app itself. (The dashboard's own pages come by themselves: site.rs.)
 //!
 //! Every release on GitHub has a latest.json: its version, and for each computer a file to download and its signature. It's
-//! looked at soon after the start and every hour. The page then has an Update button (../site/assets/update.js), and one
+//! looked at soon after the start and every ten minutes. The page then has an Update button (../site/assets/update.js), and one
 //! press downloads the new version, puts it in this one's place and starts it. A file that isn't signed with our own key
 //! (its public half is in tauri.conf.json) is never installed.
 
@@ -13,7 +13,7 @@ use tauri_plugin_updater::{Error, Update, UpdaterExt};
 use tauri_plugin_window_state::AppHandleExt;
 
 const FIRST: Duration = Duration::from_secs(5);
-const EVERY: Duration = Duration::from_secs(60 * 60);
+const EVERY: Duration = Duration::from_secs(10 * 60);
 const ANSWER: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
