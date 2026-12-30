@@ -3,3 +3,5 @@
 **Windows 10 and 11**: run `Game-Stats-Windows.exe`. If Windows says it protected your PC, press **More info**, then **Run anyway**.
 
 Both warnings are there because the app isn't signed with a paid certificate.
+
+From 1.1.0 on the app updates itself: press **Update** when it shows up at the bottom of the games list.

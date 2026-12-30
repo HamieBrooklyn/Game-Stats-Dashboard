@@ -10,6 +10,7 @@ mod saved;
 mod server;
 mod signin;
 mod site;
+mod update;
 
 use count::Now;
 use reqwest::{Method, header};
@@ -49,6 +50,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app, None)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(window_state()).build())
         .register_asynchronous_uri_scheme_protocol("stats", |context, request, responder| {
             let app = context.app_handle().clone();
@@ -60,9 +62,11 @@ fn main() {
             let dir = std::env::var_os("GAME_STATS_DATA").map_or_else(|| app.path().app_data_dir(), |dir| Ok(dir.into()))?;
             app.manage(Server::open(&home, dir, move |news| on_news(&handle, news)));
             app.manage(Signing(Mutex::new(None)));
+            app.manage(update::Updates::default());
             open_window(app.handle())?;
             let tray = Tray::build(app.handle())?;
             spawn(keep_count(app.handle().clone(), tray));
+            spawn(update::keep_looking(app.handle().clone()));
             let server = app.state::<Arc<Server>>().inner().clone();
             spawn(async move {
                 loop {
@@ -226,9 +230,10 @@ async fn respond(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>
     if parts.method == "GET" || parts.method == "HEAD" {
         if path == "/config.js" {
             let page = include_str!("page.js");
+            let version = app.package_info().version.to_string();
             let values = [
                 ("HOME", server.home.as_str()),
-                ("VERSION", env!("CARGO_PKG_VERSION")),
+                ("VERSION", version.as_str()),
                 ("OS", std::env::consts::OS),
             ];
             let values: String = values
@@ -312,9 +317,21 @@ async fn for_the_page(app: &AppHandle, server: &Arc<Server>, what: &str, body: &
             server.warm(serde_json::from_slice(body).unwrap_or_default()).await;
             done
         }
+        // A new version of the app: what's known of one, and getting it
+        "update" => Reply::json(200, &app.state::<update::Updates>().said()),
+        "install-update" => {
+            spawn(update::install(app.clone()));
+            done
+        }
         #[cfg(debug_assertions)]
         "log" => {
-            println!("page: {}", String::from_utf8_lossy(body));
+            let line = format!("page: {}", String::from_utf8_lossy(body));
+            println!("{line}");
+            if let Ok(file) = std::env::var("GAME_STATS_LOG") {
+                use std::io::Write;
+                let file = std::fs::OpenOptions::new().create(true).append(true).open(file);
+                let _ = file.and_then(|mut file| writeln!(file, "{line}"));
+            }
             done
         }
         #[cfg(debug_assertions)]

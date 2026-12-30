@@ -124,6 +124,11 @@ div.small { font-size: 12px; }
 .rail-line > :first-child { flex: 1; min-width: 0; }
 .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer { border: 0; padding: 0; margin: 0; width: min(330px, 88vw); height: 100dvh; max-height: none; background: var(--ground); color: inherit; }
+/* (the same green in the light and the dark, white is readable on both parts of it) */
+.button.app-update { width: calc(100% - 10px); margin-bottom: 6px; border-color: transparent; color: #fff; background: linear-gradient(to right, #07532f var(--done, 0%), #0b7a48 var(--done, 0%)); }
+.button.app-update[aria-disabled="true"] { opacity: 1; }
+.button.app-update:not([aria-disabled="true"]):hover { background: #096a3e; }
+.sign-in-form-side .button.app-update { width: fit-content; margin: 0; }
 .drawer .rail { height: 100%; position: static; }
 
 .stage { min-width: 0; }

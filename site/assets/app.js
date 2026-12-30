@@ -13,6 +13,7 @@ import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from 
 import { board } from './board.js';
 import { buildBricks } from './bricks.js';
 import { earningsBlock } from './earnings.js';
+import { startUpdates, updatesBefore, hearUpdate } from './update.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
 import { setupPage, setupBusy, leaveSetup } from './setup.js';
 import { live, setFiles } from './live.js';
@@ -113,6 +114,7 @@ function signIn() {
   if (APP) {
     // The app signs in through the person's own browser, and says when they're back (heard, below)
     secretBox.hidden = true;
+    updatesBefore(dialog.querySelector('.legal'));
     roblox.onclick = async (event) => {
       event.preventDefault();
       error.hidden = true;
@@ -1077,6 +1079,7 @@ if (APP) {
   // An app's screen doesn't zoom (boards do their own)
   if (APP.phone) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1, user-scalable=no';
   warmOnHover(rangeQuery);
+  startUpdates(document.querySelector('.rail-foot'));
   let redraw = null;
   const heard = {
     // Newer numbers for something that was shown from what was saved
@@ -1086,6 +1089,7 @@ if (APP) {
       clearTimeout(redraw);
       redraw = setTimeout(() => render({ quiet: true }), 30);
     },
+    update: hearUpdate, // a new version of the app itself
     offline() { setConnection('error', "Can't reach the collector"); },
     'signed-out': () => location.reload(),
     'signed-in': () => location.reload(),

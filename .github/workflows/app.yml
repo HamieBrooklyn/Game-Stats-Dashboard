@@ -55,6 +55,43 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
 
+  # The app updating itself, from one installed version to the next (beside the other checks, so nothing waits for it)
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            cli: cargo-tauri-aarch64-apple-darwin.zip
+          - os: windows-latest
+            cli: cargo-tauri-x86_64-pc-windows-msvc.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: update-${{ matrix.os }}-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
+      - name: Tauri's build tool
+        run: |
+          gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ matrix.cli }}' -D "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y '${{ matrix.cli }}'; else unzip -o '${{ matrix.cli }}'; fi
+          echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: node e2e/update.mjs
+
   installer:
     strategy:
       fail-fast: false
@@ -62,14 +99,18 @@ jobs:
         include:
           - os: macos-latest
             cli: cargo-tauri-aarch64-apple-darwin.zip
-            build: --target universal-apple-darwin --bundles dmg
+            build: --target universal-apple-darwin --bundles app,dmg
             made: target/universal-apple-darwin/release/bundle/dmg/*.dmg
             name: Game-Stats-Mac.dmg
+            update: target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+            update-name: Game-Stats-Mac.app.tar.gz
           - os: windows-latest
             cli: cargo-tauri-x86_64-pc-windows-msvc.zip
             build: --bundles nsis
             made: target/release/bundle/nsis/*-setup.exe
             name: Game-Stats-Windows.exe
+            update: target/release/bundle/nsis/*-setup.exe
+            update-name: Game-Stats-Windows.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -94,15 +135,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-      - run: cargo tauri build ${{ matrix.build }} -- --locked
-      - run: mkdir -p out && cp ${{ matrix.made }} "out/${{ matrix.name }}" && ls -l out
+      # (installers from an earlier version may be in the cache)
+      - run: rm -rf target/release/bundle target/*/release/bundle
+      # Signed with our own key, which every installed app checks an update against (app/README.md)
+      - run: cargo tauri build ${{ matrix.build }} --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.APP_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.APP_UPDATE_KEY_PASSWORD }}
+      - run: |
+          mkdir -p out
+          cp ${{ matrix.made }} "out/${{ matrix.name }}"
+          [ "${{ matrix.name }}" = "${{ matrix.update-name }}" ] || cp ${{ matrix.update }} "out/${{ matrix.update-name }}"
+          cp ${{ matrix.update }}.sig "out/${{ matrix.update-name }}.sig"
+          ls -l out
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
-          path: app/out/${{ matrix.name }}
+          path: app/out
 
   release:
-    needs: [check, installer]
+    needs: [check, update, installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -117,6 +169,15 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)"
           if gh release view "app-v$version" >/dev/null 2>&1; then echo "app-v$version is out already"; exit 0; fi
+          # What installed apps look at (app/src/update.rs)
+          files="https://github.com/$GITHUB_REPOSITORY/releases/download/app-v$version"
+          jq -n --arg version "$version" --arg date "$(date -u +%FT%TZ)" --arg files "$files" \
+            --rawfile mac out/Game-Stats-Mac.app.tar.gz.sig --rawfile windows out/Game-Stats-Windows.exe.sig '
+            {url: "\($files)/Game-Stats-Mac.app.tar.gz", signature: $mac} as $m
+            | {version: $version, pub_date: $date, platforms: {"darwin-aarch64": $m, "darwin-x86_64": $m,
+                "windows-x86_64": {url: "\($files)/Game-Stats-Windows.exe", signature: $windows}}}' > out/latest.json
+          rm out/*.sig
+          cat out/latest.json
           gh release create "app-v$version" out/* --target "$GITHUB_SHA" --title "Game Stats $version" --notes-file app/RELEASE.md
         env:
           GH_TOKEN: ${{ github.token }}

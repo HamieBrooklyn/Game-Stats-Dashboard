@@ -40,7 +40,8 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 ## The Mac and Windows app
 
 - `app/` shows these same pages (see app/README.md). A change to `site/` reaches it by itself; a change to `app/` needs a
-  higher `version` in `app/Cargo.toml` to be released.
+  higher `version` in `app/Cargo.toml` to be released. Installed apps then offer it themselves (`app/src/update.rs`); the key
+  that signs updates must never change or get lost (app/README.md).
 - In the app a page's address is only that computer's: links to send to people use `HOME` (`site/assets/native.js`), never
   `location.origin`. A new page needs its path in `pathOf` there to be fetched ahead.
 

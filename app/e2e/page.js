@@ -86,6 +86,10 @@
       await say(!wrong.length, 'the page asked for is the page shown, whatever comes in meanwhile', wrong);
       if (CI) { await sleep(1000); await say(null, 'picture'); await sleep(4000); }
       await say(await until(() => /Updated/.test(status())) !== null, 'the newest numbers came in after', status());
+      const button = await until(() => $('.app-update:not([hidden])'));
+      await say(/99\.0\.0/.test(button?.textContent), 'a new version of the app has a button', button?.textContent);
+      button?.click();
+      await say(Boolean(await until(() => /didn't work/.test($('.notice')?.textContent))) && !/Download|Restart/.test(button?.textContent), "one that isn't signed by us is not installed, and it says so", $('.notice')?.textContent);
     }
     if (PART === 'offline') {
       await say(Boolean(await until(page)), 'without a connection the last numbers are there');

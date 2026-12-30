@@ -10,7 +10,7 @@
   };
   window.STATS_API = location.origin;
   window.STATS_APP = {
-    home: HOME, version: VERSION, os: OS, call,
+    home: HOME, version: VERSION, os: OS, updates: true, call,
     // What the app has to say (see tell in main.rs). Kept until the page listens.
     tell(type, value) { if (listener) listener(type, value); else heard.push([type, value]); },
     listen(handler) { listener = handler; for (const [type, value] of heard.splice(0)) handler(type, value); },

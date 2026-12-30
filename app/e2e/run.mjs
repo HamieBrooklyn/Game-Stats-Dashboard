@@ -35,7 +35,12 @@ http.createServer((request, response) => {
 // What's between the app and the collector: as slow as the real way there, and it can be cut
 let cut = false;
 const DELAY = 150; // ms
+// A new version signed with somebody else's key. (A real one is update.mjs.)
+const FORGED = 'dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVROVoxdmk1R3lZVFhBbjZpL0pCaWorUUJERzd5WStxamwxbjh6NGl5UHliWFBPS25ycXdoRnBSMzlJc1htV25RVG5DZnZQaGh4b0VUWGRGRml2QjZValRxMGR4dmRWZ1FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjUyMTg5CWZpbGU6Zm9yZ2VkLmJpbgppcnZEME5JUUNHckgvWVhaUjhvZFQ0dW9sczg3UTRmYnFIWW5EMjh2Qk9yZWhzWWlYSE9sZyt2NXdxQkx2dXNrQ1VmdkZITDY4Ym9YK1RBbVhaL0pDdz09Cg==';
+const forged = { version: '99.0.0', platforms: Object.fromEntries(['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64'].map((name) => [name, { url: `http://127.0.0.1:${FRONT}/updates/file`, signature: FORGED }])) };
 const front = http.createServer((request, response) => setTimeout(() => {
+  if (request.url === '/updates/latest.json') return response.end(JSON.stringify(forged));
+  if (request.url === '/updates/file') return response.end('not the app');
   if (cut) { response.writeHead(530, { 'Content-Type': 'text/html' }); return response.end('<html>tunnel error</html>'); }
   const ask = http.request({ host: '127.0.0.1', port: DEMO, path: request.url, method: request.method, headers: request.headers }, (answer) => { response.writeHead(answer.statusCode, answer.headers); answer.pipe(response); });
   ask.on('error', () => { response.writeHead(502); response.end(); });
@@ -82,7 +87,7 @@ const counts = []; // what the menu bar or tray said
 const run = (part, on = {}) => new Promise((resolve) => {
   const script = path.join(data, `${part}.js`);
   fs.writeFileSync(script, `window.PART = ${JSON.stringify(part)}; window.CI = ${Boolean(process.env.CI)};\n${fs.readFileSync(path.join(HERE, 'page.js'), 'utf8')}`);
-  const app = spawn(program, [], { env: { ...env, GAME_STATS_URL: `http://127.0.0.1:${FRONT}`, GAME_STATS_DATA: path.join(data, 'app'), GAME_STATS_SCRIPT: script, GAME_STATS_BROWSER: `${process.execPath}|${path.join(HERE, 'browser.mjs')}` }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const app = spawn(program, [], { env: { ...env, GAME_STATS_URL: `http://127.0.0.1:${FRONT}`, GAME_STATS_DATA: path.join(data, 'app'), GAME_STATS_SCRIPT: script, ...(part === 'again' ? { GAME_STATS_UPDATES: `http://127.0.0.1:${FRONT}/updates/latest.json` } : {}), GAME_STATS_BROWSER: `${process.execPath}|${path.join(HERE, 'browser.mjs')}` }, stdio: ['ignore', 'pipe', 'inherit'] });
   children.push(app);
   let text = '';
   app.stdout.on('data', (chunk) => {
