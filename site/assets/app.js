@@ -959,11 +959,15 @@ async function aiPage(quiet, token) {
 let timer = null;
 let renderToken = 0;
 let placeholders = null;
+let opening = false; // a page was asked for and isn't drawn yet
 let errorShown = false; // the page is an error message, so the next refresh draws it whatever changed
 
 async function render({ quiet = false, fresh = false } = {}) {
   const token = ++renderToken;
   let failed = false;
+  // A refresh that comes while a page is still opening takes over from it, so it has to draw it, changed or not
+  if (opening) quiet = false;
+  opening = !quiet;
   clearTimeout(timer);
   syncShell();
   savedWillDo = Boolean(APP) && !quiet && !fresh;
@@ -1020,7 +1024,7 @@ async function render({ quiet = false, fresh = false } = {}) {
     setConnection('error', error.message.split('.')[0]);
     failed = true;
   } finally {
-    if (token === renderToken) clearTimeout(placeholders);
+    if (token === renderToken) { clearTimeout(placeholders); opening = false; }
     if (!failed && token === renderToken) errorShown = false;
     if (!failed && !quiet && token === renderToken) warmAround();
     schedule(token, failed);
