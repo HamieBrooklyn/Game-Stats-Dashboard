@@ -308,7 +308,11 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         return;
       }
       if (earnings && url.pathname === '/v1/earnings/settings') {
-        if (request.method === 'GET') return send(response, 200, earnings.get(who.id), cors);
+        if (request.method === 'GET') { // (with an ETag: the apps only keep answers that have one)
+          const json = JSON.stringify(earnings.get(who.id)), etag = `"${crypto.createHash('sha1').update(json).digest('base64url')}"`;
+          if (unchanged(request, etag)) return send(response, 304, undefined, { ...cors, ETag: etag });
+          return send(response, 200, json, { ...cors, ETag: etag, 'Access-Control-Expose-Headers': 'ETag' });
+        }
         if (request.method !== 'POST' || !isJson(request)) return send(response, 404, { error: 'not found' }, cors);
         try {
           return send(response, 200, earnings.save(who.id, await readBody(request)), cors);

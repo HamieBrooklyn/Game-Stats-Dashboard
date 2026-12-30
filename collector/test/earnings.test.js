@@ -214,5 +214,9 @@ test('the pages: only counted games in the total, and settings over the API', as
   const { token } = await (await post('session', { secret })).json(), signed = { Authorization: `Bearer ${token}` };
   assert.equal((await (await post('earnings/settings', { currency: 'DKK' }, signed)).json()).currency, 'DKK');
   assert.equal((await post('earnings/settings', { currency: 5 }, signed)).status, 400);
-  assert.equal((await (await fetch(`${url}earnings/settings`, { headers: signed })).json()).currency, 'DKK');
+  const kept = await fetch(`${url}earnings/settings`, { headers: signed }), same = { ...signed, 'If-None-Match': kept.headers.get('etag') };
+  assert.equal((await kept.json()).currency, 'DKK');
+  assert.equal((await fetch(`${url}earnings/settings`, { headers: same })).status, 304, 'the apps keep it, so the page is there at once');
+  await post('earnings/settings', { currency: 'SEK' }, signed);
+  assert.equal((await fetch(`${url}earnings/settings`, { headers: same })).status, 200);
 });

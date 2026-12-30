@@ -552,7 +552,7 @@ async function earnings(quiet) {
     const [{ data, changed }, settings] = await Promise.all([api(earningsPath(state.game)), quiet && earnSettings ? null : api('/v1/earnings/settings')]);
     if (settings) earnSettings = settings.data;
     return {
-      changed,
+      changed: changed || Boolean(settings?.changed),
       draw: (multi) => earningsBlock({
         data, multi, settings: earnSettings, title: h(multi ? 'h1' : 'h2', {}, PAGES.money),
         save: async (change) => { earnSettings = await apiPost('/v1/earnings/settings', change); return earnSettings; },
@@ -1084,6 +1084,7 @@ if (APP) {
   const heard = {
     // Newer numbers for something that was shown from what was saved
     fresh(path) {
+      if (path === '/v1/earnings/settings') earnSettings = null; // (changed on another device)
       if (path === '/v1/me') return loadMe().then(() => { if (!me) location.reload(); else syncShell(); }, () => {});
       if (path.startsWith('/v1/overview') && state.loaded) api(path).then(({ data }) => { if (!(state.game === 'all' && state.page === 'overview')) takeGames(data); }, () => {});
       clearTimeout(redraw);
