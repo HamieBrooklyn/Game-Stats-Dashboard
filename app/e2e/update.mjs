@@ -86,7 +86,9 @@ const running = () => (WINDOWS ? execFileSync('tasklist', ['/FI', 'IMAGENAME eq 
 const until = async (test) => { for (let tries = 0; tries < 120 && !failed; tries++) { try { if (test()) return true; } catch {} await new Promise((resolve) => setTimeout(resolve, 500)); } return false; };
 say(await until(() => version().startsWith(NEW)), `one press later it's ${NEW}`);
 say(await until(() => running().some((id) => id !== app.pid) && !running().includes(app.pid)), 'the old one stopped and the new one started by itself');
-say(await until(() => text().includes(`running ${NEW}`)), 'and its window is up');
+// (Windows' installer starts it as the desktop does, without this test's settings: no log of it there)
+const title = () => execFileSync('powershell', ['-NoProfile', '-Command', '(Get-Process game-stats).MainWindowTitle']).toString().trim();
+say(await until(() => (WINDOWS ? title() === 'Game Stats' : text().includes(`running ${NEW}`))), 'and its window is up');
 say(text().includes('Restarting'), `the button said: ${text().match(/(?<=page: ").*(?=")/g).join(', ')}`);
 await new Promise((resolve) => setTimeout(resolve, 3000));
 say(running().length === 1, 'and stays');
