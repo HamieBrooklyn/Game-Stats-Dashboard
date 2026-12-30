@@ -59,6 +59,16 @@ import XCTest
         try see(text("Last 7 days"))
         cheer()
         picture("3 a game")
+        // Nothing zooms: not by pressing twice, not by pinching
+        let heading = text("Last 7 days"), before = heading.frame
+        app.webViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).doubleTap()
+        sleep(1)
+        app.webViews.firstMatch.pinch(withScale: 2, velocity: 2)
+        sleep(1)
+        XCTAssertEqual(heading.frame.width, before.width, accuracy: 1)
+        app.swipeUp()
+        sleep(1)
+        picture("3 a game further down")
         app.buttons["tab-money"].tap()
         try see(text("Robux"))
         sleep(1)
@@ -85,6 +95,12 @@ import XCTest
         field.tap()
         field.typeText("1234")
         picture("7 typing")
+        app.toolbars.buttons.element(boundBy: app.toolbars.buttons.count - 1).tap() // (the keyboard's Done; it covers the bar)
+        // The chat fills the screen, down to the bar
+        app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'chat'")).firstMatch.tap()
+        sleep(1)
+        picture("7 chat")
+        app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'close'")).firstMatch.tap()
         app.buttons["tab-more"].tap()
         app.swipeUp()
         app.buttons["Widgets"].tap()
@@ -96,6 +112,9 @@ import XCTest
         app.buttons["tab-now"].tap()
         sleep(1)
         picture("8 dark")
+        app.buttons["tab-overview"].tap()
+        sleep(2)
+        picture("8 dark page")
         XCUIDevice.shared.appearance = .light
 
         // Without a connection: the last numbers, and it says so
@@ -106,6 +125,41 @@ import XCTest
         picture("9 offline")
         try await connection("mend")
         try see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Updated'")).firstMatch, 40)
+    }
+
+    /// A dialog and a board, which come down to the bar
+    func test1Boards() async throws {
+        try await connection("mend")
+        try open()
+        app.buttons["tab-overview"].tap()
+        try see(text("Last 7 days"))
+        cheer()
+        app.buttons["tab-more"].tap()
+        try see(app.buttons["page-plans"])
+        app.buttons["page-plans"].tap()
+        let new = app.webViews.buttons.matching(NSPredicate(format: "label CONTAINS 'update' OR label CONTAINS 'plan'")).firstMatch
+        try see(new)
+        sleep(1)
+        picture("1 plans")
+        new.tap()
+        let make = app.webViews.buttons["Make the plan"]
+        try see(make)
+        sleep(1)
+        picture("2 dialog")
+        app.buttons["tab-live"].tap() // (a box goes with its page)
+        try see(text("Playing now"))
+        XCTAssertFalse(make.exists)
+        app.buttons["tab-more"].tap()
+        try see(app.buttons["page-plans"])
+        app.buttons["page-plans"].tap()
+        try see(new)
+        new.tap()
+        try see(make)
+        app.webViews.firstMatch.swipeUp()
+        sleep(1)
+        make.tap()
+        sleep(4)
+        picture("3 board")
     }
 
     func test2Widgets() async throws {

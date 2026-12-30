@@ -1053,6 +1053,8 @@ function warmAround() {
 }
 if (APP) {
   document.documentElement.dataset.app = APP.phone ? 'phone' : APP.os;
+  // An app's screen doesn't zoom (boards do their own)
+  if (APP.phone) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1, user-scalable=no';
   warmOnHover(rangeQuery);
   let redraw = null;
   const heard = {
@@ -1071,7 +1073,8 @@ if (APP) {
       error.textContent = AUTH_ERRORS[code] || AUTH_ERRORS.failed;
       error.hidden = false;
     },
-    go(hash) { location.hash = `#${hash}`; },
+    // (the phone's bar can be pressed with a box open: it belongs to the page that's left)
+    go(hash) { for (const box of document.querySelectorAll('dialog[open]')) box.close(); location.hash = `#${hash}`; },
     // The dashboard itself changed: it's used from the next start, or now
     site() { notice('The dashboard has been updated', { label: 'Show it', run: () => location.reload() }); },
   };

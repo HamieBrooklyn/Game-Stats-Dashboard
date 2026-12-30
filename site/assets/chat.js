@@ -169,7 +169,7 @@ function makeGroup(open, room = null) {
 export function startChat({ openBoard, boardChat = () => false }) {
   const badge = h('span', { class: 'ct-badge', hidden: true });
   const faces = h('span', { class: 'ct-faces' });
-  const button = h('button', { type: 'button', class: 'ct-button', 'aria-expanded': 'false', onclick: () => toggle() }, icon('chat'), h('span', {}, 'Chat'), faces, badge);
+  const button = h('button', { type: 'button', class: 'ct-button', 'aria-label': 'Chat', 'aria-expanded': 'false', onclick: () => toggle() }, icon('chat'), h('span', {}, 'Chat'), faces, badge);
   const head = h('header', { class: 'ct-head' }), body = h('div', { class: 'ct-body' });
   const win = h('section', { class: 'ct-window', hidden: true, tabindex: '-1', 'aria-label': 'Chat' }, head, body);
   const root = h('div', { class: 'ct-root', hidden: true }, win, button);

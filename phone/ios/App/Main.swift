@@ -7,56 +7,15 @@ struct Main: View {
         ZStack {
             Look.ground.color.ignoresSafeArea()
             if model.signedIn {
-                VStack(spacing: 0) {
-                    ZStack {
-                        if model.webUp > 0, let web = model.web {
-                            WebHolder(web: web).id(ObjectIdentifier(web)).opacity(model.tab == .now ? 0 : 1).accessibilityHidden(model.tab == .now)
-                        }
-                        // (kept, so going back to it is nothing)
-                        NowView(model: model).opacity(model.tab == .now ? 1 : 0).accessibilityHidden(model.tab != .now).allowsHitTesting(model.tab == .now)
-                    }
-                    Bar(model: model)
-                }
-                .ignoresSafeArea(.keyboard, edges: model.tab == .now ? .bottom : [])
-                .task { model.startWeb() } // once the first screen is up
+                Tabs(model: model, tab: model.tab, web: model.webUp > 0 ? model.web : nil)
+                    .ignoresSafeArea()
+                    .task { model.startWeb() } // once the first screen is up
             } else { SignIn(model: model) }
         }
         .sheet(item: Binding(get: { model.sheet }, set: { model.sheet = $0 })) { sheet in
             Group { if sheet == .more { More(model: model) } else { WidgetHelp(model: model) } }
                 .preferredColorScheme(["light": .light, "dark": .dark][model.theme])
         }
-    }
-}
-
-private struct WebHolder: UIViewRepresentable {
-    let web: Web
-    func makeUIView(context: Context) -> UIView { web.view }
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
-private struct Bar: View {
-    let model: Model
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Tab.allCases, id: \.self) { tab in
-                let on = model.tab == tab
-                Button { model.choose(tab) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: tab.icon).font(.system(size: 19, weight: on ? .semibold : .regular)).frame(height: 23)
-                        Text(tab.label).font(.mona(11.5, on ? 700 : 550, most: 1.15)).lineLimit(1)
-                    }
-                    .foregroundStyle((on ? Look.ink : Look.ink2).color)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("tab-\(tab.rawValue)")
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.top, 5)
-        .background(Look.plate.color.ignoresSafeArea(edges: .bottom))
     }
 }
 
@@ -90,20 +49,24 @@ private struct More: View {
     let model: Model
     @State private var leaving = false
     private static let names = ["home": "Roblox Home", "ai": "AI", "setup": "Add a game"]
+    private static let icons = [
+        "funnels": "line.3.horizontal.decrease", "home": "house", "ads": "megaphone", "audience": "person.3", "icons": "photo", "feedback": "bubble.left", "people": "person.crop.circle", "ai": "sparkles",
+        "plans": "rectangle.on.rectangle", "trends": "chart.line.uptrend.xyaxis", "setup": "plus",
+    ]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(model.page.pages.filter { !["overview", "live", "money"].contains($0) } + ["setup"], id: \.self) { page in
-                    item(More.names[page] ?? page.capitalized) { model.choose(page: page) }.accessibilityIdentifier("page-\(page)")
+                    item(More.names[page] ?? page.capitalized, More.icons[page] ?? "square") { model.choose(page: page) }.accessibilityIdentifier("page-\(page)")
                 }
                 Look.line.color.frame(height: 1).padding(.vertical, 6)
-                item("Widgets") { model.sheet = .widgets }
-                item("Sign out", Look.error) { leaving = true }
+                item("Widgets", "square.grid.2x2") { model.sheet = .widgets }
+                item("Sign out", "rectangle.portrait.and.arrow.right", Look.error) { leaving = true }
             }
             .padding(.horizontal, 10).padding(.top, 22)
         }
-        .background(Look.plate.color)
+        .presentationBackground(under: Look.plate)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .confirmationDialog("Sign out of Game Stats?", isPresented: $leaving, titleVisibility: .visible) {
@@ -111,9 +74,13 @@ private struct More: View {
         } message: { Text("Your widgets stop showing numbers until you sign in again.") }
     }
 
-    private func item(_ label: String, _ tone: Tone = Look.ink, run: @escaping () -> Void) -> some View {
+    private func item(_ label: String, _ icon: String, _ tone: Tone = Look.ink, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Text(label).font(.mona(16.5, 560)).foregroundStyle(tone.color).padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(.rect)
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 28)
+                Text(label).font(.mona(16.5, 560))
+            }
+            .foregroundStyle(tone.color).padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
@@ -162,5 +129,12 @@ private struct WidgetHelp: View {
                 HStack(alignment: .firstTextBaseline, spacing: 9) { Text("\(index + 1)").font(.mona(14.5, 650)).foregroundStyle(Look.ink2.color); Text(step).font(.mona(14.5)) }
             }
         }
+    }
+}
+
+private extension View {
+    /// Glass from iOS 26 on (the system's own, so nothing is put behind it); a plain colour before
+    @ViewBuilder func presentationBackground(under tone: Tone) -> some View {
+        if #available(iOS 26, *) { self } else { background(tone.color) }
     }
 }

@@ -56,7 +56,7 @@ jobs:
       matrix:
         include:
           - name: pages
-            tests: -only-testing:GameStatsTests -only-testing:GameStatsUITests/AppTests/test1Pages
+            tests: -only-testing:GameStatsTests -only-testing:GameStatsUITests/AppTests/test1Pages -only-testing:GameStatsUITests/AppTests/test1Boards
           - name: widgets
             tests: -only-testing:GameStatsUITests/AppTests/test2Widgets
     runs-on: macos-26

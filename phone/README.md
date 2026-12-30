@@ -26,7 +26,7 @@ Each widget has its own game, look (automatic, light, dark, the game's colour) a
 | `page.js` | Served as `config.js` in both: tells the pages they're in the app (`../site/assets/native.js` is their side of it) |
 | `version.xcconfig` | Both apps' version |
 | `android/app/src/main/kotlin/…` | `MainActivity` (tabs, sign-in), `NowView` (first screen), `Web` (the pages), `Widgets`, `WidgetSetup` (making one), `Server` / `Saved` / `Site` (what's asked, kept and served) |
-| `ios/App`, `ios/Widgets` | The app, and its widgets |
+| `ios/App`, `ios/Widgets` | The app, and its widgets. `Tabs` is the phone's own tab bar (Liquid Glass from iOS 26): the page runs on under it, so what sits at the bottom of a page has to keep clear of `env(safe-area-inset-bottom)` (the end of `../site/assets/plan.css`) |
 | `ios/Shared` | What both use: `Server`, `Saved`, `Site`, `Glance`, and how a widget looks (`Faces`) |
 | `e2e/serve.mjs` | A demo collector with a stand-in for Roblox, for trying the apps |
 

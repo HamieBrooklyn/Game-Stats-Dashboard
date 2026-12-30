@@ -19,6 +19,7 @@ struct NowView: View {
             .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .background(Look.ground.color)
         .refreshable { await model.refresh() }
         .foregroundStyle(Look.ink.color)
     }

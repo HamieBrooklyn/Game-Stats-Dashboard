@@ -403,9 +403,15 @@ body.on-board .notice { bottom: auto; top: 66px; }
 .feedback-top { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
 .feedback .icon-button { opacity: .5; } .feedback:hover .icon-button, .feedback .icon-button:focus-visible { opacity: 1; }
 
-/* In the phone app the bar at the bottom is the app's own, under the page */
+/* In the phone app the bar at the bottom is the app's own. On an iPhone the page runs on under it, and the safe area says
+   how far; on Android the page ends above it. */
+[data-app="phone"] { --under: env(safe-area-inset-bottom); touch-action: manipulation; }
 [data-app="phone"] .pages { display: none !important; }
-[data-app="phone"] .content { padding-bottom: 76px; }
-[data-app="phone"] .notice { bottom: 14px; }
-[data-app="phone"] body:not(.on-board) .ct-root:not(.open) { bottom: 12px; }
-[data-app="phone"] body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+[data-app="phone"] .content { padding-bottom: calc(76px + var(--under)); }
+[data-app="phone"] .notice { bottom: calc(14px + var(--under)); }
+[data-app="phone"] body:not(.on-board) .ct-root:not(.open) { bottom: calc(12px + var(--under)); }
+[data-app="phone"] .ct-root.open .ct-window, [data-app="phone"] .pl-side, [data-app="phone"] .drawer { padding-bottom: var(--under); }
+[data-app="phone"] dialog:not(.drawer, #sign-in) { max-height: calc(100dvh - 28px - var(--under)); inset-block-end: var(--under); }
+/* It behaves like an app: a press doesn't light up or select what's under it. What people write can still be copied. */
+[data-app="phone"] body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+[data-app="phone"] :is(input, textarea, [contenteditable], pre, code, .ct-bubble, .feedback p) { -webkit-user-select: text; user-select: text; }

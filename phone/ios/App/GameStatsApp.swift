@@ -22,10 +22,10 @@ enum Tab: String, CaseIterable {
     var label: String { rawValue.capitalized }
     var icon: String {
         switch self {
-        case .now: "person.2"
-        case .overview: "text.alignleft"
+        case .now: "person.2.fill"
+        case .overview: "chart.bar.fill"
         case .live: "waveform.path.ecg"
-        case .money: "hexagon"
+        case .money: "hexagon.fill"
         case .more: "ellipsis"
         }
     }

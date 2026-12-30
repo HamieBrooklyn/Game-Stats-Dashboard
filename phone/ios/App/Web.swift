@@ -30,6 +30,8 @@ import WebKit
         view.scrollView.showsVerticalScrollIndicator = false
         view.allowsBackForwardNavigationGestures = true // from the left edge: the page before
         view.allowsLinkPreview = false
+        view.scrollView.keyboardDismissMode = .interactive
+        view.scrollView.bouncesZoom = false // (nothing zooms: site/assets/app.js says so to the page)
         #if DEBUG
         view.isInspectable = true
         #endif
@@ -106,7 +108,8 @@ import WebKit
         case "page":
             guard let page = try? JSONDecoder().decode(Page.self, from: body) else { return .error(400, "page") }
             up = true
-            if let path = next { next = nil; tell("go", path) } else { model?.said(page) }
+            view.scrollView.pinchGestureRecognizer?.isEnabled = false // (WebKit makes it with the page)
+            if let path = next { next = nil; tell("go", path); model?.page.pages = page.pages } else { model?.said(page) } // (it may be there already, and say nothing more)
         default: return .error(404, "not found")
         }
         return Reply(status: 204)
