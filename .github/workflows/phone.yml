@@ -142,6 +142,8 @@ jobs:
           version="$(sed -n 's/^MARKETING_VERSION = //p' phone/version.xcconfig)"
           if gh release view "phone-v$version" >/dev/null 2>&1; then echo "phone-v$version is out already"; exit 0; fi
           # (not "the latest": that link is the Mac and Windows app's)
-          gh release create "phone-v$version" out/* --latest=false --target "$GITHUB_SHA" --title "Game Stats for phones $version" --notes-file phone/RELEASE.md
+          publish() { gh release create "phone-v$version" out/* --latest=false --target "$1" --title "Game Stats for phones $version" --notes-file phone/RELEASE.md; }
+          # (this token may not tag a commit once main's workflows have changed after it, and that can happen while the tests run: then main itself)
+          publish "$GITHUB_SHA" || publish main
         env:
           GH_TOKEN: ${{ github.token }}
