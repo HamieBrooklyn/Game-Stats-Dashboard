@@ -25,7 +25,10 @@ import XCTest
     /// The demo's milestones, each with a button to close it
     private func cheer() {
         let close = app.webViews.buttons.matching(NSPredicate(format: "label ENDSWITH '!'")).firstMatch
-        for _ in 0..<6 where close.waitForExistence(timeout: 1.5) { close.tap() }
+        for _ in 0..<20 where close.waitForExistence(timeout: 1.5) {
+            if close.isHittable { close.tap() }
+            usleep(700_000) // (the next one slides in where this one was)
+        }
     }
     private func connection(_ what: String) async throws {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8094/\(what)")!)
@@ -232,7 +235,15 @@ import XCTest
         search.typeText("Game Stats")
         sleep(2)
         picture("gallery \(index)")
-        let found = phone.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Game Stats'")).allElementsBoundByIndex.last { $0.isHittable && $0.elementType != .searchField }
+        var found: XCUIElement?
+        for _ in 0..<12 {
+            found = phone.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Game Stats'")).allElementsBoundByIndex.last { $0.isHittable && $0.elementType != .searchField }
+            if found != nil { break }
+            // A phone takes a while to list the widgets of an app it only just got, and only looks again for a new search
+            sleep(5)
+            search.typeText(XCUIKeyboardKey.delete.rawValue + "s")
+            sleep(1)
+        }
         try XCTUnwrap(found).tap()
         sleep(2)
         while !phone.staticTexts[name].isHittable { phone.swipeLeft(); sleep(1) }

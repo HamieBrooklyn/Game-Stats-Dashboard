@@ -58,11 +58,11 @@ struct PlayingIntent: WidgetConfigurationIntent {
 struct NumbersIntent: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Numbers"
     @Parameter(title: "Game") var game: GameChoice?
+    @Parameter(title: "Look", default: .auto) var look: LookChoice
     @Parameter(title: "First number", default: .online) var first: MetricChoice
     @Parameter(title: "Second number", default: .players) var second: MetricChoice
     @Parameter(title: "Third number", default: .robux) var third: MetricChoice
     @Parameter(title: "Fourth number", default: .new) var fourth: MetricChoice
-    @Parameter(title: "Look", default: .auto) var look: LookChoice
     @Parameter(title: "Line of the last 24 hours", default: true) var line: Bool
 }
 
