@@ -42,7 +42,8 @@ class MainActivity : Activity() {
     private var tab = Tab.NOW
     private var game = "all"
     private var steps = 0 // pages opened inside a page since its tab was chosen: what Back goes through first
-    private var expected: String? = null // the page the app itself just asked for
+    private var at: Pair<String, String>? = null // the page that's open, and its game
+    private var expected: Pair<String, String>? = null // the one the app itself just asked for
     private var shown = false
 
     override fun onCreate(state: Bundle?) {
@@ -119,7 +120,7 @@ class MainActivity : Activity() {
 
     private fun build() {
         stage.removeAllViews()
-        web?.destroy(); web = null; now = null; more = null
+        web?.destroy(); web = null; now = null; more = null; at = null
         tab = Tab.NOW; steps = 0
         if (server.session == null) { bar.visibility = View.GONE; stage.addView(signInView()); root.requestApplyInsets(); return }
         bar.visibility = View.VISIBLE
@@ -165,9 +166,7 @@ class MainActivity : Activity() {
         tab = next
         if (next != Tab.NOW) {
             val path = to ?: "/${next.page}${if (game != "all") "?game=${Uri.encode(game)}" else ""}"
-            expected = path.drop(1).substringBefore('?')
-            steps = 0
-            if (web == null) startWeb(path) else web?.go(path)
+            openPath(path)
         } else if (again) now?.smoothScrollTo(0, 0)
         // (hidden, a page knows it is, and stops asking)
         web?.visibility = if (next == Tab.NOW) View.INVISIBLE else View.VISIBLE
@@ -176,13 +175,22 @@ class MainActivity : Activity() {
         mark()
     }
 
+    /** A page the app itself chose, not a step inside one */
+    private fun openPath(path: String) {
+        val to = path.drop(1).substringBefore('?') to (Uri.parse(path).getQueryParameter("game") ?: "all")
+        expected = to.takeIf { web == null || it != at } // (already there: the page has nothing new to say)
+        steps = 0
+        if (web == null) startWeb(path) else web?.go(path)
+    }
+
     /** The page says what it is now */
     fun onPage(page: JSONObject) {
         val name = page.optString("page")
-        if (name == expected) expected = null else if (tab != Tab.NOW) steps++
-        val before = game
-        game = page.optString("game", "all")
-        if (before != game && expected == null && tab == Tab.NOW) game = "all"
+        val here = name to page.optString("game", "all")
+        if (here == expected || expected?.first == name && expected?.second != "all" && here.second == "all") expected = null // (a page that isn't about one game, or a game that's gone)
+        else if (here != at && tab != Tab.NOW) steps++
+        at = here
+        game = if (tab == Tab.NOW) "all" else here.second
         val theme = page.optString("theme", "system")
         val prefs = getSharedPreferences("app", 0)
         if (theme != prefs.getString("theme", "system")) { prefs.edit().putString("theme", theme).apply(); if (isDark(theme) != dark) return recreate() }
@@ -233,9 +241,7 @@ class MainActivity : Activity() {
         choosePath("/$page${if (game != "all" && page !in listOf("setup", "people", "ai", "plans", "trends")) "?game=${Uri.encode(game)}" else ""}")
     }
     private fun choosePath(path: String) {
-        expected = path.drop(1).substringBefore('?')
-        steps = 0
-        if (web == null) startWeb(path) else web?.go(path)
+        openPath(path)
         web?.visibility = View.VISIBLE
         now?.visibility = View.INVISIBLE
         mark()
@@ -349,10 +355,11 @@ class MainActivity : Activity() {
 
     /** The page's process was ended (the phone needed the memory): a new one, on the same page */
     fun webGone() {
-        val at = web?.page?.optString("page").orEmpty().ifEmpty { "overview" }
+        val page = web?.page?.optString("page").orEmpty().ifEmpty { "overview" }
         web?.let { stage.removeView(it); it.destroy() }
         web = null
-        startWeb("/$at${if (game != "all") "?game=${Uri.encode(game)}" else ""}")
+        at = null
+        startWeb("/$page${if (game != "all") "?game=${Uri.encode(game)}" else ""}")
         if (tab != Tab.NOW) web?.visibility = View.VISIBLE
     }
 

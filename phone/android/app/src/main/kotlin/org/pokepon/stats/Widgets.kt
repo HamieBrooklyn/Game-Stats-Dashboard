@@ -28,7 +28,7 @@ import java.util.Date
 enum class Kind(val label: String, val about: String, val provider: Class<out Widget>) {
     PLAYING("Playing now", "Players online, with the last 24 hours as a line", PlayingWidget::class.java),
     NUMBERS("Numbers", "The numbers you pick, over the last 24 hours", NumbersWidget::class.java),
-    GAMES("All games", "Every game with who's playing it, most played first", GamesWidget::class.java)
+    GAMES("Game list", "Every game with who's playing it, most played first", GamesWidget::class.java)
 }
 enum class Paint(val label: String) { AUTO("Automatic"), LIGHT("Light"), DARK("Dark"), COLOUR("Game's colour") }
 

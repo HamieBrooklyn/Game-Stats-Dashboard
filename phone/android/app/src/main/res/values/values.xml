@@ -6,7 +6,7 @@
     <string name="playing_about">Players online, with the last 24 hours as a line</string>
     <string name="numbers">Numbers</string>
     <string name="numbers_about">The numbers you pick, for one game or all of them</string>
-    <string name="games">All games</string>
+    <string name="games">Game list</string>
     <string name="games_about">Every game with who\'s playing it, most played first</string>
     <string name="refresh">Update now</string>
     <color name="ground">#dfe3e6</color>
