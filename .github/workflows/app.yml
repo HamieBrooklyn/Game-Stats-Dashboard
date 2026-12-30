@@ -87,7 +87,8 @@ jobs:
       - name: Tauri's build tool
         run: |
           gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ matrix.cli }}' -D "$RUNNER_TEMP/cli"
-          unzip -o "$RUNNER_TEMP/cli/${{ matrix.cli }}" -d ~/.cargo/bin
+          cd ~/.cargo/bin
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y "$RUNNER_TEMP/cli/${{ matrix.cli }}"; else unzip -o "$RUNNER_TEMP/cli/${{ matrix.cli }}"; fi
         env:
           GH_TOKEN: ${{ github.token }}
       - if: runner.os == 'macOS'

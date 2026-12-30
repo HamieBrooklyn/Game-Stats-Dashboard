@@ -28,8 +28,9 @@
     };
     window.alert = (text) => { ask('alert', text); };
     window.confirm = (text) => ask('confirm', text);
-    // And copying only works there right inside a click, not after waiting for the collector
-    const writeText = (text) => call('copy', String(text));
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   }
+  // Copying: a Mac's webview only allows it right inside a click (not after waiting for the collector), and Windows' stops
+  // to ask for permission
+  const writeText = (text) => call('copy', String(text));
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 })();
