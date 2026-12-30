@@ -20,6 +20,7 @@ import { plansPage, newPlan } from './plan.js';
 import { openBoard } from './canvas.js';
 import { createTrends, addToPlan, draggable } from './trends.js';
 import { iconButton } from './planui.js';
+import { APP, HOME, SAVED, isOffline, appPass, renewPass, pathOf, warm, warmOnHover } from './native.js';
 
 window.statsStarted?.(); // every file is here (boot.js)
 
@@ -63,6 +64,7 @@ const connectionPhone = document.getElementById('connection-phone');
 // sessionStorage (this tab only) and sent as a Bearer header. ETags: unchanged views aren't sent again.
 const TIMEOUT = 30000; // ms: a request that hangs is tried again
 const cache = new Map(); // path -> { etag, data }
+let savedWillDo = false; // in the app, while a page is being opened: its last numbers now, newer ones when they're here (native.js)
 let signingIn = null;
 let me = null; // { name, role, games (null = every game), roblox }
 let options = { roblox: false };
@@ -87,8 +89,8 @@ const AUTH_ERRORS = {
 
 const authHeaders = () => (sessionStorage.getItem('session') ? { Authorization: `Bearer ${sessionStorage.getItem('session')}` } : {});
 
-async function loadMe() {
-  const response = await fetch(`${API}/v1/me`, { headers: authHeaders(), cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) }).catch(() => null);
+async function loadMe({ saved = false } = {}) {
+  const response = await fetch(`${API}/v1/me`, { headers: { ...authHeaders(), ...(saved ? SAVED : {}) }, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) }).catch(() => null);
   if (!response || response.status >= 500) throw new Error("Can't reach the collector. Is the Mac on?");
   me = response.ok ? await response.json() : null;
   return me;
@@ -107,6 +109,21 @@ function signIn() {
     document.getElementById('sign-in-note').textContent = "Sign in with Roblox, then add your games.";
   }
   roblox.hidden = !options.roblox;
+  if (APP) {
+    // The app signs in through the person's own browser, and says when they're back (heard, below)
+    secretBox.hidden = true;
+    roblox.onclick = async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      try {
+        await APP.call('sign-in');
+        document.getElementById('sign-in-note').textContent = 'Finish signing in in your browser, then come back here.';
+      } catch (failure) {
+        error.textContent = failure.message;
+        error.hidden = false;
+      }
+    };
+  }
   roblox.href = `${API}/auth/roblox${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`;
   secretBox.open = !options.roblox;
   if (!options.roblox) document.getElementById('sign-in-note').textContent = 'Use your dashboard secret to view your Roblox game stats.';
@@ -149,9 +166,11 @@ async function api(path) {
   const cached = cache.get(path);
   const headers = authHeaders();
   if (cached) headers['If-None-Match'] = cached.etag;
+  if (savedWillDo) Object.assign(headers, SAVED);
   let response;
   try {
     response = await fetch(`${API}${path}`, { headers, cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) });
+    if (isOffline(response)) throw new Error('offline');
   } catch {
     setConnection('error', "Can't reach the collector");
     throw new Error("Can't reach the collector. Is the Mac on and the tunnel running?");
@@ -915,7 +934,7 @@ async function aiPage(quiet, token) {
   const how = h('div', {});
   connect.addEventListener('click', async () => {
     const { token: key } = await apiPost('/v1/admin/panel/token', {});
-    const address = `${API || location.origin}/mcp`;
+    const address = `${APP ? HOME : API || location.origin}/mcp`;
     how.replaceChildren(
       h('p', { class: 'card-sub' }, 'Claude Code, in a terminal:'), h('pre', {}, `claude mcp add --scope user --transport http game-panels ${address} --header "Authorization: Bearer ${key}"`),
       h('p', { class: 'card-sub' }, 'Any other AI app that takes an MCP server over HTTP: this address, with this header.'), h('pre', {}, `${address}\nAuthorization: Bearer ${key}`),
@@ -939,6 +958,7 @@ async function aiPage(quiet, token) {
 // --- Rendering and polling ---
 let timer = null;
 let renderToken = 0;
+let placeholders = null;
 let errorShown = false; // the page is an error message, so the next refresh draws it whatever changed
 
 async function render({ quiet = false, fresh = false } = {}) {
@@ -946,7 +966,11 @@ async function render({ quiet = false, fresh = false } = {}) {
   let failed = false;
   clearTimeout(timer);
   syncShell();
-  if (!quiet) show(...skeleton());
+  savedWillDo = Boolean(APP) && !quiet && !fresh;
+  // (in the app a page is nearly always there before anyone would see its placeholders)
+  clearTimeout(placeholders);
+  if (!quiet && !APP) show(...skeleton());
+  else if (!quiet) placeholders = setTimeout(() => { if (token === renderToken) show(...skeleton()); }, 120);
   if (fresh || errorShown) quiet = false; // drawn again whatever changed, without the placeholders
   try {
     // Nothing to see yet: start with adding a game
@@ -996,7 +1020,9 @@ async function render({ quiet = false, fresh = false } = {}) {
     setConnection('error', error.message.split('.')[0]);
     failed = true;
   } finally {
+    if (token === renderToken) clearTimeout(placeholders);
     if (!failed && token === renderToken) errorShown = false;
+    if (!failed && !quiet && token === renderToken) warmAround();
     schedule(token, failed);
   }
 }
@@ -1004,6 +1030,51 @@ async function render({ quiet = false, fresh = false } = {}) {
 function schedule(token, failed = false) {
   clearTimeout(timer);
   if (token === renderToken && !document.hidden) timer = setTimeout(() => render({ quiet: true }), Math.min(REFRESH[state.page], failed ? 10 : Infinity) * 1000);
+}
+
+// --- In the app (native.js) ---
+// The pages one click away from this one, fetched before the click
+const ALL_PAGES = ['overview', 'live', 'money', 'home', 'ads', 'audience', 'feedback'];
+function warmAround() {
+  if (!APP || !me) return;
+  const query = rangeQuery(), game = state.game !== 'all' ? gameById(state.game) : null;
+  const ranges = RANGED.includes(state.page) ? ['24h', '7d', '30d', 'update'].map((range) => pathOf(state.page, state.game, `range=${range}`)) : [];
+  warm([
+    ...(game ? [...RANGED, 'live', ...OWN_PAGES, 'feedback'].filter((page) => hasPage(page, game)).map((page) => pathOf(page, game.id, query)) : []),
+    ...ranges,
+    ...ALL_PAGES.filter((page) => hasPage(page, null)).map((page) => pathOf(page, null, query)),
+    ...state.games.map((entry) => pathOf('overview', entry.id, query)),
+  ]);
+}
+if (APP) {
+  document.documentElement.dataset.app = APP.os;
+  warmOnHover(rangeQuery);
+  let redraw = null;
+  const heard = {
+    // Newer numbers for something that was shown from what was saved
+    fresh(path) {
+      if (path === '/v1/me') return loadMe().then(() => { if (!me) location.reload(); else syncShell(); }, () => {});
+      if (path.startsWith('/v1/overview') && state.loaded) api(path).then(({ data }) => { if (!(state.game === 'all' && state.page === 'overview')) takeGames(data); }, () => {});
+      clearTimeout(redraw);
+      redraw = setTimeout(() => render({ quiet: true }), 30);
+    },
+    offline() { setConnection('error', "Can't reach the collector"); },
+    'signed-out': () => location.reload(),
+    'signed-in': () => location.reload(),
+    'sign-in-failed'(code) {
+      const error = document.getElementById('sign-in-error');
+      error.textContent = AUTH_ERRORS[code] || AUTH_ERRORS.failed;
+      error.hidden = false;
+    },
+    go(hash) { location.hash = `#${hash}`; },
+    // The dashboard itself changed: it's used from the next start, or now
+    site() { notice('The dashboard has been updated', { label: 'Show it', run: () => location.reload() }); },
+  };
+  APP.listen((type, value) => heard[type]?.(value));
+  // Refresh, where a browser has it
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'r') { event.preventDefault(); document.getElementById('refresh').click(); }
+  });
 }
 
 // --- Plans, trends and the chat ---
@@ -1025,15 +1096,17 @@ function showBoard() {
 function leaveBoard() { onBoard?.stop(); onBoard = null; }
 // Once signed in: the socket that carries the chat and the boards, and the cookie that lets pictures load
 function connectLive() {
-  setFiles(API, authHeaders);
-  const pass = () => (sessionStorage.getItem('session') ? apiPost('/v1/plan/pass', {}).catch(() => {}) : null);
-  pass();
+  setFiles(API, authHeaders, APP ? { base: APP.home, headers: () => ({ Authorization: `Bearer ${appPass()}` }) } : null);
+  const pass = () => (APP ? renewPass().catch(() => {}) : sessionStorage.getItem('session') ? apiPost('/v1/plan/pass', {}).catch(() => {}) : null);
+  const passed = pass();
   setInterval(pass, 6 * 3600 * 1000);
   chat = startChat({ openBoard: openItems, boardChat: (id) => { if (onBoard?.id !== id) return false; onBoard.chat(); return true; } });
   live.on('invited', (message) => notice(`${message.by} invited you to plan “${message.title}”`, { label: 'Open', run: () => openItems(message.board) }));
   live.on('joined', (message) => notice(`${message.by} joined “${message.title}”`));
   live.on('up', join);
-  live.start({ url: `${API.replace(/^http/, 'ws')}/v1/live`, token: () => sessionStorage.getItem('session'), signedOut: async () => { sessionStorage.removeItem('session'); if (!(await loadMe())) { await signIn(); render(); } pass(); } });
+  const start = () => live.start({ url: `${(APP ? APP.home : API).replace(/^http/, 'ws')}/v1/live`, token: () => (APP ? appPass() : sessionStorage.getItem('session')), signedOut: async () => { sessionStorage.removeItem('session'); if (!(await loadMe())) { await signIn(); render(); } await pass(); } });
+  if (APP) passed.then(start);
+  else start();
 }
 async function join() {
   const code = sessionStorage.getItem('join');
@@ -1145,7 +1218,7 @@ if (!API || API.includes('example.com')) {
       try {
         [options] = await Promise.all([
           fetch(`${API}/auth/options`, { signal: AbortSignal.timeout(TIMEOUT) }).then((response) => response.json()).catch(() => { throw new Error("Can't reach the collector. Is the Mac on?"); }),
-          loadMe(),
+          loadMe({ saved: true }),
         ]);
         break;
       } catch (error) {

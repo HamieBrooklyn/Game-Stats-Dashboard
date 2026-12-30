@@ -1,5 +1,6 @@
 // Who's on a board: inviting people from your chat, the link for everyone else, and which games a plan is for.
 
+import { HOME } from './native.js';
 import { h } from './format.js';
 import { gameMark, shortName } from './games.js';
 import { notice } from './ui.js';
@@ -23,7 +24,7 @@ export function shareDialog(id) {
       : h('span', { class: 'note' }, roleName[entry.role]))));
     if (!mine) return [h('p', { class: 'note' }, `${live.person(board.owner).name} made this board and decides who’s on it.`), people, h('button', { type: 'button', class: 'button danger', onclick: () => { if (confirm(`Leave “${board.title}”?`)) act({}, 'leave').then(close); } }, 'Leave the board')];
     const others = live.state.contacts.filter((person) => !on.has(person));
-    const address = board.code ? `${location.origin}${location.pathname}#/plans?join=${board.code}` : '';
+    const address = board.code ? `${HOME}/#/plans?join=${board.code}` : '';
     return [people,
       h('h3', {}, 'Invite'),
       others.length ? h('ul', { class: 'pl-people' }, others.map((person) => row(live.person(person), h('button', { type: 'button', class: 'button small', onclick: () => act({ person, role: 'edit' }) }, 'Invite')))) : h('p', { class: 'note' }, live.state.contacts.length ? 'Everyone in your chat is on it.' : 'Nobody in your chat yet. Roblox friends show up once they’ve signed in here.'),

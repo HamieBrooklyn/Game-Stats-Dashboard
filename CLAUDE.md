@@ -37,6 +37,13 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 - Every action in `plan.js` checks who's asking again. The AI only ever gets private stats everyone on the board may see,
   and never gets tools: a board is full of other people's text.
 
+## The Mac and Windows app
+
+- `app/` shows these same pages (see app/README.md). A change to `site/` reaches it by itself; a change to `app/` needs a
+  higher `version` in `app/Cargo.toml` to be released.
+- In the app a page's address is only that computer's: links to send to people use `HOME` (`site/assets/native.js`), never
+  `location.origin`. A new page needs its path in `pathOf` there to be fetched ahead.
+
 ## Never block the collector
 
 One slow thing in the collector's own thread stops everything: pages, sign-in, friends' stats coming in. Anything that

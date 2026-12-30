@@ -7,6 +7,9 @@
 // - The dashboard secret (DASHBOARD_SECRET): the owner's own key, for this Mac and as a fallback.
 // Sessions are signed tokens (expiry + who, HMAC'd with the secret), sent as an HttpOnly cookie (Roblox sign-in)
 // or a Bearer header (secret). Members are looked up on every request, so removing someone works at once.
+// - The Mac and Windows app (app/): it opens /auth/app in the browser, the person signs in with Roblox as always, and the
+//   browser hands the app a code on 127.0.0.1 that only works together with the app's own secret half (PKCE). The app's
+//   token lasts longer and is only ever a Bearer header; its pages get a short one, like the owner's secret gives.
 
 import crypto from 'node:crypto';
 import { nameApart } from './cached.js';
@@ -14,6 +17,8 @@ import { nameApart } from './cached.js';
 const SECRET_SESSION_HOURS = 12;
 const ROBLOX_SESSION_DAYS = 7;
 const INVITE_DAYS = 7;
+const APP_SESSION_DAYS = 60; // renewed whenever the app runs
+const APP_CODE_TTL = 2 * 60 * 1000;
 const LOGIN_TTL = 10 * 60 * 1000; // a sign-in has 10 minutes to come back from Roblox
 const MAX_PENDING = 500;
 const OWNER = 'owner'; // the session id of the secret
@@ -61,7 +66,8 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
   // which experiences to share, and a member then sees those of ours too.
   const scopes = oauth.scopes || 'openid profile';
   const askGames = /(^|\s)universe/.test(scopes);
-  const pending = new Map(); // state -> { verifier, invite, at }
+  const pending = new Map(); // state -> { verifier, invite, app, at }
+  const appCodes = new Map(); // sha256(code) -> { id, challenge, at }: an app that's about to be signed in
 
   function issue(who, hours) {
     const expires = now() + hours * 3600 * 1000;
@@ -69,9 +75,9 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
     return { token: `${payload}.${sign(payload)}`, expires };
   }
 
-  // The session's owner, or null. who: "owner" (the secret) or a Roblox user id.
+  // The session's owner, or null. who: "owner" (the secret), a Roblox user id, or "app" and one (the app's own token).
   function verify(token) {
-    const match = /^(\d+)\.(owner|\d+)\.([\w-]+)$/.exec(String(token || ''));
+    const match = /^(\d+)\.(owner|(?:app)?\d+)\.([\w-]+)$/.exec(String(token || ''));
     if (!match || Number(match[1]) < now()) return null;
     const expected = Buffer.from(sign(`${match[1]}.${match[2]}`));
     const given = Buffer.from(match[3]);
@@ -97,7 +103,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
   // { id, role, name, games: null (every game) or [ids], icons: may change icons }, or null when not signed in
   function principal(request) {
     const bearer = /^Bearer (\S+)$/.exec(request.headers.authorization || '');
-    const who = verify(bearer ? bearer[1] : parseCookies(request.headers.cookie).gs_session);
+    const who = (bearer ? verify(bearer[1])?.replace(/^app/, '') : verify(parseCookies(request.headers.cookie).gs_session));
     if (!who) return null;
     if (who === OWNER) return { id: OWNER, role: 'owner', name: 'Owner (secret)', games: null, icons: true };
     const member = db.member(who);
@@ -188,13 +194,14 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
   }
 
   // --- Sign in with Roblox ---
-  function startLogin(request, invite) {
+  // app: { challenge, port, state } when it's the app signing in (appLogin)
+  function startLogin(request, invite, app = null) {
     if (!robloxReady) return { location: '/?auth_error=not_configured' };
     for (const [state, entry] of pending) if (now() - entry.at > LOGIN_TTL) pending.delete(state);
     if (pending.size >= MAX_PENDING) return { location: '/?auth_error=busy' };
     const state = random(24);
     const verifier = random(32);
-    pending.set(state, { verifier, invite: typeof invite === 'string' && invite.length <= 64 ? invite : '', at: now() });
+    pending.set(state, { verifier, invite: typeof invite === 'string' && invite.length <= 64 ? invite : '', app, at: now() });
     const query = new URLSearchParams({
       client_id: oauth.clientId, redirect_uri: redirectUri, scope: scopes, response_type: 'code',
       // Roblox requires the account picker for apps with experience scopes; consent lets them re-pick their games
@@ -224,11 +231,13 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
   async function finishLogin(request, url) {
     const secure = isHttps(request);
     const clear = cookie('gs_login', '', { maxAge: 0, path: '/auth', secure });
-    const fail = (code) => ({ location: `/?auth_error=${code}`, cookies: [clear] });
+    let front = '/?'; // where they end up: the dashboard, or the app that asked
+    const fail = (code) => ({ location: `${front}auth_error=${code}`, cookies: [clear] });
     const state = url.searchParams.get('state') || '';
     const entry = pending.get(state);
     pending.delete(state);
     if (!entry || now() - entry.at > LOGIN_TTL || parseCookies(request.headers.cookie).gs_login !== state) return fail('expired');
+    if (entry.app) front = `http://127.0.0.1:${entry.app.port}/signed-in?state=${entry.app.state}&`;
     if (url.searchParams.get('error')) return fail('denied');
     const code = url.searchParams.get('code');
     if (!code) return fail('denied');
@@ -245,8 +254,13 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
       const shared = ours.filter((game) => game.universeId && universes.has(String(game.universeId))).map((game) => game.id);
       const result = admit({ id: userId, username: userinfo.preferred_username, displayName: userinfo.name || userinfo.nickname }, shared, entry.invite);
       if (result.error) return fail(result.error);
+      log(`signed in with Roblox: ${userinfo.preferred_username || userId} (${result.member.role}${entry.app ? ', in the app' : ''}${askGames ? `, ${shared.length} game${shared.length === 1 ? '' : 's'} shared; Roblox shared ${describeResources(resources)}` : ''}${result.fresh ? ', new' : ''})`);
+      if (entry.app) {
+        const code = random(24);
+        appCodes.set(sha256(code), { id: userId, challenge: entry.app.challenge, at: now() });
+        return { location: `${front}code=${code}`, cookies: [clear] };
+      }
       const session = issue(userId, ROBLOX_SESSION_DAYS * 24);
-      log(`signed in with Roblox: ${userinfo.preferred_username || userId} (${result.member.role}${askGames ? `, ${shared.length} game${shared.length === 1 ? '' : 's'} shared; Roblox shared ${describeResources(resources)}` : ''}${result.fresh ? ', new' : ''})`);
       return {
         location: '/',
         cookies: [clear, cookie('gs_session', session.token, { maxAge: ROBLOX_SESSION_DAYS * 86400, secure })],
@@ -258,6 +272,34 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
       // Nothing of Roblox's tokens is kept: revoking the refresh token ends the grant
       if (tokens?.refresh_token) await post('/oauth/v1/token/revoke', { token: tokens.refresh_token }).catch((error) => log(`revoking Roblox's token failed: ${error.message}`));
     }
+  }
+
+  // --- The app ---
+  function appLogin(request, params) {
+    const app = { challenge: params.get('challenge') || '', port: Number(params.get('port')), state: params.get('state') || '' };
+    if (!/^[\w-]{43}$/.test(app.challenge) || !/^[\w-]{16,64}$/.test(app.state) || !Number.isInteger(app.port) || app.port < 1024 || app.port > 65535) return { location: '/?auth_error=failed' };
+    return startLogin(request, '', app);
+  }
+
+  // What the app keeps (token) and what its pages use (pass)
+  const appSession = (id) => {
+    const { token, expires } = issue(`app${id}`, APP_SESSION_DAYS * 24);
+    return { token, expires, pass: issue(id, SECRET_SESSION_HOURS).token };
+  };
+
+  // The code from the browser and the app's secret half: a session, or null. A code works once.
+  function appToken({ code, verifier } = {}) {
+    for (const [key, entry] of appCodes) if (now() - entry.at > APP_CODE_TTL) appCodes.delete(key);
+    const key = sha256(String(code || ''));
+    const entry = appCodes.get(key);
+    appCodes.delete(key);
+    return entry && sha256(String(verifier || '')) === entry.challenge && db.member(entry.id) ? appSession(entry.id) : null;
+  }
+
+  // Only the app's own token renews itself: a page's short one can't become a long one
+  function appRenew(token) {
+    const id = /^app(\d+)$/.exec(verify(token) || '')?.[1];
+    return id && db.member(id) ? appSession(id) : null;
   }
 
   // A member signs in again (their games refresh), or an invite makes them one
@@ -292,7 +334,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
     ownerSession: () => issue(OWNER, SECRET_SESSION_HOURS),
     sessionCookie: (request, token, hours) => cookie('gs_session', token, { maxAge: hours * 3600, secure: isHttps(request) }),
     signOutCookie: (request) => cookie('gs_session', '', { maxAge: 0, secure: isHttps(request) }),
-    startLogin, finishLogin, admit,
+    startLogin, finishLogin, admit, appLogin, appToken, appRenew,
     isOpen, setOpen, letBack: (id) => db.unblock(id),
     createInvite, people, removeMember, grantGames, allowIcons, revokeInvite: (id) => db.revokeInvite(Number(id)),
   };

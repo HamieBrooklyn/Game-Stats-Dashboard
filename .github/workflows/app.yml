@@ -1,0 +1,120 @@
+# The Mac and Windows app (app/): its tests, the app itself driven in a real window on both, and the installers.
+# A new version in app/Cargo.toml becomes a release once all of it passes. (The dashboard's own pages reach the app by
+# themselves: a change to site/ needs no new version.)
+name: App
+
+on:
+  push:
+    branches: [main]
+    paths: [app/**, .github/workflows/app.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app
+  cancel-in-progress: true
+
+env:
+  TAURI_CLI: 2.13.1
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: check-${{ matrix.os }}-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: node e2e/run.mjs
+        env:
+          SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            cli: cargo-tauri-aarch64-apple-darwin.zip
+            build: --target universal-apple-darwin --bundles dmg
+            made: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            name: Game-Stats-Mac.dmg
+          - os: windows-latest
+            cli: cargo-tauri-x86_64-pc-windows-msvc.zip
+            build: --bundles nsis
+            made: target/release/bundle/nsis/*-setup.exe
+            name: Game-Stats-Windows.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: installer-${{ matrix.os }}-${{ hashFiles('app/Cargo.lock', 'app/rust-toolchain.toml') }}
+      - name: Tauri's build tool
+        run: |
+          gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ matrix.cli }}' -D "$RUNNER_TEMP/cli"
+          unzip -o "$RUNNER_TEMP/cli/${{ matrix.cli }}" -d ~/.cargo/bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo tauri build ${{ matrix.build }} -- --locked
+      - run: mkdir -p out && cp ${{ matrix.made }} "out/${{ matrix.name }}" && ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: app/out/${{ matrix.name }}
+
+  release:
+    needs: [check, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Game-Stats-*
+          merge-multiple: true
+          path: out
+      - name: A release, if this version has none yet
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)"
+          if gh release view "app-v$version" >/dev/null 2>&1; then echo "app-v$version is out already"; exit 0; fi
+          gh release create "app-v$version" out/* --target "$GITHUB_SHA" --title "Game Stats $version" --notes-file app/RELEASE.md
+        env:
+          GH_TOKEN: ${{ github.token }}

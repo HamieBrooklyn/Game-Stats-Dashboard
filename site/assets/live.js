@@ -74,8 +74,9 @@ window.addEventListener('online', () => options && connect());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && options && !live.up) connect(); });
 
 // --- Files ---
-let base = '', headers = () => ({});
-export const setFiles = (api, auth) => { base = api; headers = auth; };
+let base = '', headers = () => ({}), sendTo = null;
+// to: where uploads go when that's somewhere else (the app: straight to the collector, so their progress shows)
+export const setFiles = (api, auth, to = null) => { base = api; headers = auth; sendTo = to; };
 export const fileUrl = (id) => `${base}/v1/plan/file/${encodeURIComponent(id)}`;
 
 // Sends a picture or video; progress(0..1). Resolves to { id, kind, name }.
@@ -84,8 +85,8 @@ export function upload(file, scope, progress = () => {}) {
     if (!/^(image|video)\//.test(file.type)) return reject(new Error('Only pictures and videos can be added.'));
     if (file.size > 95 * 1024 * 1024) return reject(new Error(`${file.name || 'That file'} is too big. 95 MB is the most.`));
     const request = new XMLHttpRequest();
-    request.open('POST', `${base}/v1/plan/upload?scope=${encodeURIComponent(scope)}&name=${encodeURIComponent(file.name || 'Pasted picture')}`);
-    for (const [name, value] of Object.entries(headers())) request.setRequestHeader(name, value);
+    request.open('POST', `${sendTo?.base ?? base}/v1/plan/upload?scope=${encodeURIComponent(scope)}&name=${encodeURIComponent(file.name || 'Pasted picture')}`);
+    for (const [name, value] of Object.entries((sendTo?.headers ?? headers)())) request.setRequestHeader(name, value);
     request.setRequestHeader('Content-Type', 'application/octet-stream');
     request.responseType = 'json';
     request.upload.addEventListener('progress', (event) => { if (event.lengthComputable) progress(event.loaded / event.total); });

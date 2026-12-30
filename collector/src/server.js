@@ -8,7 +8,9 @@
 // - /v1/admin/*: the owner's People page (invites, members and the games they're given), and Roblox's numbers copied in: benchmarks
 //   (saveBenchmarks) and highly engaged players (saveEngaged), moving a game in or out of the cache (setCached),
 //   and ad delivery controls.
-// - CORS allows only the dashboard's own origin(s) (ALLOWED_ORIGINS).
+// - /auth/app*: the Mac and Windows app (app/) signing in and renewing. /app/site.json: the site's files, which the app
+//   keeps a copy of. /v1/now: only who's playing, for its menu bar and tray.
+// - CORS allows only the dashboard's own origin(s) (ALLOWED_ORIGINS) and the app's pages.
 // - /v1/live (a socket), /v1/plan/* and /v1/trends*: planning boards, chat and the Trends page (plan.js, planhttp.js).
 // - GET /health says whether collection works (no numbers), for watchdogs on the Mac itself: requests that
 //   came through the tunnel (they carry cf-connecting-ip) get 404.
@@ -29,6 +31,8 @@ const gunzip = promisify(zlib.gunzip);
 const MAX_FAILS = 5; // wrong secrets per address per FAIL_WINDOW
 const FAIL_WINDOW = 15 * 60 * 1000;
 const MAX_FAILS_TOTAL = 50; // wrong secrets from everyone per FAIL_WINDOW
+// The app's pages (only the app can have these: a scheme of its own on a Mac, a name that's always this computer on Windows)
+const APP_ORIGINS = ['stats://localhost', 'http://stats.localhost'];
 const MAX_TRACKED = 1000; // addresses remembered
 const SITE_TYPES = { '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webm': 'video/webm' };
 // Pages beside the dashboard (for the Roblox OAuth app's listing): /privacy, /terms, /demo.webm
@@ -58,6 +62,10 @@ function loadSite(siteDir) {
   }
   for (const [route, name] of Object.entries(EXTRA_PAGES)) if (fs.existsSync(path.join(siteDir, name))) add(route, path.join(siteDir, name));
   files.set('/config.js', { body: Buffer.from(LOCAL_CONFIG), type: SITE_TYPES['.js'] });
+  // For the app: every file its window needs, where to get it, and what it should be
+  const sum = (body) => crypto.createHash('sha256').update(body).digest('hex');
+  const list = [{ name: 'index.html', from: '/', sha256: sum(files.get('/').body) }, ...names.map((name) => ({ name: `assets/${name}`, from: `/assets-${version}/${name}`, sha256: sum(files.get(`/assets/${name}`).body) }))];
+  files.set('/app/site.json', { body: Buffer.from(JSON.stringify({ version: sum(JSON.stringify(list)).slice(0, 16), files: list })), type: 'application/json; charset=utf-8' });
   files.version = version;
   return files;
 }
@@ -68,6 +76,7 @@ function loadSite(siteDir) {
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
 export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup, planHttp, plan, panel, panelLevels, mcp }) {
+  allowedOrigins = [...allowedOrigins, ...APP_ORIGINS];
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
   const fails = new Map(); // address -> [times]
@@ -122,6 +131,18 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
     const bytes = Buffer.concat(chunks);
     return JSON.parse((request.headers['content-encoding'] === 'gzip' ? await gunzip(bytes, { maxOutputLength: 8 * 1024 * 1024 }) : bytes).toString('utf8'));
   }
+  // (Cloudflare marks an ETag weak, W/"...", when it compresses the answer)
+  const unchanged = (request, etag) => String(request.headers['if-none-match'] || '').replace(/^W\//, '') === etag;
+  // Who's playing now, taken from the 24-hour overview once for as long as that stays the same
+  const nows = new WeakMap(); // the overview -> { json, etag }
+  function nowOf(view) {
+    if (!nows.has(view)) {
+      const { at, kpis, games: list } = JSON.parse(view.json);
+      const json = JSON.stringify({ at, online: kpis?.online ?? null, games: list.map(({ id, name, online }) => ({ id, name, online: online ?? null })) });
+      nows.set(view, { json, etag: `"${crypto.createHash('sha1').update(json).digest('base64url')}"` });
+    }
+    return nows.get(view);
+  }
   const bearer = (request) => /^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1] || '';
   const isJson = (request) => /^application\/json/.test(request.headers['content-type'] || '');
 
@@ -167,6 +188,21 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         const next = await auth.finishLogin(request, url);
         if (/auth_error=(no_invite|blocked|invite_|expired)/.test(next.location)) recordFail(address);
         return redirect(response, next);
+      }
+      if (url.pathname === '/auth/app' && request.method === 'GET') return redirect(response, auth.appLogin(request, url.searchParams));
+      if ((url.pathname === '/auth/app/token' || url.pathname === '/auth/app/renew') && request.method === 'POST' && isJson(request)) {
+        const address = addressOf(request);
+        if (tooManyFails(address)) return send(response, 429, { error: 'Too many tries. Wait 15 minutes.' });
+        let body;
+        try {
+          body = await readBody(request);
+        } catch {
+          return send(response, 400, { error: 'Bad request.' });
+        }
+        const session = url.pathname === '/auth/app/token' ? auth.appToken(body) : auth.appRenew(bearer(request));
+        if (session) return send(response, 200, session);
+        if (url.pathname === '/auth/app/token') recordFail(address);
+        return send(response, 401, { error: 'Sign in again.' });
       }
       if (url.pathname === '/auth/logout' && request.method === 'POST') {
         return send(response, 200, { ok: true }, { ...cors, 'Set-Cookie': auth.signOutCookie(request) });
@@ -359,7 +395,7 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
           if (!view) return send(response, 404, { error: 'not found' }, cors);
           const json = JSON.stringify({ ...view, allowed: who.icons === true });
           const etag = `"${crypto.createHash('sha1').update(json).digest('base64url')}"`;
-          if (request.headers['if-none-match'] === etag) return send(response, 304, undefined, { ...cors, ETag: etag });
+          if (unchanged(request, etag)) return send(response, 304, undefined, { ...cors, ETag: etag });
           return send(response, 200, json, { ...cors, ETag: etag, 'Access-Control-Expose-Headers': 'ETag' });
         }
         if (!iconRoute[2] || request.method !== 'POST' || !/^application\/json/.test(request.headers['content-type'] || '')) return send(response, 404, { error: 'not found' }, cors);
@@ -382,9 +418,11 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
       }
       if (request.method !== 'GET') return send(response, 404, { error: 'not found' }, cors);
-      const view = await getView(url.pathname, url.searchParams, who);
+      const now = url.pathname === '/v1/now';
+      let view = await (now ? getView('/v1/overview', new URLSearchParams('range=24h'), who) : getView(url.pathname, url.searchParams, who));
       if (!view) return send(response, 404, { error: 'not found' }, cors);
-      if (request.headers['if-none-match'] === view.etag) return send(response, 304, undefined, { ...cors, ETag: view.etag });
+      if (now) view = nowOf(view);
+      if (unchanged(request, view.etag)) return send(response, 304, undefined, { ...cors, ETag: view.etag });
       return send(response, 200, view.json, { ...cors, ETag: view.etag, 'Access-Control-Expose-Headers': 'ETag' });
     } catch (error) {
       log(`request ${url.pathname} failed: ${error.stack || error}`);

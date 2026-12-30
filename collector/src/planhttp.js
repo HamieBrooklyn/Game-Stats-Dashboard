@@ -44,7 +44,7 @@ export function createPlanHttp({ plan, files, trends, auth, universeOf }) {
       if (url.pathname === '/v1/trends' && get) {
         const page = trends.page(url.searchParams.get('scope') || 'all');
         if (!page) return send(200, { waiting: true });
-        if (request.headers['if-none-match'] === page.etag) return send(304, undefined, { ETag: page.etag });
+        if (String(request.headers['if-none-match'] || '').replace(/^W\//, '') === page.etag) return send(304, undefined, { ETag: page.etag });
         return send(200, page.json, { ETag: page.etag, 'Access-Control-Expose-Headers': 'ETag' });
       }
       if (url.pathname === '/v1/trends/word' && get) {
