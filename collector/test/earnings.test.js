@@ -12,7 +12,7 @@ import { buildViews } from '../src/views.js';
 import { createServer } from '../src/server.js';
 import { AHEAD, RATES, SETTINGS, earningsView, forecastDays, saveSettings, settingsOf, spreadOf } from '../src/earnings.js';
 import { createFx, parseRates } from '../src/fx.js';
-import { comingIn, columnsOf, doubt, moneyOf, perDollar, periodOf, periodSums, reaches, soldIn, until } from '../../site/assets/earncalc.js';
+import { comingIn, columnsOf, doubt, moneyOf, perDollar, periodOf, periodSums, reaches, soldIn, steadiness, steadyWord, until } from '../../site/assets/earncalc.js';
 
 const TODAY = 20800, AT = TODAY * 86400 + 43200; // noon
 const sum = (values) => values.reduce((a, b) => a + b, 0);
@@ -137,6 +137,29 @@ test('by a day, and by an amount', () => {
   assert.equal(days.likely, TODAY + 9);
   assert.ok(days.early < days.likely && days.late > days.likely);
   assert.deepEqual(reaches(view, 1e9, worth, AT), { likely: null, early: null, late: null });
+});
+
+test('how steady: the same every day is 100, a swing is seen at its own length, and too little history is a guess', () => {
+  const of = (robux, off = 0) => steadiness({ ...view, first: TODAY - robux.length + 1, robux, us: robux.map(() => 0), next: { ...view.next, spread: view.next.spread.map((entry) => ({ ...entry, Off: off })) } });
+  const same = of(Array(800).fill(1000));
+  assert.deepEqual([same.score, same.week, same.rows.map((row) => row.score)], [100, 1, [100, 100, 100, 100]]);
+  assert.deepEqual(same.rows.map((row) => [row.unit, row.usual[0], row.tries]), [['day', 1000, 30], ['week', 7000, 12], ['month', 30000, 11], ['year', 365000, 2]]);
+  // Every other day nothing much: days swing, weeks and longer hardly do
+  const daily = of(Array.from({ length: 400 }, (_, index) => (index % 2 ? 1900 : 100)));
+  assert.ok(daily.rows[0].score < 40 && daily.rows[1].score > 85 && daily.rows[2].score > 95, JSON.stringify(daily.rows.map((row) => row.score)));
+  // Months that double and halve: steady from day to day this month, not from month to month
+  const monthly = of(Array.from({ length: 401 }, (_, index) => (Math.floor((400 - index - 1) / 30) % 2 ? 4000 : 1000)));
+  assert.ok(monthly.rows[0].score === 100 && monthly.rows[2].score < 55, JSON.stringify(monthly.rows.map((row) => row.score)));
+  // Today isn't over, so it doesn't count
+  assert.equal(of([...Array(60).fill(1000), 3]).score, 100);
+  const short = of(Array(31).fill(1000), 1);
+  assert.deepEqual(short.rows.map((row) => row.tries), [30, 4, 0, 0]);
+  near(short.rows[3].times, Math.exp(1.28), 1e-9);
+  assert.ok(short.rows[0].score > short.rows[1].score && short.rows[1].score > short.rows[2].score, 'less to go by is less sure');
+  assert.equal(steadiness({ ...view, next: null }), null);
+  assert.equal(of(Array(14).fill(1000)), null);
+  assert.equal(of([5000, ...Array(60).fill(0)]), null);
+  assert.deepEqual([100, 80, 79, 65, 64, 45, 44, 0].map(steadyWord), ['Steady', 'Steady', 'Fairly steady', 'Fairly steady', 'Up and down', 'Up and down', 'Very uneven', 'Very uneven']);
 });
 
 const XML = `<Cube><Cube time='2026-12-30'><Cube currency='USD' rate='1.0597'/><Cube currency='SEK' rate='11.2325'/><Cube currency='DKK' rate='7.4758'/></Cube></Cube>`;

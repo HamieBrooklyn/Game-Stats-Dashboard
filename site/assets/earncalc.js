@@ -112,3 +112,37 @@ export function reaches(view, goal, worth, now) {
   }
   return days;
 }
+
+// --- How steady it is ---
+// The usual amount is the average of the last 30 whole days, for every length. Each whole day, week (7 days), month (30)
+// and year (365) back from yesterday is held against it, and how far off they are, as a ratio's logarithm, is the swing.
+// With few of them, how far off a forecast that long has been (view.next.spread) counts too: as much as DOUBT of them.
+const LENGTHS = [['day', 1, 30], ['week', 7, 12], ['month', 30, 12], ['year', 365, 5]]; // unit, days, the most looked at
+const DOUBT = 4;
+const LEAST_DAYS = 14;
+const SMALL = 50; // Robux: 20 more or less on a day that sold 10 isn't a swing worth counting
+// 100: always the same. 50: typically half or twice the usual.
+const scoreOf = (swing) => Math.round(100 * Math.exp(-0.8 * swing));
+const WORDS = [[80, 'Steady'], [65, 'Fairly steady'], [45, 'Up and down'], [0, 'Very uneven']];
+export const steadyWord = (score) => WORDS.find(([least]) => score >= least)[1];
+
+// -> { score, week (the last 7 days, times the usual), rows: [{ unit, days, usual: [robux, us], past: [{ from, to, sold,
+// times }] oldest first, tries, times (8 out of 10 are between usual / times and usual * times), score }] }, or null
+export function steadiness(view) {
+  if (!view.next || view.today - view.first < LEAST_DAYS) return null;
+  const span = Math.min(30, view.today - view.first), recent = soldIn(view, view.today - span, view.today);
+  if (!(recent[0] > 0)) return null;
+  const rows = LENGTHS.map(([unit, days, most]) => {
+    const usual = recent.map((value) => (value / span) * days), past = [];
+    for (let to = view.today; to - days >= view.first && past.length < most; to -= days) {
+      const sold = soldIn(view, to - days, to);
+      past.unshift({ from: to - days, to, sold, times: (sold[0] + SMALL) / (usual[0] + SMALL) });
+    }
+    // (the last 30 days are the usual: they can't be off from it)
+    const counted = past.filter((period) => !(period.to === view.today && days === span));
+    const guess = view.next.spread.find((entry) => entry.Days >= days).Off;
+    const swing = Math.sqrt((counted.reduce((sum, { times }) => sum + Math.log(times) ** 2, 0) + DOUBT * guess ** 2) / (counted.length + DOUBT));
+    return { unit, days, usual, past, tries: counted.length, times: Math.exp(LIKELY * swing), score: scoreOf(swing) };
+  });
+  return { score: Math.round(rows.reduce((sum, row) => sum + row.score, 0) / rows.length), week: soldIn(view, view.today - 7, view.today)[0] / rows[1].usual[0], rows };
+}

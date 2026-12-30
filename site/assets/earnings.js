@@ -7,7 +7,7 @@ import { gameLabel } from './games.js';
 import { columnChart } from './charts.js';
 import { figures } from './widgets.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
-import { perDollar, moneyOf, periodSums, columnsOf, until, reaches, soldIn, dayLabel, isoDay, dayOfIso } from './earncalc.js';
+import { perDollar, moneyOf, periodSums, columnsOf, until, reaches, steadiness, steadyWord, soldIn, dayLabel, isoDay, dayOfIso } from './earncalc.js';
 
 const FIRST = ['USD', 'EUR', 'SEK', 'DKK', 'NOK', 'GBP']; // at the top of the list of currencies
 const DOCS = 'https://create.roblox.com/docs/production/monetization';
@@ -24,7 +24,7 @@ const nameOfCurrency = (code) => { try { return new Intl.DisplayNames(['en'], { 
 function moneyWords(currency) {
   const make = (options) => new Intl.NumberFormat('en-US', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', ...options });
   const small = make({}), large = make({ maximumFractionDigits: 0, minimumFractionDigits: 0 }), short = make({ notation: 'compact', maximumFractionDigits: 1, minimumFractionDigits: 0 });
-  return { full: (value) => (value !== 0 && Math.abs(value) < 100 ? small : large).format(value), short: (value) => short.format(value) };
+  return { full: (value) => (value !== 0 && Math.abs(value) < 100 ? small : large).format(value), rough: (value) => (value !== 0 && Math.abs(value) < 10 ? small : large).format(value), short: (value) => short.format(value) };
 }
 
 // data: /v1/earnings or a game's. settings: the person's. save(change) -> the settings as they are then. multi: every game.
@@ -58,7 +58,7 @@ export function earningsBlock({ data, settings, save, multi, title }) {
         codes.map((code) => h('option', { value: code, selected: code === settings.currency }, `${code}, ${nameOfCurrency(code)}`))));
     if (data.first === null) return root.replaceChildren(bar, panel(null, h('p', { class: 'note' }, 'Nothing sold yet. What you earn is here from the first sale on.')));
 
-    root.replaceChildren(bar, periods(), chart(), ahead(), ...(multi ? [byGame()] : []), steps(), payout());
+    root.replaceChildren(bar, periods(), chart(), steady(), ahead(), ...(multi ? [byGame()] : []), steps(), payout());
 
     // Today, this week, month and year
     function periods() {
@@ -100,6 +100,42 @@ export function earningsBlock({ data, settings, save, multi, title }) {
           h('div', { class: 'legend' }, h('span', { class: 'legend-item' }, h('span', { class: 'col-key is' }), 'Earned'),
             data.next ? h('span', { class: 'legend-item' }, h('span', { class: 'col-key more' }), 'Expected') : null, data.next ? h('span', { class: 'legend-item' }, h('span', { class: 'col-key range' }), 'Likely range') : null),
           h('details', { class: 'data' }, h('summary', {}, 'Show data'), table)));
+    }
+
+    // The usual day, week, month and year, how far under and over it they go, and one score for it all
+    function steady() {
+      const found = steadiness(data);
+      if (!found) return panel('How steady it is', h('p', { class: 'note' }, 'This needs two weeks of sales. It shows up here by itself.'));
+      const NAMES = { day: 'A day', week: 'A week', month: 'A month', year: 'A year' };
+      const edge = Math.min(8, 1.1 * Math.max(2, ...found.rows.flatMap((row) => [row.times, ...row.past.flatMap(({ times }) => [times, 1 / times])])));
+      const place = (times) => `${50 + 50 * Math.max(-1, Math.min(1, Math.log(times) / Math.log(edge)))}%`;
+      const scaled = (row, times) => words.rough(money(row.usual.map((value) => value * times)));
+      const from = ({ unit, tries }) => (tries >= 10 ? `from the last ${tries} ${unit}s` : tries ? `an estimate, from ${tries} ${unit}${tries > 1 ? 's' : ''} so far` : unit === 'year' ? 'a guess: no whole year yet' : `an estimate: no second ${unit} yet`);
+      const when = (period) => (period.to - period.from === 1 ? dayLabel(period.from) : `${dayLabel(period.from)} to ${dayLabel(period.to - 1)}`);
+      const ticks = [[1 / 4, '¼'], [1 / 2, '½'], [1, 'usual'], [2, '2×'], [4, '4×']].filter(([times]) => times <= edge && 1 / times <= edge);
+      const lines = (named) => ticks.map(([times, name]) => h('span', { class: `steady-line${times === 1 ? ' usual' : ''}`, style: `left: ${place(times)}` }, named ? name : null));
+      const rows = found.rows.map((row) => h('div', { class: 'steady-row' },
+        h('div', { class: 'steady-name' }, h('strong', {}, NAMES[row.unit]), h('span', {}, `about ${scaled(row, 1)}`), h('span', { class: 'note' }, from(row))),
+        h('div', { class: 'steady-band', role: 'img', 'aria-label': `${NAMES[row.unit]} is usually between ${scaled(row, 1 / row.times)} and ${scaled(row, row.times)}` },
+          lines(false),
+          h('div', { class: `steady-range${row.tries < 10 ? ' guess' : ''}`, style: `left: ${place(1 / row.times)}; right: calc(100% - ${place(row.times)})` }),
+          h('span', { class: 'steady-end', style: `right: calc(100% - ${place(1 / row.times)})` }, scaled(row, 1 / row.times)),
+          h('span', { class: 'steady-end', style: `left: ${place(row.times)}` }, scaled(row, row.times)),
+          row.past.map((period, index) => h('span', { class: `steady-dot${index === row.past.length - 1 ? ' last' : ''}`, style: `left: ${place(period.times)}`, title: `${when(period)}: ${say(period.sold)}` }))),
+        h('div', { class: 'steady-score' }, h('strong', {}, String(row.score)), h('span', {}, steadyWord(row.score)))));
+      const most = multi ? data.games.reduce((best, game) => (game.month[0] > best.month[0] ? game : best), data.games[0]) : null, part = most ? most.month[0] / data.games.reduce((sum, game) => sum + game.month[0], 0) : 0;
+      const pace = found.week >= 1.25 ? `The last 7 days were ${found.week.toFixed(1)} times the usual: it's going up, so the prediction below starts higher.` : found.week <= 0.8 ? `The last 7 days were ${Math.round(found.week * 100)}% of the usual: it's going down, so the prediction below starts lower.` : 'The last 7 days were about the usual.';
+      return stackPanel('How steady it is', h('p', { class: 'card-sub' }, 'The usual is the average of your last 30 days. The bars show where 8 out of 10 days, weeks, months and years would land around it.'),
+        h('div', { class: 'steady-all' }, h('p', { class: 'expect-value' }, `${found.score} of 100`), h('p', {}, h('strong', {}, steadyWord(found.score)), h('span', { class: 'note' }, ' All four count the same. 100 is always the same amount, 50 is typically half or twice the usual.'))),
+        h('div', { class: 'steady' },
+          h('div', { class: 'steady-row names', 'aria-hidden': 'true' }, h('div', { class: 'steady-band' }, lines(true))),
+          rows),
+        h('div', { class: 'legend' }, h('span', { class: 'legend-item' }, h('span', { class: 'steady-key range' }), 'Usual range'), h('span', { class: 'legend-item' }, h('span', { class: 'steady-key range guess' }), 'Estimated range'),
+          h('span', { class: 'legend-item' }, h('span', { class: 'steady-key dot' }), 'One that was'), h('span', { class: 'legend-item' }, h('span', { class: 'steady-key dot last' }), 'The latest')),
+        h('ul', { class: 'earn-facts' }, h('li', {}, pace), part >= 0.5 && data.games.length > 1 ? h('li', {}, `${Math.round(part * 100)}% of the last 30 days came from ${most.name}. When that game goes up or down, so does nearly everything.`) : null),
+        h('details', { class: 'data' }, h('summary', {}, 'Show data'), h('div', { class: 'table-wrap' }, h('table', {},
+          h('thead', {}, h('tr', {}, ['Length', 'Usual', 'Low end', 'High end', 'Compared', 'Score'].map((name, index) => h('th', { class: index ? 'n' : '' }, name)))),
+          h('tbody', {}, found.rows.map((row) => h('tr', {}, [NAMES[row.unit], scaled(row, 1), scaled(row, 1 / row.times), scaled(row, row.times), String(row.tries), `${row.score}, ${steadyWord(row.score).toLowerCase()}`].map((text, index) => h('td', { class: index ? 'n' : '' }, text)))))))));
     }
 
     // How much by a day, and by when an amount
