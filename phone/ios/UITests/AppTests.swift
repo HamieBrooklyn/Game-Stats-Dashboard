@@ -68,11 +68,12 @@ import XCTest
         sleep(1)
         picture("5 live")
         app.buttons["tab-more"].tap()
-        try see(app.buttons["page-people"])
+        try see(app.buttons["page-trends"])
         picture("6 more")
-        app.buttons["page-people"].tap()
-        try see(text("Anyone with a Roblox account"))
-        picture("7 people")
+        app.buttons["page-trends"].tap()
+        try see(app.webViews.otherElements.matching(NSPredicate(format: "label CONTAINS 'Trends'")).firstMatch)
+        sleep(1)
+        picture("7 trends")
         // Typing on a page, with the keyboard over it
         app.buttons["tab-more"].tap()
         app.buttons["page-setup"].tap()
@@ -82,6 +83,7 @@ import XCTest
         field.typeText("1234")
         picture("7 typing")
         app.buttons["tab-more"].tap()
+        app.swipeUp()
         app.buttons["Widgets"].tap()
         try see(app.staticTexts["On the Home Screen"])
         sleep(1)
@@ -137,13 +139,24 @@ import XCTest
         picture("widgets opened")
     }
 
-    /// One line of Edit Widget
+    /// The one on top that says exactly this (the Home Screen is still there behind Edit Widget)
+    private func top(_ label: String, _ seconds: TimeInterval) throws -> XCUIElement {
+        let all = phone.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label))
+        let end = Date.now + seconds
+        repeat {
+            if let found = all.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable }) { return found }
+            sleep(1)
+        } while .now < end
+        picture("missing")
+        print(phone.debugDescription)
+        throw Missing(what: label)
+    }
+
+    /// One line of Edit Widget: what it is on the left, what's chosen on the right
     private func choose(_ name: String, _ value: String) throws {
-        let line = phone.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN %@", name, [XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.cell.rawValue])).allElementsBoundByIndex.last { $0.isHittable }
-        guard let line else { print(phone.debugDescription); throw Missing(what: name) }
-        line.tap()
-        let choice = phone.descendants(matching: .any)[value].firstMatch
-        try see(choice, in: phone)
+        let line = try top(name, 60)
+        phone.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: phone.frame.width * 0.78, dy: line.frame.midY)).tap()
+        let choice = try top(value, 30)
         picture("widgets choosing \(name)")
         choice.tap()
         sleep(1)

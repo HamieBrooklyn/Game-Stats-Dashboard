@@ -51,6 +51,14 @@ jobs:
           path: phone/android/out/Game-Stats-Android.apk
 
   iphone:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: pages
+            tests: -only-testing:GameStatsTests -only-testing:GameStatsUITests/AppTests/test1Pages
+          - name: widgets
+            tests: -only-testing:GameStatsUITests/AppTests/test2Widgets
     runs-on: macos-26
     timeout-minutes: 45
     defaults:
@@ -61,27 +69,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: The simulator starts while the app is built
-        run: xcrun simctl boot 'iPhone 17' || true
+      # (the simulator starts after this: it takes everything the machine has)
       - run: >
           xcodebuild build-for-testing -quiet -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build
-          -destination 'platform=iOS Simulator,name=iPhone 17' STATS_HOME=http://127.0.0.1:8094
-      - run: >
-          xcodebuild test-without-building -quiet -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build
-          -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:GameStatsTests
-      - name: The app on a simulator, with a demo collector
+          -destination 'generic/platform=iOS Simulator' ARCHS=arm64 STATS_HOME=http://127.0.0.1:8094
+      - run: xcrun simctl bootstatus 'iPhone 17' -b
+      - name: On a simulator, with a demo collector
         run: |
           node ../e2e/serve.mjs > "$RUNNER_TEMP/serve.log" 2>&1 &
           for i in $(seq 60); do grep -q ready: "$RUNNER_TEMP/serve.log" && break; sleep 1; done
           xcodebuild test-without-building -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:GameStatsUITests -resultBundlePath "$RUNNER_TEMP/seen.xcresult"
+            -destination 'platform=iOS Simulator,name=iPhone 17' ${{ matrix.tests }} -resultBundlePath "$RUNNER_TEMP/seen.xcresult"
       - if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/seen.xcresult" --output-path "$RUNNER_TEMP/pictures" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pictures-iphone
-          path: ${{ runner.temp }}/pictures
+          name: pictures-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/pictures/*.png
+            ${{ runner.temp }}/pictures/manifest.json
           if-no-files-found: ignore
 
   ipa:
