@@ -15,7 +15,7 @@ import XCTest
     }
     private struct Missing: Error { var what: String }
     /// (throws, because an async test goes on after a failure, with presses that do nothing)
-    private func see(_ element: XCUIElement, _ seconds: TimeInterval = 20, in place: XCUIApplication? = nil) throws {
+    private func see(_ element: XCUIElement, _ seconds: TimeInterval = 90, in place: XCUIApplication? = nil) throws {
         if element.waitForExistence(timeout: seconds) { return }
         picture("missing")
         print((place ?? app).debugDescription)
@@ -36,7 +36,7 @@ import XCTest
     private func open(_ arguments: [String] = []) throws {
         app.launchArguments = arguments
         app.launch()
-        if app.buttons["sign-in"].waitForExistence(timeout: 3) {
+        if app.buttons["sign-in"].waitForExistence(timeout: 8) {
             app.buttons["sign-in"].tap()
             let go = phone.buttons["Continue"]
             try see(go, in: phone)

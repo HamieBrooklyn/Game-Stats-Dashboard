@@ -73,11 +73,21 @@ jobs:
       - run: >
           xcodebuild build-for-testing -quiet -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build
           -destination 'generic/platform=iOS Simulator' ARCHS=arm64 STATS_HOME=http://127.0.0.1:8094
-      - run: xcrun simctl bootstatus 'iPhone 17' -b
-      - name: On a simulator, with a demo collector
+      - name: The demo collector, and a simulator that's done with its first start
         run: |
-          node ../e2e/serve.mjs > "$RUNNER_TEMP/serve.log" 2>&1 &
+          nohup node ../e2e/serve.mjs > "$RUNNER_TEMP/serve.log" 2>&1 &
+          xcrun simctl bootstatus 'iPhone 17' -b
           for i in $(seq 60); do grep -q ready: "$RUNNER_TEMP/serve.log" && break; sleep 1; done
+          # (it goes on setting itself up for minutes, and everything in it takes a minute until then; Safari is what signs in)
+          xcrun simctl openurl 'iPhone 17' http://127.0.0.1:8094/ || true
+          for i in $(seq 48); do
+            load=$(sysctl -n vm.loadavg | awk '{ print int($2) }'); echo "$(date +%T) load $load"
+            [ "$i" -gt 6 ] && [ "$load" -lt 5 ] && break
+            sleep 10
+          done
+      - name: On a simulator
+        run: |
+          curl -fsS -o /dev/null http://127.0.0.1:8094/health
           xcodebuild test-without-building -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build \
             -destination 'platform=iOS Simulator,name=iPhone 17' ${{ matrix.tests }} -resultBundlePath "$RUNNER_TEMP/seen.xcresult"
       - if: always()
