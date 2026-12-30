@@ -205,5 +205,21 @@
       "Community": "The group's join prompt: shown, joined.",
       "Event": "The prompt for the next event: shown, said going."
     }
+  },
+  {
+    "id": "odd-game-about-sausage-dev",
+    "name": "Sausage [DEV]",
+    "universeId": 10768300138,
+    "placeId": 115000097836740,
+    "playerSave": {
+      "store": "SausageProgress_v1",
+      "key": "player_{id}"
+    },
+    "store": "Stats_v1",
+    "liveMap": "StatsLive_v1",
+    "shards": 4,
+    "journeyFunnel": "Onboarding",
+    "slot": 2,
+    "cached": true
   }
 ]
