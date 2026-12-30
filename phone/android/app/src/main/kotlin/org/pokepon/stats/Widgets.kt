@@ -169,6 +169,8 @@ class WidgetView(private val context: Context, private val kind: Kind, private v
     fun build(): RemoteViews {
         val low = size.height < 84
         val views = RemoteViews(context.packageName, if (low) R.layout.widget_low else R.layout.widget)
+        // (a launcher draws this over what was there before: what isn't said now has to go)
+        for (id in listOf(R.id.note, R.id.time, R.id.refresh, R.id.number, R.id.under, R.id.list, R.id.line)) views.setViewVisibility(id, View.GONE)
         views.color(R.id.back, "setColorFilter", back)
         views.setOnClickPendingIntent(android.R.id.background, open(numbers?.id ?: "all"))
         val name = numbers?.name ?: if (choice.game == "all" || kind == Kind.GAMES) "All games" else "Game Stats"
@@ -253,6 +255,7 @@ class WidgetView(private val context: Context, private val kind: Kind, private v
     private fun icon(views: RemoteViews, id: Int, numbers: Numbers) {
         val icon = context.stats.icons.get(numbers.icon)
         views.setViewVisibility(id, View.VISIBLE)
+        views.setInt(id, "setColorFilter", 0)
         if (icon != null) { views.setImageViewBitmap(id, icon); return }
         views.setImageViewResource(id, if (numbers.slot > 0) R.drawable.plate_small else R.drawable.mark)
         if (numbers.slot > 0) views.color(id, "setColorFilter", if (plain) Look.game(numbers.slot) else WHITE)

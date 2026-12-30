@@ -20,6 +20,19 @@
     home: HOME, version: VERSION, os: OS, phone: true, call,
     // What the app has to say. Kept until the page listens.
     tell(type, value) { if (listener) listener(type, value); else heard.push([type, value]); },
+    // Android's Back: first what's open over the page. True: there was something.
+    back() {
+      const box = [...document.querySelectorAll('dialog[open]')].at(-1);
+      if (box) {
+        if (box.dispatchEvent(new Event('cancel', { cancelable: true }))) box.close();
+        return true;
+      }
+      const chat = document.querySelector('.ct-window:not([hidden])');
+      if (!chat) return false;
+      if (!chat.contains(document.activeElement)) chat.focus();
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    },
     listen(handler) { listener = handler; for (const [type, value] of heard.splice(0)) handler(type, value); },
   };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (text) => call('copy', String(text)) } });

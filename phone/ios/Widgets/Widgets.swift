@@ -17,7 +17,8 @@ struct GameChoice: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Game"
     static let defaultQuery = Games()
     static let all = GameChoice(id: "all", name: "All games")
-    var id, name: String
+    var id: String // (each on its own line: what reads these for the phone can't take two on one)
+    var name: String
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 
     struct Games: EntityQuery {

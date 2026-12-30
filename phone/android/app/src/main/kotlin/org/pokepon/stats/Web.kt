@@ -22,6 +22,11 @@ import java.net.URLDecoder
 
 private const val ORIGIN = "http://stats.localhost" // a name that's always this phone; nothing of it reaches the network
 
+private const val OLD = """<!doctype html><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark">
+<style>body{font:16px/1.5 sans-serif;margin:24px;background:#dfe3e6;color:#1b2024}a{color:inherit;font-weight:600}@media(prefers-color-scheme:dark){body{background:#181b1f;color:#eef1f3}}</style>
+<h2>This page needs a newer Android System WebView</h2><p>It's the part of Android that shows pages in apps, and it's updated in Google Play. The first screen and your widgets work without it.</p>
+<p><a href="https://play.google.com/store/apps/details?id=com.google.android.webview">Update it in Google Play</a></p>"""
+
 /** The dashboard's own pages (../../site), served from the phone. What they ask for goes through [Server]. */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
 class Web(private val activity: MainActivity, private val server: Server) : WebView(activity) {
@@ -31,6 +36,8 @@ class Web(private val activity: MainActivity, private val server: Server) : WebV
     private var next: String? = null // where to go once the page is up
     private var up = false
     var files: ValueCallback<Array<Uri>>? = null
+    /** Google Play keeps the webview new; on a phone where it couldn't, the pages can't be drawn */
+    private val old = (Regex("Chrome/(\\d+)").find(settings.userAgentString)?.groupValues?.get(1)?.toInt() ?: 999) < 123 // (light-dark() in their CSS)
 
     init {
         settings.javaScriptEnabled = true
@@ -52,6 +59,9 @@ class Web(private val activity: MainActivity, private val server: Server) : WebV
 
     fun tell(what: String, value: String) = evaluateJavascript("window.STATS_APP?.tell(${JSONObject.quote(what)}, ${JSONObject.quote(value)})", null)
 
+    /** Closes what's open over the page, if anything is, and says whether */
+    fun closesSomething(then: (Boolean) -> Unit) = evaluateJavascript("window.STATS_APP?.back()") { then(it == "true") }
+
     // --- What the page asks for. On the webview's own threads. ---
 
     private fun respond(request: WebResourceRequest): WebResourceResponse? {
@@ -66,6 +76,7 @@ class Web(private val activity: MainActivity, private val server: Server) : WebV
             val page = activity.assets.open("site/page.js").use { String(it.readBytes()) }
             return response(Reply(200, mapOf("content-type" to "text/javascript"), "{\n$values$page}\n".toByteArray()))
         }
+        if (path == "/" && old) return response(Reply(200, mapOf("content-type" to "text/html"), OLD.toByteArray()))
         server.site.get(path)?.let { (body, kind) -> return response(Reply(200, mapOf("content-type" to kind), body)) }
         if (path == "/auth/options") return response(Reply.json(200, JSONObject().put("roblox", true)))
         if (path.startsWith("/app/")) {

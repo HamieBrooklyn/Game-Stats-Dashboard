@@ -107,8 +107,10 @@ class MainActivity : Activity() {
             keys = insets.getInsets(WindowInsets.Type.ime()).bottom
         } else @Suppress("DEPRECATION") {
             left = insets.systemWindowInsetLeft; top = insets.systemWindowInsetTop; right = insets.systemWindowInsetRight
-            bottom = insets.stableInsetBottom
-            keys = insets.systemWindowInsetBottom.takeIf { it > bottom } ?: 0
+            // (before Android 11 the keyboard and the system's bar are one number; no bar is this high)
+            val below = insets.systemWindowInsetBottom
+            keys = if (below > dp(110)) below else 0
+            bottom = if (keys > 0) 0 else below
         }
         root.setPadding(left, top, right, if (keys > 0) keys else 0)
         bar.setPadding(dp(6), dp(5), dp(6), dp(5) + bottom)
@@ -200,8 +202,12 @@ class MainActivity : Activity() {
     private fun back(): Boolean {
         if (more != null) { closeMore(); return true }
         if (server.session == null || tab == Tab.NOW) return false
-        if (steps > 0 && web?.canGoBack() == true) { steps -= 2; if (steps < -1) steps = -1; web?.goBack() } else choose(Tab.NOW)
+        // (a box or the chat over the page closes first)
+        web?.closesSomething { closed -> if (!closed && tab != Tab.NOW) pageBack() } ?: pageBack()
         return true
+    }
+    private fun pageBack() {
+        if (steps > 0 && web?.canGoBack() == true) { steps -= 2; if (steps < -1) steps = -1; web?.goBack() } else choose(Tab.NOW)
     }
     @SuppressLint("GestureBackNavigation") @Deprecated("For before Android 13") override fun onBackPressed() { if (!back()) @Suppress("DEPRECATION") super.onBackPressed() }
 
