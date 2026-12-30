@@ -10,6 +10,7 @@
 // - The Mac and Windows app (app/): it opens /auth/app in the browser, the person signs in with Roblox as always, and the
 //   browser hands the app a code on 127.0.0.1 that only works together with the app's own secret half (PKCE). The app's
 //   token lasts longer and is only ever a Bearer header; its pages get a short one, like the owner's secret gives.
+//   The phone app (phone/) does the same with `to=phone`: the browser opens gamestats://signed-in instead of 127.0.0.1.
 
 import crypto from 'node:crypto';
 import { nameApart } from './cached.js';
@@ -194,7 +195,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
   }
 
   // --- Sign in with Roblox ---
-  // app: { challenge, port, state } when it's the app signing in (appLogin)
+  // app: { challenge, port (null: the phone app), state } when it's the app signing in (appLogin)
   function startLogin(request, invite, app = null) {
     if (!robloxReady) return { location: '/?auth_error=not_configured' };
     for (const [state, entry] of pending) if (now() - entry.at > LOGIN_TTL) pending.delete(state);
@@ -237,7 +238,7 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
     const entry = pending.get(state);
     pending.delete(state);
     if (!entry || now() - entry.at > LOGIN_TTL || parseCookies(request.headers.cookie).gs_login !== state) return fail('expired');
-    if (entry.app) front = `http://127.0.0.1:${entry.app.port}/signed-in?state=${entry.app.state}&`;
+    if (entry.app) front = `${entry.app.port ? `http://127.0.0.1:${entry.app.port}/` : 'gamestats://'}signed-in?state=${entry.app.state}&`;
     if (url.searchParams.get('error')) return fail('denied');
     const code = url.searchParams.get('code');
     if (!code) return fail('denied');
@@ -276,8 +277,8 @@ export function createAuth({ db, games: ours, pushed = [], secret, oauth = {}, l
 
   // --- The app ---
   function appLogin(request, params) {
-    const app = { challenge: params.get('challenge') || '', port: Number(params.get('port')), state: params.get('state') || '' };
-    if (!/^[\w-]{43}$/.test(app.challenge) || !/^[\w-]{16,64}$/.test(app.state) || !Number.isInteger(app.port) || app.port < 1024 || app.port > 65535) return { location: '/?auth_error=failed' };
+    const app = { challenge: params.get('challenge') || '', port: params.get('to') === 'phone' ? null : Number(params.get('port')), state: params.get('state') || '' };
+    if (!/^[\w-]{43}$/.test(app.challenge) || !/^[\w-]{16,64}$/.test(app.state) || (app.port !== null && (!Number.isInteger(app.port) || app.port < 1024 || app.port > 65535))) return { location: '/?auth_error=failed' };
     return startLogin(request, '', app);
   }
 

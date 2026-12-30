@@ -1,7 +1,17 @@
-// In the Mac and Windows app (app/) the pages are these same ones, served from the computer itself. This is all that's
-// different there; in a browser APP is null and nothing here does anything. What the app offers: app/src/page.js.
+// In the Mac and Windows app (app/) and the phone app (phone/) the pages are these same ones, served from the device
+// itself. This is all that's different there; in a browser APP is null and nothing here does anything. What an app offers:
+// app/src/page.js and phone/page.js.
 
 export const APP = window.STATS_APP || null;
+
+// On a phone the app has the bar at the bottom, so it's told what's open and which pages there are: { page, game, pages }
+let told = '';
+export function tellPhone(what) {
+  if (!APP?.phone) return;
+  const text = JSON.stringify(what);
+  if (text !== told) APP.call('page', what).catch(() => {});
+  told = text;
+}
 
 // The website's own address, for links to send to people: in the app the page's address is only this computer's
 export const HOME = APP?.home || `${location.origin}${location.pathname}`.replace(/\/(index\.html)?$/, '');

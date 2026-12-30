@@ -402,3 +402,10 @@ body.on-board .notice { bottom: auto; top: 66px; }
 
 .feedback-top { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
 .feedback .icon-button { opacity: .5; } .feedback:hover .icon-button, .feedback .icon-button:focus-visible { opacity: 1; }
+
+/* In the phone app the bar at the bottom is the app's own, under the page */
+[data-app="phone"] .pages { display: none !important; }
+[data-app="phone"] .content { padding-bottom: 76px; }
+[data-app="phone"] .notice { bottom: 14px; }
+[data-app="phone"] body:not(.on-board) .ct-root:not(.open) { bottom: 12px; }
+[data-app="phone"] body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }

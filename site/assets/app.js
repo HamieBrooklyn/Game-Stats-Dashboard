@@ -20,7 +20,7 @@ import { plansPage, newPlan } from './plan.js';
 import { openBoard } from './canvas.js';
 import { createTrends, addToPlan, draggable } from './trends.js';
 import { iconButton } from './planui.js';
-import { APP, HOME, SAVED, isOffline, appPass, renewPass, pathOf, warm, warmOnHover } from './native.js';
+import { APP, HOME, SAVED, isOffline, appPass, renewPass, pathOf, warm, warmOnHover, tellPhone } from './native.js';
 
 window.statsStarted?.(); // every file is here (boot.js)
 
@@ -353,6 +353,7 @@ function syncShell() {
     ? [gameMark(game, 32), h('span', {}, nameOf(game))]
     : [h('span', { class: 'all-mark', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')), h('span', {}, 'All games')]),
   h('span', { class: 'phone-count' }, format((game && aboutGames() ? game.online : state.online) ?? null, 'int')));
+  tellPhone({ page: state.page, game: aboutGames() ? state.game : 'all', board: Boolean(state.board), pages: me ? [...pages.querySelectorAll('a[data-page]')].filter((link) => !link.hidden).map((link) => link.dataset.page) : [], theme: localStorage.getItem('theme') || 'system' });
   openRail.setAttribute('aria-label', `Choose a game. Now: ${game ? nameOf(game) : 'all games'}`);
 }
 
@@ -1051,7 +1052,7 @@ function warmAround() {
   ]);
 }
 if (APP) {
-  document.documentElement.dataset.app = APP.os;
+  document.documentElement.dataset.app = APP.phone ? 'phone' : APP.os;
   warmOnHover(rangeQuery);
   let redraw = null;
   const heard = {
@@ -1209,6 +1210,7 @@ function applyTheme(theme) {
 themeButton.addEventListener('click', () => {
   const order = ['system', 'light', 'dark'];
   applyTheme(order[(order.indexOf(localStorage.getItem('theme') || 'system') + 1) % order.length]);
+  syncShell(); // (the phone app takes the same theme)
 });
 applyTheme(localStorage.getItem('theme') || 'system');
 

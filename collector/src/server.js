@@ -9,7 +9,8 @@
 //   (saveBenchmarks) and highly engaged players (saveEngaged), moving a game in or out of the cache (setCached),
 //   and ad delivery controls.
 // - /auth/app*: the Mac and Windows app (app/) signing in and renewing. /app/site.json: the site's files, which the app
-//   keeps a copy of. /v1/now: only who's playing, for its menu bar and tray.
+//   keeps a copy of. /v1/now: only who's playing, for its menu bar and tray. /v1/glance: the last 24 hours in a few KB,
+//   for the phone app's first screen and its widgets (phone/).
 // - CORS allows only the dashboard's own origin(s) (ALLOWED_ORIGINS) and the app's pages.
 // - /v1/live (a socket), /v1/plan/* and /v1/trends*: planning boards, chat and the Trends page (plan.js, planhttp.js).
 // - GET /health says whether collection works (no numbers), for watchdogs on the Mac itself: requests that
@@ -142,6 +143,26 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
       nows.set(view, { json, etag: `"${crypto.createHash('sha1').update(json).digest('base64url')}"` });
     }
     return nows.get(view);
+  }
+  // What the phone app's first screen and widgets show, from the same overview. The lines have a point per half hour.
+  const glances = new WeakMap(); // the overview -> { json, etag }
+  const thin = (values) => {
+    const step = Math.max(1, Math.round((values.length - 1) / 48)), kept = [];
+    for (let index = values.length - 1; index >= 0; index -= step) kept.unshift(values[index] === null ? null : Math.round(values[index]));
+    return kept;
+  };
+  function glanceOf(view) {
+    if (!glances.has(view)) {
+      const { at, kpis, online, games: list } = JSON.parse(view.json);
+      const lines = new Map((online?.series || []).map((line) => [line.Name, thin(line.Values)]));
+      const numbers = (from) => ({ online: from?.online ?? null, newPlayers: from?.newPlayers ?? null, avgSession: from?.avgSession ?? null, robux: from?.robux ?? null, d1: from?.d1 ?? null });
+      const json = JSON.stringify({
+        at, ...numbers(kpis), players: kpis?.playersSummed ?? null, line: thin(online?.total || []),
+        games: list.map((game) => ({ id: game.id, name: game.name, slot: game.slot || 1, icon: game.icon || null, ...numbers(game), players: game.players ?? null, line: lines.get(game.name) || [] })),
+      });
+      glances.set(view, { json, etag: `"${crypto.createHash('sha1').update(json).digest('base64url')}"` });
+    }
+    return glances.get(view);
   }
   const bearer = (request) => /^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1] || '';
   const isJson = (request) => /^application\/json/.test(request.headers['content-type'] || '');
@@ -418,10 +439,10 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
         }
       }
       if (request.method !== 'GET') return send(response, 404, { error: 'not found' }, cors);
-      const now = url.pathname === '/v1/now';
-      let view = await (now ? getView('/v1/overview', new URLSearchParams('range=24h'), who) : getView(url.pathname, url.searchParams, who));
+      const small = { '/v1/now': nowOf, '/v1/glance': glanceOf }[url.pathname];
+      let view = await (small ? getView('/v1/overview', new URLSearchParams('range=24h'), who) : getView(url.pathname, url.searchParams, who));
       if (!view) return send(response, 404, { error: 'not found' }, cors);
-      if (now) view = nowOf(view);
+      if (small) view = small(view);
       if (unchanged(request, view.etag)) return send(response, 304, undefined, { ...cors, ETag: view.etag });
       return send(response, 200, view.json, { ...cors, ETag: view.etag, 'Access-Control-Expose-Headers': 'ETag' });
     } catch (error) {

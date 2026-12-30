@@ -16,6 +16,7 @@ const SECRET = 'a-long-enough-secret-for-tests-123';
 const sha = (text, as = 'base64url') => crypto.createHash('sha256').update(text).digest(as);
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)));
 
+const DAY = Array.from({ length: 289 }, (_, index) => index); // online, every 5 minutes
 async function setup(t) {
   // Roblox, as far as this needs it: whoever comes back is user 42
   const roblox = http.createServer((request, response) => {
@@ -31,7 +32,7 @@ async function setup(t) {
   const db = openDatabase(path.join(dir, 'stats.db'));
   let time = Date.now();
   const auth = createAuth({ db, games: [], secret: SECRET, now: () => time, oauth: { clientId: 'c', clientSecret: 's', publicUrl: 'https://stats.example', base: apis } });
-  const view = { json: JSON.stringify({ at: 5, kpis: { online: 12 }, games: [{ id: 'cars', name: 'Cars', online: 12, spark: [1, 2] }, { id: 'farm', name: 'Farm' }] }), etag: '"v"' };
+  const view = { json: JSON.stringify({ at: 5, kpis: { online: 12, playersSummed: 40 }, online: { total: DAY, series: [{ Name: 'Cars', Values: DAY }] }, games: [{ id: 'cars', name: 'Cars', online: 12, players: 40, newPlayers: 3, spark: [1, 2] }, { id: 'farm', name: 'Farm' }] }), etag: '"v"' };
   const server = createServer({ auth, siteDir, allowedOrigins: [], getView: (pathname, params, who) => (who && pathname === '/v1/overview' && params.get('range') === '24h' ? view : null), health: () => ({ ok: true }), log: () => {} });
   const base = await listen(server);
   t.after(() => { server.close(); roblox.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -99,6 +100,23 @@ test("who's playing now, in a few bytes", async (t) => {
   const etag = answer.headers.get('etag');
   assert.equal((await get('/v1/now', { ...headers, 'If-None-Match': etag })).status, 304);
   assert.equal((await get('/v1/now', { ...headers, 'If-None-Match': `W/${etag}` })).status, 304, 'also as Cloudflare sends it back');
+});
+
+test("the phone app: back to its own address, and a day in a few numbers", async (t) => {
+  const { auth, post, get, signIn, verifier } = await setup(t);
+  const back = await signIn({ to: 'phone', port: '' });
+  assert.match(back, /^gamestats:\/\/signed-in\?state=state-of-the-app-1&code=[\w-]+$/);
+  assert.equal((await post('/auth/app/token', { code: new URL(back).searchParams.get('code'), verifier })).status, 200);
+  assert.equal(await signIn({ to: 'somewhere', port: '' }), '/?auth_error=failed');
+
+  const headers = { Authorization: `Bearer ${auth.ownerSession().token}` };
+  assert.equal((await get('/v1/glance')).status, 401);
+  const answer = await get('/v1/glance', headers);
+  const glance = await answer.json();
+  assert.deepEqual([glance.at, glance.online, glance.players, glance.line.length, glance.line.at(-1)], [5, 12, 40, 49, 288]);
+  assert.deepEqual(glance.games[0], { id: 'cars', name: 'Cars', slot: 1, icon: null, online: 12, newPlayers: 3, avgSession: null, robux: null, d1: null, players: 40, line: glance.line });
+  assert.deepEqual(glance.games[1].line, [], 'no samples: no line');
+  assert.equal((await get('/v1/glance', { ...headers, 'If-None-Match': answer.headers.get('etag') })).status, 304);
 });
 
 test("the list of the site's files matches what's served, and the app's pages may call", async (t) => {
