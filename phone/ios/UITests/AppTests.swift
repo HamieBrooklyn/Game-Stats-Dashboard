@@ -128,7 +128,7 @@ import XCTest
     }
 
     /// A dialog and a board, which come down to the bar
-    func test1Boards() async throws {
+    func test3Boards() async throws {
         try await connection("mend")
         try open()
         app.buttons["tab-overview"].tap()
