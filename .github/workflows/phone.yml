@@ -105,3 +105,24 @@ jobs:
         with:
           name: Game-Stats-iPhone.ipa
           path: phone/ios/out/Game-Stats-iPhone.ipa
+
+  release:
+    needs: [android, iphone, ipa]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Game-Stats-*
+          merge-multiple: true
+          path: out
+      - name: A release, if this version has none yet
+        run: |
+          version="$(sed -n 's/^MARKETING_VERSION = //p' phone/version.xcconfig)"
+          if gh release view "phone-v$version" >/dev/null 2>&1; then echo "phone-v$version is out already"; exit 0; fi
+          # (not "the latest": that link is the Mac and Windows app's)
+          gh release create "phone-v$version" out/* --latest=false --target "$GITHUB_SHA" --title "Game Stats for phones $version" --notes-file phone/RELEASE.md
+        env:
+          GH_TOKEN: ${{ github.token }}

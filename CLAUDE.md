@@ -44,6 +44,17 @@ from other computers, never on the Mac that runs it, and a broken build is fine 
 - In the app a page's address is only that computer's: links to send to people use `HOME` (`site/assets/native.js`), never
   `location.origin`. A new page needs its path in `pathOf` there to be fetched ahead.
 
+## The phone apps
+
+- `phone/` shows these same pages on Android (Kotlin) and iPhone (Swift), with a first screen and widgets of their own
+  (see phone/README.md). No libraries in either. A change to `site/` reaches them by itself; a change to `phone/` needs a
+  higher `MARKETING_VERSION` in `phone/version.xcconfig` to be released.
+- What the app talks to the collector with is written three times: `app/src/server.rs`, `Server.kt`, `Server.swift`. Change
+  one, change all. The widgets and first screens read `GET /v1/glance` (`glanceOf` in `collector/src/server.js`): add to it,
+  never take away or rename, older apps still read it.
+- A new page needs a name in `PAGES` (`MainActivity.kt`) and, when it isn't just the page's name with a capital, in `names`
+  (`Main.swift`). Check pages at a phone's width.
+
 ## Never block the collector
 
 One slow thing in the collector's own thread stops everything: pages, sign-in, friends' stats coming in. Anything that

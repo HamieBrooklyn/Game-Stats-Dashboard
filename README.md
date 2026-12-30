@@ -180,6 +180,8 @@ https://stats.pokepon.org (or http://127.0.0.1:8090 on the Mac).
 
 Or the **app for Mac and Windows**: [download it](https://github.com/HamieBrooklyn/Game-Stats-Dashboard/releases/latest). It opens with the last numbers at once and keeps who's playing in the menu bar or tray. See [app/README.md](app/README.md).
 
+Or the **app for Android and iPhone**, with widgets: [download it](https://github.com/HamieBrooklyn/Game-Stats-Dashboard/releases?q=phone-v). See [phone/README.md](phone/README.md).
+
 ## Sign in with Roblox, invites and permissions
 
 - **Who gets in:** anyone with a Roblox account, while **Anyone with a Roblox account** is on (**People**; it is by default). They see nothing until they add a game or you tick some for them. Turn it off and new people need an invite: a link you make on **People** (or `node scripts/invite.js` on the Mac) that works once and expires in 7 days. Removing someone signs them out at once and keeps them out until you let them back in. **Roblox's limit:** an app Roblox hasn't reviewed can only be used by 10 people; ask for a review in the Creator Dashboard for more.

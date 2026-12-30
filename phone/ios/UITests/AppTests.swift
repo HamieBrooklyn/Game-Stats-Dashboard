@@ -13,11 +13,19 @@ import XCTest
         (picture.name, picture.lifetime) = (name, .keepAlways)
         add(picture)
     }
-    private func see(_ element: XCUIElement, _ seconds: TimeInterval = 20, line: UInt = #line) {
+    private struct Missing: Error { var what: String }
+    /// (throws, because an async test goes on after a failure, with presses that do nothing)
+    private func see(_ element: XCUIElement, _ seconds: TimeInterval = 20, in place: XCUIApplication? = nil) throws {
         if element.waitForExistence(timeout: seconds) { return }
         picture("missing")
-        print(app.debugDescription)
-        XCTFail("not there: \(element)", line: line)
+        print((place ?? app).debugDescription)
+        throw Missing(what: "\(element)")
+    }
+    private func text(_ part: String) -> XCUIElement { app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", part)).firstMatch }
+    /// The demo's milestones, each with a button to close it
+    private func cheer() {
+        let close = app.webViews.buttons.matching(NSPredicate(format: "label ENDSWITH '!'")).firstMatch
+        for _ in 0..<6 where close.waitForExistence(timeout: 1.5) { close.tap() }
     }
     private func connection(_ what: String) async throws {
         var request = URLRequest(url: URL(string: "http://127.0.0.1:8094/\(what)")!)
@@ -25,90 +33,135 @@ import XCTest
         _ = try await URLSession.shared.data(for: request)
     }
     /// Signed in, whatever was before
-    private func open(_ arguments: [String] = []) {
+    private func open(_ arguments: [String] = []) throws {
         app.launchArguments = arguments
         app.launch()
         if app.buttons["sign-in"].waitForExistence(timeout: 3) {
             app.buttons["sign-in"].tap()
             let go = phone.buttons["Continue"]
-            see(go)
+            try see(go, in: phone)
             go.tap()
         }
-        see(app.staticTexts["total"])
+        try see(app.staticTexts["total"])
     }
 
     func test1Pages() async throws {
         try await connection("mend")
         app.launch()
-        see(app.buttons["sign-in"])
+        try see(app.buttons["sign-in"])
         picture("1 sign in")
-        open()
+        try open()
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'playing now.'")).firstMatch
-        see(row)
+        try see(row)
         picture("2 now")
 
         row.tap()
-        see(app.webViews.staticTexts["Playing now"].firstMatch)
-        sleep(2)
+        try see(text("Last 7 days"))
+        cheer()
         picture("3 a game")
         app.buttons["tab-money"].tap()
-        see(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'robux'")).firstMatch)
+        try see(text("Robux"))
         sleep(1)
         picture("4 money")
         app.buttons["tab-live"].tap()
-        sleep(2)
+        try see(text("server"))
+        sleep(1)
         picture("5 live")
         app.buttons["tab-more"].tap()
-        see(app.buttons["page-people"])
+        try see(app.buttons["page-people"])
         picture("6 more")
         app.buttons["page-people"].tap()
-        see(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sam'")).firstMatch)
+        try see(text("Anyone with a Roblox account"))
         picture("7 people")
+        // Typing on a page, with the keyboard over it
+        app.buttons["tab-more"].tap()
+        app.buttons["page-setup"].tap()
+        let field = app.webViews.textFields.firstMatch
+        try see(field)
+        field.tap()
+        field.typeText("1234")
+        picture("7 typing")
         app.buttons["tab-more"].tap()
         app.buttons["Widgets"].tap()
-        see(app.staticTexts["On the Home Screen"])
+        try see(app.staticTexts["On the Home Screen"])
         sleep(1)
         picture("8 about widgets")
         app.swipeDown(velocity: .fast)
+        XCUIDevice.shared.appearance = .dark
+        app.buttons["tab-now"].tap()
+        sleep(1)
+        picture("8 dark")
+        XCUIDevice.shared.appearance = .light
 
         // Without a connection: the last numbers, and it says so
         app.terminate()
         try await connection("cut")
         app.launch()
-        see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Offline'")).firstMatch)
+        try see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Offline'")).firstMatch)
         picture("9 offline")
         try await connection("mend")
-        see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Updated'")).firstMatch, 40)
+        try see(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Updated'")).firstMatch, 40)
     }
 
     func test2Widgets() async throws {
         try await connection("mend")
-        open()
+        try open()
         XCUIDevice.shared.press(.home)
         sleep(1)
         for (index, name) in ["Playing now", "Numbers", "Game list"].enumerated() { try add(name, index) }
         sleep(6)
         picture("widgets")
-        // Pressing a game in the list opens it
-        let list = phone.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'playing now' AND identifier CONTAINS[c] 'stats'")).firstMatch
-        if list.exists { print(list.debugDescription) }
-        print(phone.debugDescription)
+        // Its own game and look
+        let widget = phone.icons.matching(NSPredicate(format: "value == 'Widget'")).element(boundBy: 2)
+        widget.press(forDuration: 1.3)
+        try see(phone.buttons["Edit Widget"], in: phone)
+        phone.buttons["Edit Widget"].tap()
+        sleep(2)
+        picture("widgets edit")
+        try choose("Game", "Cut The Chocolate")
+        try choose("Look", "Game's colour")
+        picture("widgets edited")
+        XCUIDevice.shared.press(.home)
+        sleep(4)
+        XCUIDevice.shared.appearance = .dark
+        sleep(2)
+        picture("widgets dark")
+        XCUIDevice.shared.appearance = .light
+        // The arrow, and pressing a game in the list opens it
+        phone.buttons["Update now"].firstMatch.tap()
+        sleep(3)
+        picture("widgets updated")
+        phone.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cut The Chocolate'")).firstMatch.tap()
+        try see(text("Last 7 days"))
+        XCTAssertTrue(app.buttons["tab-overview"].isSelected)
+        picture("widgets opened")
+    }
+
+    /// One line of Edit Widget
+    private func choose(_ name: String, _ value: String) throws {
+        let line = phone.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@ AND elementType IN %@", name, [XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.cell.rawValue])).allElementsBoundByIndex.last { $0.isHittable }
+        guard let line else { print(phone.debugDescription); throw Missing(what: name) }
+        line.tap()
+        let choice = phone.descendants(matching: .any)[value].firstMatch
+        try see(choice, in: phone)
+        picture("widgets choosing \(name)")
+        choice.tap()
+        sleep(1)
     }
 
     private func add(_ name: String, _ index: Int) throws {
         // An empty place, then Edit, Add Widget
         phone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76)).press(forDuration: 1.6)
         let edit = phone.buttons["Edit"]
-        see(edit)
+        try see(edit, in: phone)
         edit.tap()
         phone.buttons["Add Widget"].firstMatch.tap()
         let search = phone.searchFields.firstMatch
-        see(search)
+        try see(search, in: phone)
         search.tap()
         search.typeText("Game Stats")
         sleep(2)
         picture("gallery \(index)")
-        print(phone.debugDescription)
         let found = phone.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Game Stats'")).allElementsBoundByIndex.last { $0.isHittable && $0.elementType != .searchField }
         try XCTUnwrap(found).tap()
         sleep(2)
