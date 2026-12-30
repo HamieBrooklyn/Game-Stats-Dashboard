@@ -221,5 +221,28 @@
     "journeyFunnel": "Onboarding",
     "slot": 2,
     "devOf": "odd-game-about-sausage"
+  },
+  {
+    "id": "alien-dbd-game",
+    "name": "Alien DBD Game",
+    "universeId": 10797507504,
+    "placeId": 138064546377640,
+    "playerSave": {
+      "store": "PlayerSave_v1",
+      "key": "Player_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "journeyFunnel": "Session",
+    "slot": 10,
+    "cached": true,
+    "funnelNotes": {
+      "Session": "How long a new player's first session lasts: joined, then 2, 5, 10, 20 and 30 minutes. The journey funnel until the game has a real journey.",
+      "Favorite": "Roblox's favorite prompt: came up, said yes.",
+      "Remind": "Our notification card shown, Roblox's notification question after it, and coming back through one of our notifications. Off until the game has something to come back for.",
+      "Community": "The community join prompt: shown, joined. Only in a group-owned game, so empty while this one is owned by an account.",
+      "Event": "The prompt for the next event: shown, going."
+    }
   }
 ]
