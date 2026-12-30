@@ -1,0 +1,575 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		AC863F346E618F9A959B5C95 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+		A6156EA9D66FEF24E87E841F /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		FA07652CB6A5517C5DFFB407 /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		90792DE52961C34118F976EB /* Tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		DA8E89FDB14D2672CA7902B1 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		0DE81C7789AA56ACAA250E4F /* MonaSans.ttf */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			name = "MonaSans.ttf";
+			path = "../font/MonaSans.ttf";
+			sourceTree = "<group>";
+		};
+		9515CC2F4F4684CC9E7A3A7E /* version.xcconfig */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xcconfig;
+			name = "version.xcconfig";
+			path = "../version.xcconfig";
+			sourceTree = "<group>";
+		};
+		719DE4041F32815E84C088A1 /* App-Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			name = "App-Info.plist";
+			path = "Config/App-Info.plist";
+			sourceTree = "<group>";
+		};
+		548911B55865AEE3B276C66B /* Widgets-Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			name = "Widgets-Info.plist";
+			path = "Config/Widgets-Info.plist";
+			sourceTree = "<group>";
+		};
+		977C2E9E5BABBF5D390DA982 /* GameStats.entitlements */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.entitlements;
+			name = "GameStats.entitlements";
+			path = "Config/GameStats.entitlements";
+			sourceTree = "<group>";
+		};
+		37EC29E36DE11A86D34CD9D7 /* GameStats.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = GameStats.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		650E0400CD0C71D9577C8B89 /* GameStatsWidgets.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.app-extension";
+			includeInIndex = 0;
+			path = GameStatsWidgets.appex;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		15EA6BA02A0B340B8BA05B81 /* GameStatsTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = GameStatsTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		CADCD6D0A1C80FF4E8D230E2 /* GameStatsUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = GameStatsUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		068F80C7519D0528FB08E821 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				37EC29E36DE11A86D34CD9D7 /* GameStats.app */,
+				650E0400CD0C71D9577C8B89 /* GameStatsWidgets.appex */,
+				15EA6BA02A0B340B8BA05B81 /* GameStatsTests.xctest */,
+				CADCD6D0A1C80FF4E8D230E2 /* GameStatsUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FA03EB688AD8AA1DB593D33D /* Root */ = {
+			isa = PBXGroup;
+			children = (
+				AC863F346E618F9A959B5C95 /* App */,
+				A6156EA9D66FEF24E87E841F /* Shared */,
+				FA07652CB6A5517C5DFFB407 /* Widgets */,
+				90792DE52961C34118F976EB /* Tests */,
+				DA8E89FDB14D2672CA7902B1 /* UITests */,
+				0DE81C7789AA56ACAA250E4F /* MonaSans.ttf */,
+				9515CC2F4F4684CC9E7A3A7E /* version.xcconfig */,
+				719DE4041F32815E84C088A1 /* App-Info.plist */,
+				548911B55865AEE3B276C66B /* Widgets-Info.plist */,
+				977C2E9E5BABBF5D390DA982 /* GameStats.entitlements */,
+				068F80C7519D0528FB08E821 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		BB1503687F1D93DB5CAC96E4 /* font in GameStats */ = {
+			isa = PBXBuildFile;
+			fileRef = 0DE81C7789AA56ACAA250E4F /* MonaSans.ttf */;
+		};
+		17568990DAB6109CF4BFF1B5 /* font in GameStatsWidgets */ = {
+			isa = PBXBuildFile;
+			fileRef = 0DE81C7789AA56ACAA250E4F /* MonaSans.ttf */;
+		};
+		0CA694C3EAF8D87B47C405A5 /* widgets in app */ = {
+			isa = PBXBuildFile;
+			fileRef = 650E0400CD0C71D9577C8B89 /* GameStatsWidgets.appex */;
+			settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); };
+		};
+		F2BC2574200703AA80EF2C40 /* Embed widgets */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				0CA694C3EAF8D87B47C405A5 /* widgets in app */,
+			);
+			name = "Embed widgets";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		99C262E5DAE182594C0EC867 /* Copy the site */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Copy the site";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\n# The dashboard's own files, so the app opens before it has ever been online\nto=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/site\"\nrm -rf \"$to\"\nmkdir -p \"$to\"\ncp \"$SRCROOT/../../site/index.html\" \"$SRCROOT/../page.js\" \"$to/\"\ncp -R \"$SRCROOT/../../site/assets\" \"$to/assets\"\n";
+		};
+		4A82E8A0F3530FA707F49670 /* project Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9515CC2F4F4684CC9E7A3A7E /* version.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				STATS_HOME = "https://stats.pokepon.org";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Debug;
+		};
+		1A0FDD1B8F0357F6959505AB /* project Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9515CC2F4F4684CC9E7A3A7E /* version.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				STATS_HOME = "https://stats.pokepon.org";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		C46B38853C08B407E53E88D9 /* project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4A82E8A0F3530FA707F49670 /* project Debug */,
+				1A0FDD1B8F0357F6959505AB /* project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CCE3B929F65D9E1A68E9C638 /* GameStats Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/GameStats.entitlements;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = "Config/App-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		2FD3803E1BC8E6C4ADB3270A /* GameStats Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/GameStats.entitlements;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = "Config/App-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		D6B84A6D6F3AFA74BFB096F8 /* GameStats configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CCE3B929F65D9E1A68E9C638 /* GameStats Debug */,
+				2FD3803E1BC8E6C4ADB3270A /* GameStats Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		801FEDF1D8363779EA4F675C /* GameStats sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B44A2ADFC8AA91355C09542D /* GameStats frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8EEB361DEA455D5F3AC24A95 /* GameStats resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB1503687F1D93DB5CAC96E4 /* font in GameStats */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E148D5ECD4BF16BC799140C /* GameStats proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9E727FDD3AEC8274F4668544 /* Project */;
+			proxyType = 1;
+			remoteGlobalIDString = 76D3C50554EBADF2E0B5DD05;
+			remoteInfo = GameStatsWidgets;
+		};
+		594C3181EF912EA193012E31 /* GameStats needs GameStatsWidgets */ = {
+			isa = PBXTargetDependency;
+			target = 76D3C50554EBADF2E0B5DD05 /* GameStatsWidgets */;
+			targetProxy = 5E148D5ECD4BF16BC799140C /* GameStats proxy */;
+		};
+		F96DEA9805BA44B1BCC8E362 /* GameStats */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D6B84A6D6F3AFA74BFB096F8 /* GameStats configurations */;
+			buildPhases = (
+				801FEDF1D8363779EA4F675C /* GameStats sources */,
+				B44A2ADFC8AA91355C09542D /* GameStats frameworks */,
+				8EEB361DEA455D5F3AC24A95 /* GameStats resources */,
+				99C262E5DAE182594C0EC867 /* Copy the site */,
+				F2BC2574200703AA80EF2C40 /* Embed widgets */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				594C3181EF912EA193012E31 /* GameStats needs GameStatsWidgets */,
+			);
+			fileSystemSynchronizedGroups = (
+				AC863F346E618F9A959B5C95 /* App */,
+				A6156EA9D66FEF24E87E841F /* Shared */,
+			);
+			name = GameStats;
+			productName = GameStats;
+			productReference = 37EC29E36DE11A86D34CD9D7 /* GameStats.app */;
+			productType = "com.apple.product-type.application";
+		};
+		FEDF2240FAC1E5B6A11ED7C7 /* GameStatsWidgets Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/GameStats.entitlements;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		6EC0AD30FD6C6D5BBBD454ED /* GameStatsWidgets Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/GameStats.entitlements;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		582A3D95B325AEF33E82ECAB /* GameStatsWidgets configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FEDF2240FAC1E5B6A11ED7C7 /* GameStatsWidgets Debug */,
+				6EC0AD30FD6C6D5BBBD454ED /* GameStatsWidgets Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB49DB337F0746A835814A2C /* GameStatsWidgets sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		605266D9BD8D6467D00CE631 /* GameStatsWidgets frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5551F1A4EB4ACEDD0628538A /* GameStatsWidgets resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				17568990DAB6109CF4BFF1B5 /* font in GameStatsWidgets */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		76D3C50554EBADF2E0B5DD05 /* GameStatsWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 582A3D95B325AEF33E82ECAB /* GameStatsWidgets configurations */;
+			buildPhases = (
+				AB49DB337F0746A835814A2C /* GameStatsWidgets sources */,
+				605266D9BD8D6467D00CE631 /* GameStatsWidgets frameworks */,
+				5551F1A4EB4ACEDD0628538A /* GameStatsWidgets resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				FA07652CB6A5517C5DFFB407 /* Widgets */,
+				A6156EA9D66FEF24E87E841F /* Shared */,
+			);
+			name = GameStatsWidgets;
+			productName = GameStatsWidgets;
+			productReference = 650E0400CD0C71D9577C8B89 /* GameStatsWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C9829DEEDC17A4DF17CAA07D /* GameStatsTests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		935578A2FB88F9E0FC83489F /* GameStatsTests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		3FA2771056216C3EF7186278 /* GameStatsTests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C9829DEEDC17A4DF17CAA07D /* GameStatsTests Debug */,
+				935578A2FB88F9E0FC83489F /* GameStatsTests Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B49B3718D6DA6B0AE17A8895 /* GameStatsTests sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		87D8154FEAFE950B7AD82469 /* GameStatsTests frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		09B4460B681363D5627EEEAB /* GameStatsTests resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		21D234770A665B2634E3B00C /* GameStatsTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3FA2771056216C3EF7186278 /* GameStatsTests configurations */;
+			buildPhases = (
+				B49B3718D6DA6B0AE17A8895 /* GameStatsTests sources */,
+				87D8154FEAFE950B7AD82469 /* GameStatsTests frameworks */,
+				09B4460B681363D5627EEEAB /* GameStatsTests resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				90792DE52961C34118F976EB /* Tests */,
+				A6156EA9D66FEF24E87E841F /* Shared */,
+			);
+			name = GameStatsTests;
+			productName = GameStatsTests;
+			productReference = 15EA6BA02A0B340B8BA05B81 /* GameStatsTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		ED5A5CA01044753B0762BDEA /* GameStatsUITests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = GameStats;
+			};
+			name = Debug;
+		};
+		1A9BE5CD8258A5030E8DA59D /* GameStatsUITests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = GameStats;
+			};
+			name = Release;
+		};
+		B9B7CD480B71ACAA2B636D71 /* GameStatsUITests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				ED5A5CA01044753B0762BDEA /* GameStatsUITests Debug */,
+				1A9BE5CD8258A5030E8DA59D /* GameStatsUITests Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0B962EC89D5F6B73EF92777F /* GameStatsUITests sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		81ED787DBE5ADFF265BCB71A /* GameStatsUITests frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6D2E714C327BA800CDE2514E /* GameStatsUITests resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C86C74F38249F6B8A87B5E91 /* GameStatsUITests proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 9E727FDD3AEC8274F4668544 /* Project */;
+			proxyType = 1;
+			remoteGlobalIDString = F96DEA9805BA44B1BCC8E362;
+			remoteInfo = GameStats;
+		};
+		0897967F334B86B36DB12D15 /* GameStatsUITests needs GameStats */ = {
+			isa = PBXTargetDependency;
+			target = F96DEA9805BA44B1BCC8E362 /* GameStats */;
+			targetProxy = C86C74F38249F6B8A87B5E91 /* GameStatsUITests proxy */;
+		};
+		2BD7D05E07BB543AEBCEB805 /* GameStatsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B9B7CD480B71ACAA2B636D71 /* GameStatsUITests configurations */;
+			buildPhases = (
+				0B962EC89D5F6B73EF92777F /* GameStatsUITests sources */,
+				81ED787DBE5ADFF265BCB71A /* GameStatsUITests frameworks */,
+				6D2E714C327BA800CDE2514E /* GameStatsUITests resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0897967F334B86B36DB12D15 /* GameStatsUITests needs GameStats */,
+			);
+			fileSystemSynchronizedGroups = (
+				DA8E89FDB14D2672CA7902B1 /* UITests */,
+			);
+			name = GameStatsUITests;
+			productName = GameStatsUITests;
+			productReference = CADCD6D0A1C80FF4E8D230E2 /* GameStatsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		9E727FDD3AEC8274F4668544 /* Project */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					2BD7D05E07BB543AEBCEB805 = {
+						TestTargetID = F96DEA9805BA44B1BCC8E362;
+					};
+				};
+			};
+			buildConfigurationList = C46B38853C08B407E53E88D9 /* project configurations */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = FA03EB688AD8AA1DB593D33D /* Root */;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 068F80C7519D0528FB08E821 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F96DEA9805BA44B1BCC8E362 /* GameStats */,
+				76D3C50554EBADF2E0B5DD05 /* GameStatsWidgets */,
+				21D234770A665B2634E3B00C /* GameStatsTests */,
+				2BD7D05E07BB543AEBCEB805 /* GameStatsUITests */,
+			);
+		};
+	};
+	rootObject = 9E727FDD3AEC8274F4668544 /* Project */;
+}

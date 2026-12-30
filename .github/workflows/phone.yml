@@ -1,0 +1,107 @@
+# The phone apps (phone/): Android's tests and its app, the iPhone's tests and the app itself driven on a simulator, with
+# pictures of what it saw. A new version in phone/version.xcconfig becomes a release once all of it passes. (The dashboard's
+# own pages reach the apps by themselves: a change to site/ needs no new version.)
+name: Phone
+
+on:
+  push:
+    branches: [main]
+    paths: [phone/**, .github/workflows/phone.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: phone/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('phone/android/**/*.gradle.kts', 'phone/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/android.jks"
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      - run: ./gradlew --console=plain :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+        env:
+          GAME_STATS_KEYSTORE: ${{ runner.temp }}/android.jks
+          GAME_STATS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      - run: |
+          mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/Game-Stats-Android.apk && ls -l out
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs out/Game-Stats-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Game-Stats-Android.apk
+          path: phone/android/out/Game-Stats-Android.apk
+
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: phone/ios
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The simulator starts while the app is built
+        run: xcrun simctl boot 'iPhone 17' || true
+      - run: >
+          xcodebuild build-for-testing -quiet -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build
+          -destination 'platform=iOS Simulator,name=iPhone 17' STATS_HOME=http://127.0.0.1:8094
+      - run: >
+          xcodebuild test-without-building -quiet -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build
+          -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:GameStatsTests
+      - name: The app on a simulator, with a demo collector
+        run: |
+          node ../e2e/serve.mjs > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for i in $(seq 60); do grep -q ready: "$RUNNER_TEMP/serve.log" && break; sleep 1; done
+          xcodebuild test-without-building -project GameStats.xcodeproj -scheme GameStats -derivedDataPath build \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:GameStatsUITests -resultBundlePath "$RUNNER_TEMP/seen.xcresult"
+      - if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/seen.xcresult" --output-path "$RUNNER_TEMP/pictures" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-iphone
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: phone/ios
+    steps:
+      - uses: actions/checkout@v4
+      - run: >
+          xcodebuild build -quiet -project GameStats.xcodeproj -scheme GameStats -configuration Release -derivedDataPath build
+          -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO
+      - name: Not signed by anybody, only marked with the group the app and its widgets share, for whoever signs it
+        run: |
+          app=build/Build/Products/Release-iphoneos/GameStats.app
+          codesign -f -s - --entitlements Config/GameStats.entitlements "$app/PlugIns/GameStatsWidgets.appex"
+          codesign -f -s - --entitlements Config/GameStats.entitlements "$app"
+          mkdir -p out/Payload && cp -R "$app" out/Payload/ && cd out && zip -qry Game-Stats-iPhone.ipa Payload && ls -l . && du -sh Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Game-Stats-iPhone.ipa
+          path: phone/ios/out/Game-Stats-iPhone.ipa

@@ -1,7 +1,7 @@
 // Nothing but Android itself: no libraries, so the app is small and there's nothing to start before it.
 plugins { id("com.android.application") }
 
-val version = rootDir.resolve("../version.txt").readText().trim() // 1.2.3, the iPhone app's too
+val version = rootDir.resolve("../version.xcconfig").readText().substringAfter("MARKETING_VERSION = ").trim() // 1.2.3, the iPhone app's too
 
 android {
     namespace = "org.pokepon.stats"
