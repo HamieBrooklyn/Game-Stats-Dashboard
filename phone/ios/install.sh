@@ -38,6 +38,7 @@ PY
 id=org.pokepon.stats
 [ "$free" = no ] || id=$id.$(echo "$team" | tr '[:upper:]' '[:lower:]')
 
+rm -rf build/phone  # (an older build remembers a signing profile that may be gone)
 xcodebuild build -quiet -project GameStats.xcodeproj -scheme GameStats -configuration Release -derivedDataPath build/phone \
   -destination "id=$phone" -destination-timeout 60 -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   DEVELOPMENT_TEAM="$team" STATS_ID="$id"
