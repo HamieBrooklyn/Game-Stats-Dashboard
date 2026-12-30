@@ -1,0 +1,170 @@
+# The app on one system (app.yml says which): three jobs beside each other, and the release once all three are through.
+name: App on
+
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      cli: { type: string, required: true }
+      build: { type: string, required: true }
+      made: { type: string, required: true }
+      name: { type: string, required: true }
+      update: { type: string, required: true }
+      update-name: { type: string, required: true }
+      computers: { type: string, required: true }
+
+env:
+  TAURI_CLI: 2.13.1
+  # Smaller and quicker to keep between runs; nobody debugs in here
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  check:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # What's been compiled is kept until something it's made of changes. Our own version isn't that: it's new in every
+      # release, and with it in the key each one would compile everything again.
+      - id: parts
+        run: |
+          ours='index($0, "name = \"game-stats\"") == 1 { print; getline; next } { print }'
+          key=$( { awk "$ours" Cargo.lock Cargo.toml; cat rust-toolchain.toml; } | git hash-object --stdin)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: check-parts-${{ inputs.os }}-${{ steps.parts.outputs.key }}
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - run: node e2e/run.mjs
+        env:
+          SHOTS: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ inputs.os }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  # The app updating itself, from one installed version to the next
+  update:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # What's been compiled is kept until something it's made of changes. Our own version isn't that: it's new in every
+      # release, and with it in the key each one would compile everything again.
+      - id: parts
+        run: |
+          ours='index($0, "name = \"game-stats\"") == 1 { print; getline; next } { print }'
+          key=$( { awk "$ours" Cargo.lock Cargo.toml; cat rust-toolchain.toml; } | git hash-object --stdin)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: update-parts-${{ inputs.os }}-${{ steps.parts.outputs.key }}
+      - name: Tauri's build tool
+        run: |
+          gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ inputs.cli }}' -D "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y '${{ inputs.cli }}'; else unzip -o '${{ inputs.cli }}'; fi
+          echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: node e2e/update.mjs
+
+  installer:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      # What's been compiled is kept until something it's made of changes. Our own version isn't that: it's new in every
+      # release, and with it in the key each one would compile everything again.
+      - id: parts
+        run: |
+          ours='index($0, "name = \"game-stats\"") == 1 { print; getline; next } { print }'
+          key=$( { awk "$ours" Cargo.lock Cargo.toml; cat rust-toolchain.toml; } | git hash-object --stdin)
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            app/target
+          key: installer-parts-${{ inputs.os }}-${{ steps.parts.outputs.key }}
+      - name: Tauri's build tool
+        run: |
+          gh release download "tauri-cli-v$TAURI_CLI" -R tauri-apps/tauri -p '${{ inputs.cli }}' -D "$RUNNER_TEMP/cli"
+          cd "$RUNNER_TEMP/cli"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y '${{ inputs.cli }}'; else unzip -o '${{ inputs.cli }}'; fi
+          echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      # (installers from an earlier version may be in the cache)
+      - run: rm -rf target/release/bundle target/*/release/bundle
+      # Signed with our own key, which every installed app checks an update against (app/README.md)
+      - run: cargo tauri build ${{ inputs.build }} --config '{"bundle":{"createUpdaterArtifacts":true}}' -- --locked
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.APP_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.APP_UPDATE_KEY_PASSWORD }}
+      - run: |
+          mkdir -p out
+          cp ${{ inputs.made }} "out/${{ inputs.name }}"
+          [ "${{ inputs.name }}" = "${{ inputs.update-name }}" ] || cp ${{ inputs.update }} "out/${{ inputs.update-name }}"
+          cp ${{ inputs.update }}.sig "out/${{ inputs.update-name }}.sig"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}
+          path: app/out
+
+  release:
+    needs: [check, update, installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: # (the other system's files go in the same release)
+      group: app-release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.name }}
+          path: out
+      - name: This system's files, if this version doesn't have them yet
+        run: bash app/release.sh "${{ inputs.name }}" "${{ inputs.update-name }}" ${{ inputs.computers }}
+        env:
+          GH_TOKEN: ${{ github.token }}

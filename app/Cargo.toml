@@ -1,6 +1,6 @@
 [package]
 name = "game-stats"
-version = "1.2.1"
+version = "1.2.2"
 description = "Game Stats for Mac and Windows"
 edition = "2024"
 rust-version = "1.94"
@@ -28,8 +28,9 @@ getrandom = "0.3"
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
+# (Squeezing more out of it, lto and one codegen unit, took 59 s for our own code instead of 7, for an app 1.5 MB smaller)
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "off"
+codegen-units = 16
 strip = true
 panic = "abort"

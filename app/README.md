@@ -38,4 +38,4 @@ GAME_STATS_URL=http://127.0.0.1:8090 cargo run   # against another collector
 cargo tauri build                       # an installer (cargo install tauri-cli)
 ```
 
-`.github/workflows/app.yml` does all of it on a Mac and on Windows for every push that touches `app/`. **To put out a new version, raise `version` in `Cargo.toml`** (and run `cargo check`, so `Cargo.lock` has it too): it's released once everything passes. Installed apps offer it within ten minutes.
+`.github/workflows/app.yml` does all of it on a Mac and on Windows (`app-on.yml`, once for each) for every push that touches `app/`. **To put out a new version, raise `version` in `Cargo.toml`** (and run `cargo check`, so `Cargo.lock` has it too): it's released once everything passes. Windows and the Mac don't wait for each other: the first one done makes the release, the other adds its files (`release.sh`). GitHub often has no Mac free for minutes. When a Mac job was cancelled after 15 minutes, run it again: `gh run rerun <run> --failed`. Installed apps offer it within ten minutes.
