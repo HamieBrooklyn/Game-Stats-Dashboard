@@ -35,6 +35,10 @@ Browser: https://stats.pokepon.org ── sign in with Roblox, sees only their o
 - **Overview**: all games (the board: players online over the last 24 hours, a lane per game on one clock, point at it or use the arrow keys to read every game at that minute, each lane on its own scale or all on one; then players, new, sessions, Robux, conversion, D1 and every game's status) or one game (the panel's Overview tab).
   On one game, **Benchmarks** are Roblox's six cards (Creator Hub → Analytics → Overview), counted live instead of once a day: see below.
 - **Funnels**: one game's funnels (each player once per step), where players stop and quit, recent sessions.
+- **What you earn** (the first part of Money; `collector/src/earnings.js`, `site/assets/earnings.js`): the same sales in your own currency, by day, week, month and year, with what's likely next (to a day you pick, or until an amount) and a converter for Developer Exchange and Roblox Wallet.
+  - Players' Robux × 70% × Roblox's rate ($0.0038 per Earned Robux, $0.0054 for the share of US sales you say is at the 18+ rate) × the European Central Bank's exchange rate of the day (`fx.js`), less your own share, US tax (US sales only) and tax at home. Those settings are each person's own and the same on every device.
+  - **When Roblox changes a rate or the Wallet comes to Europe:** `RATES` in `collector/src/earnings.js` (and its `checked` date), and the text under "Getting paid" in `site/assets/earnings.js`.
+  - The prediction and its "likely between" are tried against the games' own past on every build. Cached games and dev places aren't counted; Creator Rewards, refunds and ad spend aren't in it.
 - **Money**: one game or all of them.
   - **Sales right now:** this hour, the hour before, today and yesterday, plus a feed of the latest sales (about 1–2 minutes behind: servers merge every minute and the collector reads every minute).
   - **What to change:** suggestions on prices and prompts.

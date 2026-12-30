@@ -18,6 +18,7 @@ import { personOf, playerDetail, tasteWidget } from './players.js';
 import { audienceData, audienceWidgets, fitReader } from './ideal.js';
 import { isCached, isDevPlace, mainGames } from './cached.js';
 import { gameEvents } from './nextevent.js';
+import { earningsView } from './earnings.js';
 
 const RANGE_IDS = [...Object.keys(S.RANGES), S.SINCE_UPDATE]; // the panel's ranges, then "since update"
 const SAMPLE_BIN = 300; // the online line's bins: 5 minutes
@@ -327,6 +328,11 @@ export function buildViews(games, db, at = S.now(), friends = []) {
     views.set(`/v1/games/${ctx.game.id}/calendar`, withEtag(calendarView([ctx], db, at)));
   }
   views.set('/v1/calendar', withEtag(calendarView(contexts.filter((ctx) => ctx.game.universeId && shown.has(ctx.game.id)), db, at)));
+  // The same sales as real money, day by day and ahead (earnings.js)
+  if (db.dayMoney) {
+    for (const game of games) if (game.universeId) views.set(`/v1/games/${game.id}/earnings`, withEtag(earningsView([game], db, at)));
+    views.set('/v1/earnings', withEtag(earningsView(main, db, at)));
+  }
   // Ads Manager and Home (ads.js, home.js): each game's page, and every game's together
   if (db.adHours && db.homeHours) {
     const configured = contexts.filter((ctx) => ctx.game.universeId && !ctx.game.push);

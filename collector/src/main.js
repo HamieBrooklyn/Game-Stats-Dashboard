@@ -36,6 +36,8 @@ import { createPlanHttp } from './planhttp.js';
 import { createPanel, createPanelClient, openLevels } from './panel.js';
 import { createMcp, mcpToken } from './mcp.js';
 import { createPlanRoblox, createGameFacts, createGameStats } from './planroblox.js';
+import { createFx } from './fx.js';
+import { settingsOf, saveSettings } from './earnings.js';
 import * as S from './stats.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -144,6 +146,9 @@ export function main() {
   // Each game's next event, and whether its update is published and on every server (nextevent.js)
   const nextEvents = createNextEvents({ games, pushed: pushed.games, db, client, fetchJson: publicJson, cookie: Boolean(cookie), log, onChange: () => { pushed.games.forEach((game) => touch(game.id)); rebuild(); } });
 
+  // Dollars into everyone's own currency, for the Money page (fx.js)
+  const fx = createFx({ db, log, onChange: () => { pushed.games.forEach((game) => touch(game.id)); rebuild(); } });
+
   const health = () => healthOf(games, db, S.now(), builder.builtAt());
 
   const auth = createAuth({
@@ -223,6 +228,7 @@ export function main() {
       }
     },
     icons,
+    earnings: { get: (id) => settingsOf(db, id), save: (id, change) => saveSettings(db, id, change) },
     allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean),
     siteDir: path.resolve(ROOT, '..', 'site'),
     getView,
@@ -238,6 +244,7 @@ export function main() {
   pushed.start();
   icons.start();
   nextEvents.start();
+  fx.start();
   peers.start();
   analytics.start();
   audience.start();
@@ -284,6 +291,7 @@ export function main() {
     pushed.stop();
     icons.stop();
     nextEvents.stop();
+    fx.stop();
     peers.stop();
     analytics.stop();
     audience.stop();

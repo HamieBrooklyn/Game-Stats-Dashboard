@@ -12,6 +12,7 @@ import { iconsPage, iconsBusy } from './icons.js';
 import { openCalendar, openLast, dayText, dayOfText, rangeText, lastText } from './calendar.js';
 import { board } from './board.js';
 import { buildBricks } from './bricks.js';
+import { earningsBlock } from './earnings.js';
 import { panel, stackPanel, sortTable, notice } from './ui.js';
 import { setupPage, setupBusy, leaveSetup } from './setup.js';
 import { live, setFiles } from './live.js';
@@ -20,7 +21,7 @@ import { plansPage, newPlan } from './plan.js';
 import { openBoard } from './canvas.js';
 import { createTrends, addToPlan, draggable } from './trends.js';
 import { iconButton } from './planui.js';
-import { APP, HOME, SAVED, isOffline, appPass, renewPass, pathOf, warm, warmOnHover, tellPhone } from './native.js';
+import { APP, HOME, SAVED, isOffline, appPass, renewPass, pathOf, earningsPath, warm, warmOnHover, tellPhone } from './native.js';
 
 window.statsStarted?.(); // every file is here (boot.js)
 
@@ -541,11 +542,30 @@ function gamesTable(games) {
 const OVERVIEW_ORDER = { Text: 0, Tiles: 1, Line: 2, Engaged: 3 };
 const overviewOrder = (widget) => OVERVIEW_ORDER[widget.Type] ?? 4;
 
+// What the sales are worth (earnings.js), over the rest of the Money page: whether there's anything new in it, and
+// drawing it. Without it the rest of the page is still there.
+let earnSettings = null; // this person's currency and taxes
+async function earnings(quiet) {
+  try {
+    const [{ data, changed }, settings] = await Promise.all([api(earningsPath(state.game)), quiet && earnSettings ? null : api('/v1/earnings/settings')]);
+    if (settings) earnSettings = settings.data;
+    return {
+      changed,
+      draw: (multi) => earningsBlock({
+        data, multi, settings: earnSettings, title: h(multi ? 'h1' : 'h2', {}, PAGES.money),
+        save: async (change) => { earnSettings = await apiPost('/v1/earnings/settings', change); return earnSettings; },
+      }),
+    };
+  } catch {
+    return { changed: false, draw: () => null };
+  }
+}
+
 async function gamePage(tab, withRange, quiet, token) {
   const game = gameById(state.game);
   const path = `/v1/games/${encodeURIComponent(state.game)}/${tab}${withRange ? `?${rangeQuery()}` : ''}`;
-  const { data, changed } = await api(path);
-  if (token !== renderToken || (quiet && !changed)) return;
+  const [{ data, changed }, earned] = await Promise.all([api(path), tab === 'money' ? earnings(quiet) : null]);
+  if (token !== renderToken || (quiet && !changed && !earned?.changed)) return;
   setAsOf(data.at);
   const overview = tab === 'overview';
   const head = gameHead({ ...game, ...data.game, slot: data.game.slot || game?.slot }, data.status,
@@ -565,7 +585,7 @@ async function gamePage(tab, withRange, quiet, token) {
       render({ quiet: true });
     },
   });
-  show(head, pageBar(overview ? rangeWords() : PAGES[tab], { level: 'h2', note: withRange && !overview ? rangeWords() : null }), body);
+  show(head, earned?.draw(false), pageBar(overview ? rangeWords() : tab === 'money' ? 'What sells' : PAGES[tab], { level: 'h2', note: withRange && !overview ? rangeWords() : null }), body);
 }
 
 // Funnels and icons are per game: which one?
@@ -579,12 +599,12 @@ function pickGame(page) {
 
 // Money across every game (each game's own page says why for its suggestions)
 async function moneyAll(quiet, token) {
-  const { data, changed } = await api(`/v1/money?${rangeQuery()}`);
-  if (token !== renderToken || (quiet && !changed)) return;
+  const [{ data, changed }, earned] = await Promise.all([api(`/v1/money?${rangeQuery()}`), earnings(quiet)]);
+  if (token !== renderToken || (quiet && !changed && !earned.changed)) return;
   setAsOf(data.at);
   const body = h('div', { class: 'widget-stack' });
   renderWidgets(data.widgets, body);
-  show(pageBar(PAGES.money, { note: [`${rangeWords()}, all games.`, coverageNote(data.coverage)].filter(Boolean).join(' ') }), body);
+  show(earned.draw(true), pageBar('What sells', { level: 'h2', note: [`${rangeWords()}, all games.`, coverageNote(data.coverage)].filter(Boolean).join(' ') }), body);
 }
 
 function adControls() {
@@ -1047,6 +1067,7 @@ function warmAround() {
   warm([
     ...(game ? [...RANGED, 'live', ...OWN_PAGES, 'feedback'].filter((page) => hasPage(page, game)).map((page) => pathOf(page, game.id, query)) : []),
     ...ranges,
+    earningsPath(state.game), '/v1/earnings/settings',
     ...ALL_PAGES.filter((page) => hasPage(page, null)).map((page) => pathOf(page, null, query)),
     ...state.games.map((entry) => pathOf('overview', entry.id, query)),
   ]);

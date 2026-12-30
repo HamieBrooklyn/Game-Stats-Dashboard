@@ -39,6 +39,8 @@ export function pathOf(page, game, query) {
   if (page === 'overview' || page === 'money') return `/v1/${page}?${query}`;
   return ['home', 'ads', 'audience', 'feedback'].includes(page) ? `/v1/${page}` : '/v1/overview?range=24h';
 }
+// What the games earn, which the Money page asks for beside its own numbers
+export const earningsPath = (game) => (game && game !== 'all' ? `/v1/games/${encodeURIComponent(game)}/earnings` : '/v1/earnings');
 export function warm(paths) {
   const wanted = [...new Set(paths.filter(Boolean))];
   if (APP && wanted.length) APP.call('warm', wanted).catch(() => {}); // only ever a head start
@@ -53,6 +55,7 @@ export function warmOnHover(query) {
     if (!link || link === last) return;
     last = link;
     const [page, params = ''] = link.getAttribute('href').slice(2).split('?');
-    warm([pathOf(page, new URLSearchParams(params).get('game'), query())]);
+    const game = new URLSearchParams(params).get('game');
+    warm([pathOf(page, game, query()), page === 'money' ? earningsPath(game) : null]);
   });
 }

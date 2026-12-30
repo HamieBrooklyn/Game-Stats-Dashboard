@@ -75,8 +75,9 @@ function loadSite(siteDir) {
 // (Given only `secret`, it's the secret alone, with no Roblox sign-in: for tests and the demo.)
 // pushed, setup: friends' games and the "Add a game" page (pushed.js, setup.js).
 // games + saveBenchmarks(gameId, value): where the owner's copy of Roblox's benchmarks goes (it rebuilds the views).
+// earnings: { get(id), save(id, change) }: each person's currency and taxes (earnings.js).
 // saveEngaged(gameId, count): the owner's copy of Roblox's highly engaged players (it rebuilds the views too).
-export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup, planHttp, plan, panel, panelLevels, mcp }) {
+export function createServer({ auth, secret, allowedOrigins, getView, health, log, siteDir, games = [], saveBenchmarks, saveEngaged, setCached, setAdStatus, icons, pushed, setup, planHttp, plan, panel, panelLevels, mcp, earnings }) {
   allowedOrigins = [...allowedOrigins, ...APP_ORIGINS];
   auth = auth || createAuth({ db: { member: () => undefined }, games: [], secret });
   const site = loadSite(siteDir);
@@ -305,6 +306,15 @@ export function createServer({ auth, secret, allowedOrigins, getView, health, lo
       if (planHttp && /^\/v1\/(plan|trends)(\/|$)/.test(url.pathname)) {
         if (!(await planHttp.handle(request, response, url, who, cors, readBody))) send(response, 404, { error: 'not found' }, cors);
         return;
+      }
+      if (earnings && url.pathname === '/v1/earnings/settings') {
+        if (request.method === 'GET') return send(response, 200, earnings.get(who.id), cors);
+        if (request.method !== 'POST' || !isJson(request)) return send(response, 404, { error: 'not found' }, cors);
+        try {
+          return send(response, 200, earnings.save(who.id, await readBody(request)), cors);
+        } catch (error) {
+          return send(response, 400, { error: error.message }, cors);
+        }
       }
       const step = /^\/v1\/setup(?:\/(choices|add|remove|cut-off|prompt))?$/.exec(url.pathname)?.[1];
       if (setup && url.pathname === '/v1/setup' && request.method === 'GET') return send(response, 200, setup.view(who), cors);

@@ -385,6 +385,37 @@ button.event-tag.near:hover { background: color-mix(in srgb, var(--ink) 86%, var
 .gridline { stroke: var(--line); stroke-width: 1; opacity: .75; }
 .gridline.base { stroke: var(--field); opacity: 1; }
 .marker { stroke: var(--field); stroke-width: 1; }
+/* What you earn: columns, what's expected on top of them and how much that can differ */
+.earnings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+.earnings .page-bar .select { max-width: 100%; }
+.col { fill: var(--primary); }
+.col-more { fill: color-mix(in srgb, var(--primary) 34%, var(--plate)); }
+.col-range { stroke: var(--ink-2); stroke-width: 1; opacity: .55; }
+.col-lit { fill: var(--ink); opacity: .06; pointer-events: none; }
+.chart .axis text.now { fill: var(--ink); font-weight: 650; }
+.col-key { width: 11px; height: 11px; border-radius: 3px; flex: none; background: var(--primary); }
+.col-key.more { background: color-mix(in srgb, var(--primary) 34%, var(--plate)); }
+.col-key.range { width: 1px; height: 13px; margin: 0 5px; border-radius: 0; background: var(--ink-2); }
+.tooltip .col-key { background: currentColor; }
+.tooltip .col-key.more { opacity: .45; }
+.expect { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 24px 36px; }
+.expect > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
+.expect .row, .convert { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.expect .input[type="number"] { width: 140px; }
+.expect-value { margin-top: 4px; font-size: 26px; line-height: 1.2; font-weight: 640; font-stretch: 112%; letter-spacing: -.02em; }
+.earn-steps { max-width: 760px; }
+.earn-steps td { vertical-align: middle; white-space: normal; }
+.earn-steps td.n { white-space: nowrap; }
+.earn-steps .total td { font-weight: 700; font-size: 16px; }
+.percent { display: inline-flex; align-items: center; gap: 6px; }
+.percent .input { width: 74px; height: 34px; text-align: right; }
+.earn-facts { display: grid; gap: 6px; padding-left: 18px; list-style: disc; max-width: 85ch; font-size: 13.5px; }
+.convert { align-items: end; margin: 8px 0 10px; }
+.convert > span { padding-bottom: 9px; }
+.convert .field { font-size: 13px; color: var(--ink-2); }
+.convert .input { width: 150px; color: var(--ink); }
+.convert-out { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.convert-out > div { display: grid; }
 .crosshair { stroke: var(--ink); stroke-width: 1; }
 .tooltip { position: absolute; z-index: 8; transform: translate(-50%, -100%); width: max-content; max-width: min(320px, 86vw); padding: 8px 11px; border-radius: 8px; background: var(--ink); color: var(--plate); font-size: 12.5px; pointer-events: none; box-shadow: 0 6px 20px rgb(0 0 0 / .2); }
 .tooltip .muted { color: inherit; opacity: .75; }

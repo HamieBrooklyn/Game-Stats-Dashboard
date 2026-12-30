@@ -204,6 +204,91 @@ export function lineChart(series, options) {
   return h('div', {}, root, legend, h('details', { class: 'data' }, h('summary', {}, 'Show data'), table));
 }
 
+// Columns of what is and, lighter on top, what's expected on top of it, with a thin line over how much that can differ.
+// items: [{ label, value, more?, low?, high?, tip: () => nodes }]. options: { title, axis: (value) => text, height? }.
+// Hover, tap or the arrow keys read a column.
+export function columnChart(items, options) {
+  const count = items.length, height = options.height || 220;
+  const root = h('div', { class: 'chart columns', tabindex: '0', role: 'group', 'aria-label': `${options.title}. Use the left and right arrow keys to read it.` });
+  const tooltip = h('div', { class: 'tooltip', hidden: true, role: 'status' });
+  root.append(tooltip);
+  const [top, ticks] = axisFor(Math.max(0, ...items.map((item) => Math.max(item.value + (item.more || 0), item.high || 0))), 'money');
+  let read = null, show = () => {};
+
+  function draw() {
+    root.querySelector('svg')?.remove();
+    const width = Math.max(root.clientWidth || 600, 240);
+    const names = Array.from({ length: ticks + 1 }, (_, tick) => options.axis((top / ticks) * tick));
+    const pad = { top: 10, right: 4, bottom: 22, left: 12 + Math.max(...names.map((name) => name.length)) * 6.6 };
+    const plotW = width - pad.left - pad.right, plotH = height - pad.top - pad.bottom, slot = plotW / count;
+    const y = (value) => pad.top + plotH - (value / top) * plotH;
+    const middle = (index) => pad.left + slot * (index + 0.5);
+    const thick = Math.max(2, Math.min(24, slot - 2));
+    const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, height, role: 'img', 'aria-label': options.title });
+    const axis = svg('g', { class: 'axis' });
+    names.forEach((name, tick) => {
+      const at = y((top / ticks) * tick);
+      axis.append(svg('line', { class: tick ? 'gridline' : 'gridline base', x1: pad.left, x2: width - pad.right, y1: at, y2: at }));
+      const text = svg('text', { x: pad.left - 8, y: at + 4, 'text-anchor': 'end' });
+      text.textContent = name;
+      axis.append(text);
+    });
+    const now = Math.max(0, items.findIndex((item) => item.now)), every = Math.max(1, Math.ceil(56 / slot));
+    items.forEach((item, index) => {
+      if ((index - now) % every || middle(index) - pad.left < 12 || width - middle(index) < 14) return;
+      const text = svg('text', { x: middle(index), y: height - 6, 'text-anchor': 'middle', class: item.now ? 'now' : '' });
+      text.textContent = item.label;
+      axis.append(text);
+    });
+    chart.append(axis);
+    // A block standing on `from`, its top corners rounded when nothing stands on it
+    const block = (index, from, to, round, kind) => {
+      const x = middle(index) - thick / 2, high = y(to), low = y(from), r = round ? Math.min(4, thick / 2, low - high) : 0;
+      if (low - high < 0.5) return;
+      chart.append(svg('path', { class: kind, d: `M${x},${low}V${high + r}Q${x},${high} ${x + r},${high}H${x + thick - r}Q${x + thick},${high} ${x + thick},${high + r}V${low}Z` }));
+    };
+    items.forEach((item, index) => {
+      const more = item.more || 0, both = item.value > 0 && more > 0;
+      if (item.value > 0) block(index, 0, item.value, !more, 'col');
+      if (more) block(index, item.value + (both ? Math.min(more / 2, (2 / plotH) * top) : 0), item.value + more, true, 'col-more');
+      if (item.high) chart.append(svg('line', { class: 'col-range', x1: middle(index), x2: middle(index), y1: y(item.low), y2: y(item.high) }));
+    });
+    const lit = svg('rect', { class: 'col-lit', y: pad.top, height: plotH, width: slot, visibility: 'hidden' });
+    chart.append(lit);
+
+    show = (index) => {
+      read = index === null || index < 0 || index >= count ? null : index;
+      lit.setAttribute('visibility', read === null ? 'hidden' : 'visible');
+      tooltip.hidden = read === null;
+      if (read === null) return;
+      lit.setAttribute('x', pad.left + slot * read);
+      tooltip.replaceChildren(...items[read].tip());
+      const half = tooltip.offsetWidth / 2;
+      tooltip.style.left = `${(Math.min(Math.max(middle(read), half), width - half) / width) * 100}%`;
+      tooltip.style.top = `${pad.top}px`;
+    };
+    const at = (event) => { const box = chart.getBoundingClientRect(); return Math.floor((((event.clientX - box.left) / box.width) * width - pad.left) / slot); };
+    chart.addEventListener('pointermove', (event) => { if (event.pointerType === 'mouse') show(at(event)); });
+    chart.addEventListener('pointerleave', (event) => { if (event.pointerType === 'mouse') show(null); });
+    chart.addEventListener('pointerdown', (event) => { if (event.pointerType !== 'mouse') show(read === at(event) ? null : at(event)); });
+    root.prepend(chart);
+    if (read !== null) show(read);
+  }
+
+  root.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, Home: -count, End: count }[event.key];
+    if (event.key === 'Escape') show(null);
+    if (!step) return;
+    event.preventDefault();
+    show(Math.min(count - 1, Math.max(0, (read ?? Math.max(0, items.findIndex((item) => item.now)) - step) + step)));
+  });
+  root.addEventListener('blur', () => show(null));
+  const observer = new ResizeObserver(() => (root.isConnected ? draw() : observer.disconnect()));
+  observer.observe(root);
+  queueMicrotask(draw);
+  return root;
+}
+
 // A plain table of a chart's numbers (the accessible view)
 export function dataTable(headers, rows, kind) {
   return h('div', { class: 'table-wrap' }, h('table', {},

@@ -298,6 +298,7 @@ export function openDatabase(file) {
   let unslimmed = []; // read whole because the slim table didn't have it (saved by before that table): saveSlim
   let peerVersion = 0;
   const peerCache = new Map();
+  const dayMoneys = new Map();
 
   return {
     db,
@@ -315,6 +316,18 @@ export function openDatabase(file) {
       const result = row ? { value, fetchedAt: row.fetched_at, final: row.final === 1 } : undefined;
       parsed.set(cacheKey, result);
       return result;
+    },
+    // A day's Robux, how much of it players in the US paid, and how much of it has a country at all (earnings.js). The
+    // countries are only in the whole bucket, so each is read once for as long as it stays the same.
+    dayMoney(game, key) {
+      const id = `${game}\u0000${key}`, fetchedAt = this.entryInfo(game, key)?.fetchedAt;
+      const saved = dayMoneys.get(id);
+      if (saved && saved.fetchedAt === fetchedAt) return saved;
+      const counters = JSON.parse(statements.getEntry.get(game, key)?.value || 'null')?.c || {};
+      const made = { fetchedAt, robux: counters.robux || 0, us: counters['robux|country=US'] || 0, known: 0 };
+      if (made.robux) for (const name in counters) if (name.startsWith('robux|country=')) made.known += counters[name];
+      dayMoneys.set(id, made);
+      return made;
     },
     // When an entry was read, without reading it: { fetchedAt, final } or undefined
     entryInfo(game, key) {

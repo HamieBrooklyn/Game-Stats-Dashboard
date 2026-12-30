@@ -62,6 +62,8 @@ function gameStore(scale) {
       const rate = typeof item.rate === 'function' ? item.rate(itemDay) : item.rate;
       addSale(c, item, itemDay, Math.round(prompts * rate * (0.8 + int(0, 40) / 100)), prompts);
     }
+    c['robux|country=US'] = Math.round(c.robux * 0.6);
+    c['robux|country=SE'] = c.robux - c['robux|country=US'];
     c.first_purchase = Math.round(players * 0.02);
     for (const [label, share] of [['<5m', 0.2], ['5-15m', 0.3], ['15-30m', 0.2], ['30-60m', 0.15], ['60-180m', 0.1], ['180-600m', 0.05]]) c[`first_purchase_min#${label}`] = Math.round(c.first_purchase * share);
     return { c, m: { ccu: Math.round(players / (hourly ? 3 : 12)) } };
