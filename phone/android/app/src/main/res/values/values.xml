@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Game Stats</string>
+    <string name="widgets">Game Stats widget</string>
+    <string name="playing">Playing now</string>
+    <string name="playing_about">Players online, with the last 24 hours as a line</string>
+    <string name="numbers">Numbers</string>
+    <string name="numbers_about">The numbers you pick, for one game or all of them</string>
+    <string name="games">All games</string>
+    <string name="games_about">Every game with who\'s playing it, most played first</string>
+    <string name="refresh">Update now</string>
+    <color name="ground">#dfe3e6</color>
+    <color name="w_back">#ffffff</color><color name="w_ink">#1b2024</color><color name="w_ink2">#545d65</color>
+    <color name="icon_ground">#f6f4ef</color>
+    <!-- (the colours before the app's own code has run) -->
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">#2e5d9d</item>
+    </style>
+</resources>

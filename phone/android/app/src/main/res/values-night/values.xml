@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#181b1f</color><color name="w_back">#23272d</color><color name="w_ink">#eef1f3</color><color name="w_ink2">#abb4bb</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorAccent">#4781dc</item>
+    </style>
+</resources>
