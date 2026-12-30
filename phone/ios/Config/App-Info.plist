@@ -10,6 +10,7 @@
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 	<key>NSCameraUsageDescription</key><string>For a picture you take for a board or the chat.</string>
 	<key>NSMicrophoneUsageDescription</key><string>For the sound of a video you take for a board or the chat.</string>
+	<key>StatsGroup</key><string>group.$(STATS_ID)</string>
 	<key>StatsHome</key><string>$(STATS_HOME)</string>
 	<key>UIAppFonts</key><array><string>MonaSans.ttf</string></array>
 	<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

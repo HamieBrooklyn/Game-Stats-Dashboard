@@ -51,4 +51,6 @@ xcodebuild test -project GameStats.xcodeproj -scheme GameStats -destination 'pla
 
 **The Android key:** a phone only takes an update signed with the same key as the app it has. It's in `~/.config/game-stats/` on the Mac (`android.jks` and its password) and in the repo's secrets (`ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`). Lost, everybody has to remove the app and install it again: keep a copy somewhere else.
 
+**On your own iPhone:** `phone/ios/install.sh` builds the app and puts it on the iPhone that's plugged in, with the Apple account in Xcode (Settings > Accounts; Developer Mode on in the phone's Privacy & Security). With a free account it opens for 7 days, and running it again gives it 7 more. A free account gets its own ID for the app (`STATS_ID`), so the real one stays free for TestFlight.
+
 **The iPhone app isn't signed by Apple.** That takes the Apple Developer Program ($99 a year); with it, the same project goes to TestFlight or the App Store from Xcode. Both parts need the App Group `group.org.pokepon.stats`, which is how the widgets see who's signed in.

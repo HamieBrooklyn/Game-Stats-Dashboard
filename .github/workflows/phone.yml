@@ -115,8 +115,10 @@ jobs:
       - name: Not signed by anybody, only marked with the group the app and its widgets share, for whoever signs it
         run: |
           app=build/Build/Products/Release-iphoneos/GameStats.app
-          codesign -f -s - --entitlements Config/GameStats.entitlements "$app/PlugIns/GameStatsWidgets.appex"
-          codesign -f -s - --entitlements Config/GameStats.entitlements "$app"
+          sed 's/$(STATS_ID)/org.pokepon.stats/' Config/GameStats.entitlements > build/group.entitlements
+          grep -q group.org.pokepon.stats build/group.entitlements
+          codesign -f -s - --entitlements build/group.entitlements "$app/PlugIns/GameStatsWidgets.appex"
+          codesign -f -s - --entitlements build/group.entitlements "$app"
           mkdir -p out/Payload && cp -R "$app" out/Payload/ && cd out && zip -qry Game-Stats-iPhone.ipa Payload && ls -l . && du -sh Payload
       - uses: actions/upload-artifact@v4
         with:

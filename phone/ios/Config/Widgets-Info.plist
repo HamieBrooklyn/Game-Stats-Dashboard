@@ -5,6 +5,7 @@
 	<key>CFBundleDisplayName</key><string>Game Stats</string>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 	<key>NSExtension</key><dict><key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string></dict>
+	<key>StatsGroup</key><string>group.$(STATS_ID)</string>
 	<key>StatsHome</key><string>$(STATS_HOME)</string>
 	<key>UIAppFonts</key><array><string>MonaSans.ttf</string></array>
 </dict>

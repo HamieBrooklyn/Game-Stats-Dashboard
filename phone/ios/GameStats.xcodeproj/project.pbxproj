@@ -177,6 +177,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				STATS_HOME = "https://stats.pokepon.org";
+				STATS_ID = org.pokepon.stats;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -201,6 +202,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
 				SDKROOT = iphoneos;
 				STATS_HOME = "https://stats.pokepon.org";
+				STATS_ID = org.pokepon.stats;
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
@@ -228,7 +230,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = "Config/App-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(STATS_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
@@ -241,7 +243,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				INFOPLIST_FILE = "Config/App-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(STATS_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
@@ -320,7 +322,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/GameStats.entitlements;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(STATS_ID).widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};
@@ -333,7 +335,7 @@
 				CODE_SIGN_ENTITLEMENTS = Config/GameStats.entitlements;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = org.pokepon.stats.widgets;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(STATS_ID).widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};

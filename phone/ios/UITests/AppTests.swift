@@ -77,6 +77,9 @@ import XCTest
         // Typing on a page, with the keyboard over it
         app.buttons["tab-more"].tap()
         app.buttons["page-setup"].tap()
+        let another = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Add another'")).firstMatch  // (folded away for who has games)
+        try see(another)
+        another.tap()
         let field = app.webViews.textFields.firstMatch
         try see(field)
         field.tap()

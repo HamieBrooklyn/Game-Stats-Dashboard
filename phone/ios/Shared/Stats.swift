@@ -8,7 +8,7 @@ enum Stats {
 
     /// The group both are in. (AltStore and SideStore give it another name when they sign the app, and say which.)
     static let folder: URL = {
-        let groups = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []) + ["group.org.pokepon.stats"]
+        let groups = (Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []) + [Bundle.main.object(forInfoDictionaryKey: "StatsGroup") as? String ?? "group.org.pokepon.stats"]
         let shared = groups.lazy.compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.first
         var folder = (shared ?? URL.applicationSupportDirectory).appending(path: "stats")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
