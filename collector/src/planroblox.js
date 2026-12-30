@@ -55,3 +55,32 @@ export function createGameFacts({ getView, gameById }) {
     return { text, feedback: feedback.length ? `Players' feedback in ${JSON.stringify(game.name)}, newest first:\n${feedback.map((item) => `- (${item.sentiment || 'no mood'}) ${String(item.text).replace(/\s+/g, ' ').slice(0, 300)}`).join('\n')}` : '' };
   };
 }
+
+const said = (value, format) => {
+  if (!Number.isFinite(value)) return 'unknown';
+  if (format === 'pct') return percent(value);
+  if (format === 'dur') return minutes(value);
+  return format === 'num' ? value.toFixed(1) : count(value);
+};
+const tilesText = (widgets) => (widgets.find((widget) => widget?.Type === 'Tiles')?.Items || [])
+  .map(({ Label, Value, Prev, Format }) => `${Label} ${said(Value, Format)}${Number.isFinite(Prev) ? ` (week before ${said(Prev, Format)})` : ''}`).join(', ');
+
+// What the AI in a game's admin panel, and our MCP, know of its numbers: the facts, both weeks' tiles, what sells and
+// every funnel. Numbers only, never what players wrote: that AI can run commands, so feedback could give it orders.
+export function createGameStats({ getView, gameById }) {
+  const facts = createGameFacts({ getView, gameById });
+  return async (id) => {
+    const about = await facts(id);
+    if (!about) return '';
+    const page = async (name, range) => { const view = await getView(`/v1/games/${id}/${name}`, new URLSearchParams({ range }), { games: null }); return view ? JSON.parse(view.json).widgets : []; };
+    const [overview, money, funnels] = await Promise.all([page('overview', '7d'), page('money', '7d'), page('funnels', '30d')]);
+    const items = (money.find((widget) => widget?.Type === 'Items')?.Rows || []).filter((row) => row.Bought > 0).slice(0, 15);
+    const steps = funnels.filter((widget) => widget?.Type === 'Funnel' && widget.Kind !== 'Events' && widget.Steps.some((step) => step.Value > 0));
+    return [about.text,
+      tilesText(overview) && `The last 7 days: ${tilesText(overview)}`,
+      tilesText(money) && `Money, the last 7 days: ${tilesText(money)}`,
+      items.length && `What sold, the last 7 days (Robux, bought, prompts): ${items.map((row) => `${row.Item} ${count(row.Robux)}, ${count(row.Bought)}, ${count(row.Prompts)}`).join('; ')}`,
+      steps.length && `Funnels, the last 30 days (players who reached each step, in order):\n${steps.map((funnel) => `- ${funnel.Title}${funnel.Kind === 'Repeat' ? ' (each player once a day)' : ''}: ${funnel.Steps.map((step) => `${step.Label} ${count(step.Value)}`).join(', ')}`).join('\n')}`,
+    ].filter(Boolean).join('\n');
+  };
+}

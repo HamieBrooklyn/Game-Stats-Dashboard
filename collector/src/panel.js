@@ -25,6 +25,7 @@ const TOPIC = 'SpotlightAdminCommand';
 const LOOK_EVERY = { open: 250, playing: 2000, other: 5000 };
 const STAYS_OPEN = 180000; // after a question or the panel being opened
 const FACTS_LAST = 120; // seconds until a game's numbers are read again
+const MAX_FACTS = 10000;
 const SAYS_EVERY = 600; // ms between two looks at an answer that's still being written
 const MAX_CODE = 8000;
 const READY_EVERY = 45000;
@@ -119,7 +120,7 @@ export function buildPrompt(question, state, facts = '') {
   return `<game>
 Players in this server: ${(state.players || []).map((name) => JSON.stringify(text(name, 40))).join(', ')}
 Running now: ${text(JSON.stringify(state.active || []), 4000)}
-${facts ? `Statistics: ${text(facts, 2000)}\n` : ''}</game>
+${facts ? `Statistics: ${text(facts, MAX_FACTS)}\n` : ''}</game>
 ${earlier ? `\nThe chat so far ("game" is what came of a card's runs):\n${earlier}\n` : ''}${script ? `\nThe last script you wrote, ${JSON.stringify(text(script.name, 60))} (${script.on ? 'script-on' : 'script-once'}):\n${text(script.code, MAX_CODE)}\n` : ''}
 The owner (${JSON.stringify(text(state.me, 40))}) writes:
 ${text(question, 2000)}`;
@@ -425,6 +426,10 @@ export function createPanel({ games, reader, client, ai, live, owner, levelOf = 
     async notes(id) {
       const contract = await needContract(need(id));
       return canScript(contract) ? { notes: contract.notes || null, tree: contract.tree || null } : null;
+    },
+    // Its numbers: players, money, what sells, every funnel
+    async stats(id) {
+      return (await factsOf(need(id))) || 'No numbers of this game yet.';
     },
     async state(id) {
       const game = need(id);

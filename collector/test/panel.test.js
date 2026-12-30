@@ -25,7 +25,7 @@ const SCRIPTED = { ...CONTRACT, notes: 'Data.coins(player, amount)', tree: 'Work
 const SCRIPT = { command: 'script-on', args: { name: 'Low gravity' }, scope: 'Global', code: 'set(workspace, "Gravity", 50)' };
 const ME = { id: '7', username: 'Owner', name: 'The Owner' };
 
-function world({ answers = true, contract = CONTRACT, levelOf, ask = async () => '{"say":"Sure","runs":[{"command":"luck-set","args":{"times":2},"scope":"Server","forSeconds":600}]}' } = {}) {
+function world({ answers = true, contract = CONTRACT, levelOf, facts, ask = async () => '{"say":"Sure","runs":[{"command":"luck-set","args":{"times":2},"scope":"Server","forSeconds":600}]}' } = {}) {
   const map = new Map(), sent = [], asked = [], warmed = [];
   const servers = { one: [{ Id: 'srv-a', Players: 3, Names: ['Bo'] }, { Id: 'srv-b', Players: 1, Names: ['owner'] }], two: [] };
   const client = {
@@ -39,7 +39,7 @@ function world({ answers = true, contract = CONTRACT, levelOf, ask = async () =>
     games: [{ id: 'one', name: 'One', universeId: 1 }, { id: 'two', name: 'Two', universeId: 2 }], client,
     reader: { getEntry: async (universe) => (universe === 1 ? structuredClone(contract) : null), sortedMapItems: async () => [...map].map(([id, value]) => ({ id, value })) },
     ai: { options: () => [{ id: 'claude:opus', name: 'Claude Opus', provider: 'claude' }], ask: async (question) => { asked.push(question); return ask(question); }, warm: (how) => warmed.push(how) },
-    live: (id) => servers[id], owner: () => ME, levelOf, pause: async () => {},
+    live: (id) => servers[id], owner: () => ME, levelOf, facts, pause: async () => {},
   });
   return { panel, map, sent, asked, warmed, servers };
 }
@@ -141,6 +141,7 @@ test('the MCP: its own token, and no way to approve', async (t) => {
   assert.equal((await post('/mcp', 't'.repeat(43), { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   const tools = (await (await post('/mcp', 't'.repeat(43), { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json()).result.tools.map((tool) => tool.name);
   assert.ok(!tools.some((name) => /approve|reject/.test(name)));
+  assert.equal(await call('panel_stats', { game: 'two' }), 'No numbers of this game yet.');
   const proposed = await call('panel_propose', { game: 'one', say: 'Luck', runs: [{ command: 'luck-set', args: { times: 2 } }] });
   assert.equal((await call('panel_card', { card: proposed.card })).state, 'waiting');
 
@@ -322,6 +323,16 @@ test('an AI made ready beforehand is the one that answers, once, and only the sa
   assert.equal(started.length, 3);
   ai.stop();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the AI and the MCP get a whole page of numbers, not only the first lines', async () => {
+  const { panel, map, asked } = world({ facts: async (id) => `${id} ${'x'.repeat(5000)} the last funnel` });
+  map.set('q:1', { text: 'where do players leave?', by: 7, me: 'Owner', players: [] });
+  await panel.look();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(asked[0].prompt, /Statistics: one x+ the last funnel/);
+  assert.match(await panel.stats('one'), /the last funnel$/);
+  await assert.rejects(panel.stats('nope'), /no game/);
 });
 
 test('the levels are kept, per game and command, and a broken file asks', (t) => {

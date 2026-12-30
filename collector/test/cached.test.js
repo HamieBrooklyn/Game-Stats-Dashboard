@@ -13,6 +13,7 @@ import { buildViews, buildCustomViews, viewGate } from '../src/views.js';
 import { parseCustom } from '../src/query.js';
 import { healthOf } from '../src/main.js';
 import { createServer } from '../src/server.js';
+import { createGameStats } from '../src/planroblox.js';
 
 const tempFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stats-cached-')), 'stats.db');
 const GAMES = () => [
@@ -107,4 +108,22 @@ test('cached: only the owner moves a game, and only a known one', async () => {
   assert.deepEqual(await (await post({ game: 'new', cached: false })).json(), { ok: true, game: 'new', cached: false });
   assert.deepEqual(moved, [['new', false]]);
   server.close();
+});
+
+test('what the AI knows of a game: its tiles, what sold and its funnels, a cached one too, and never what players wrote', async () => {
+  const db = openDatabase(tempFile());
+  const at = S.now(), games = GAMES();
+  fill(db, at);
+  db.putEntry('new', S.DEFS_KEY, { Funnels: [{ Id: 'First', Title: 'First steps', Kind: 'Once', Steps: [{ Id: 'Joined', Label: 'Joined' }, { Id: 'BeatLevel1', Label: 'Beat level 1' }] }] }, at, false);
+  db.putEntry('new', S.cohortKey(S.dayOf(at)), { size: 7, 'f#First:Joined': 7, 'f#First:BeatLevel1': 3 }, at, false);
+  const views = buildViews(games, db, at);
+  const stats = createGameStats({ getView: viewGate(() => views), gameById: (id) => games.find((game) => game.id === id) });
+  const text = await stats('new');
+  assert.match(text, /^"New", one of their own games/);
+  assert.match(text, /The last 7 days: Players 7/);
+  assert.match(text, /What sold.*VIP 50, 1, 0/);
+  assert.match(text, /- First steps: Joined 7, Beat level 1 3/);
+  assert.doesNotMatch(text, /from new/);
+  assert.equal(await stats('nope'), '');
+  db.close();
 });
