@@ -21,7 +21,8 @@
 //     overlay?: { on, minutes: [before the event], by, at, error, made: [{ base, minutes, version, asset, moderation, at }] },
 //     applied: { asset, at } | null (what this module last put on the game), history: [{ at, asset, label, ok, error }] }
 // The countdown overlay (off until someone turns it on) needs no icons of your own: the primary icon with an hourglass
-// and the time left on it, one picture for each chosen time, drawn here (overlay.js) and uploaded once. A new primary
+// and the time left on it, one picture for each chosen time and a "NOW" one (minutes 0) for while the event is on,
+// drawn here (overlay.js) and uploaded once. A new primary
 // icon gets new ones. An event icon for the same time wins over it. While it's on, an icon put on the game by hand on
 // Roblox becomes the primary one, so the overlay always goes on the icon the game really has.
 // An icon only goes on once Roblox has approved it. A change made by hand on Roblox stays until the next switch.
@@ -31,7 +32,7 @@ import crypto from 'node:crypto';
 import * as S from './stats.js';
 import { EVENTS, detailsOf } from './nextevent.js';
 import { decodePng, drawOverlay } from './overlay.js';
-import { DEFAULTS, MAX_MINUTES, MAX_TIMES, VERSION, overlayName } from '../../site/assets/overlay.js';
+import { DEFAULTS, MAX_MINUTES, MAX_TIMES, NOW, VERSION, overlayName } from '../../site/assets/overlay.js';
 
 const API = process.env.CREATOR_HUB_BASE || 'https://apis.roblox.com';
 const TICK = 60;
@@ -112,7 +113,7 @@ function cleanUntil(value, hours) {
   return { from: value.from, seconds };
 }
 function endsAt(event, icon) {
-  if (icon.overlay) return event.start - icon.nextMinutes * 60;
+  if (icon.overlay && icon.hours > 0) return event.start - icon.nextMinutes * 60;
   if (icon.hours > 0) return event.start;
   if (!icon.until) return event.end;
   return (icon.until.from === 'end' ? event.end : event.start) + icon.until.seconds;
@@ -126,15 +127,16 @@ function cleanTimes(value) {
   if (times.some((minutes) => !Number.isInteger(minutes) || minutes < 1 || minutes > MAX_MINUTES)) throw new Error('Choose times from 1 minute to 30 days before the event.');
   return times.sort((a, b) => b - a);
 }
+const picturesOf = (overlay) => [...overlay.minutes, NOW];
 const madeFor = (plan, minutes) => plan.overlay?.made?.find((item) => item.base === plan.primary?.asset && item.minutes === minutes && item.version === VERSION);
 
-// The overlay's pictures as countdown icons for every event. Each says how long is left, so it's only on until the
-// next time's turn, even when that one can't go on (yet).
+// The overlay's pictures as icons for every event. Each countdown says how long is left, so it's only on until the
+// next time's turn, even when that one can't go on (yet). "NOW" is on for the whole event.
 export function overlayIcons(plan) {
   if (!plan?.overlay?.on) return [];
-  return plan.overlay.minutes.map((minutes, index, all) => {
+  return picturesOf(plan.overlay).map((minutes, index, all) => {
     const made = madeFor(plan, minutes);
-    return { id: `overlay-${minutes}`, overlay: true, name: overlayName(minutes), hours: minutes / 60, nextMinutes: all[index + 1] || 0, target: { kind: 'all' }, asset: made?.asset, moderation: made?.moderation };
+    return { id: `overlay-${minutes}`, overlay: true, name: overlayName(minutes), hours: minutes / 60, nextMinutes: all[index + 1] ?? 0, target: { kind: 'all' }, asset: made?.asset, moderation: made?.moderation };
   });
 }
 
@@ -401,8 +403,8 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, fetch
       for (;;) {
         const { primary, overlay, ...rest } = planOf(game.id);
         if (!client || !overlay?.on || primary?.moderation !== 'Approved' || now() - (drawFailedAt.get(game.id) || 0) < DRAW_RETRY) break;
-        const minutes = overlay.minutes.find((time) => !madeFor({ ...rest, primary, overlay }, time));
-        if (!minutes) break;
+        const minutes = picturesOf(overlay).find((time) => !madeFor({ ...rest, primary, overlay }, time));
+        if (minutes === undefined) break;
         const base = primary.asset;
         let made = null, problem = null;
         try {
@@ -480,6 +482,29 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, fetch
     }
   }
 
+  // Roblox only takes an icon owned by the game's own creator, but a game can still have an older one that isn't (from
+  // before it moved to a group, say). Once a countdown was on, that one can't be put back: a copy owned by the game's
+  // creator takes its place. It's the same picture, so the overlays made from it stay. True when it was copied.
+  async function copyPrimary(game, asset) {
+    if (planOf(game.id).primary?.asset !== asset) return false;
+    try {
+      const url = await pictureOf(asset, 512);
+      if (!url) throw new Error('Roblox has no picture of it.');
+      const { creator } = await ownerOf(game);
+      const copy = await client.upload(creator, 'Primary icon', { buffer: await fetchImage(url), type: 'image/png' });
+      const plan = planOf(game.id); // read again: the upload took a while
+      if (plan.primary?.asset !== asset) return true; // someone picked another one meanwhile
+      Object.assign(plan.primary, { asset: copy.asset, moderation: copy.moderation });
+      for (const made of plan.overlay?.made || []) if (made.base === asset) made.base = copy.asset;
+      savePlan(game.id, plan);
+      log(`${game.id}: the primary icon (asset ${asset}) belongs to another creator: uploaded a copy (asset ${copy.asset}, ${copy.moderation})`);
+      return true;
+    } catch (error) {
+      log(`${game.id}: copying the primary icon failed: ${error.message}`);
+      return false;
+    }
+  }
+
   // Puts on each game the icon it should have, when that's not what was last put on
   async function switchIcons() {
     for (const game of games.filter((item) => item.universeId)) {
@@ -498,6 +523,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, fetch
         failedAt.delete(game.id);
         log(`${game.id}: icon is now ${want.label} (asset ${want.asset})`);
       } catch (error) {
+        if (/same creator/i.test(error.message) && await copyPrimary(game, want.asset)) continue; // goes on at the next tick
         failedAt.set(game.id, now());
         plan = planOf(game.id);
         record(plan, { asset: want.asset, label: want.label, ok: false, error: error.message });

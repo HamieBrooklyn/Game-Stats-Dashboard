@@ -1,4 +1,5 @@
-// The countdown overlay: a game's icon darkened, with a white hourglass and the time left on it ("24 HOURS", "15 MINS").
+// The countdown overlay: a game's icon darkened, with a white hourglass and the time left on it ("24 HOURS", "15 MINS"),
+// or just a big "NOW" in the middle while the event is on.
 // The page shows it as an SVG over the icon; the collector (collector/src/overlay.js) draws the same paths into the
 // PNG that goes to Roblox, so both always look the same. All in a 512×512 square.
 
@@ -9,6 +10,8 @@ export const MAX_TIMES = 20;
 const DAY = 1440;
 export const MAX_MINUTES = 30 * DAY;
 
+export const NOW = 0; // the minutes of the picture for while the event is on; always part of the overlay, never a time to pick
+
 // Minutes before the event
 export const PRESETS = [3 * DAY, 2 * DAY, DAY, 1080, 720, 540, 360, 240, 180, 120, 60, 45, 30, 15, 10, 5, 2, 1];
 export const DEFAULTS = [DAY, 720, 540, 360, 180, 120, 60, 30, 15, 5, 2];
@@ -18,8 +21,8 @@ function parts(minutes) {
   const [n, unit] = minutes >= 2 * DAY && minutes % DAY === 0 ? [minutes / DAY, 'DAY'] : minutes % 60 === 0 ? [minutes / 60, 'HOUR'] : [minutes, 'MIN'];
   return [String(n), n === 1 ? unit : `${unit}S`];
 }
-export const overlayText = (minutes) => parts(minutes).join(' ');
-export const overlayName = (minutes) => `${overlayText(minutes).toLowerCase()} left`;
+export const overlayText = (minutes) => (minutes === NOW ? 'NOW' : parts(minutes).join(' '));
+export const overlayName = (minutes) => (minutes === NOW ? 'Now' : `${overlayText(minutes).toLowerCase()} left`);
 
 const HOURGLASS = [
   // the two plates
@@ -33,7 +36,7 @@ const HOURGLASS = [
   'M188 304L188 290C208 276 240 266 256 238C272 266 304 276 324 290L324 304Z',
 ].join('');
 
-// Mona Sans (Black, a bit narrow), only the letters the times need: [advance, outline], 1000 to the em, y down
+// Mona Sans (weight 900, width 85), only the letters the overlay needs: [advance, outline], 1000 to the em, y down
 const CAP = 729;
 const GAP = 240;
 const GLYPHS = {
@@ -57,6 +60,7 @@ const GLYPHS = {
   R: [581, 'M41 0L41 -729L320 -729Q363 -729 399 -722Q436 -715 465 -700Q494 -685 515 -660Q536 -636 547 -601Q558 -566 558 -520Q558 -450 527 -405Q497 -360 440 -346L440 -339Q480 -334 503 -314Q526 -294 536 -264Q545 -234 545 -195L545 -79Q545 -57 547 -38Q549 -18 555 0L364 0Q360 -14 357 -34Q355 -55 355 -72L355 -169Q355 -198 350 -214Q345 -231 332 -239Q320 -247 297 -247L214 -247L214 -395L295 -395Q336 -395 352 -419Q367 -442 367 -482Q367 -507 362 -523Q357 -539 348 -549Q338 -559 325 -564Q312 -568 294 -568L230 -568L230 0Z'],
   S: [540, 'M269 10Q184 10 128 -20Q72 -50 45 -104Q18 -159 18 -231L193 -231Q193 -197 202 -175Q210 -153 226 -143Q243 -133 269 -133Q290 -133 303 -140Q316 -147 323 -161Q330 -175 330 -196Q330 -215 324 -229Q318 -243 305 -253Q291 -264 269 -274Q247 -284 213 -297Q172 -310 138 -329Q104 -348 79 -375Q54 -402 40 -438Q26 -474 26 -522Q26 -594 57 -642Q87 -690 141 -714Q196 -738 269 -738Q343 -738 397 -713Q450 -689 480 -639Q510 -589 510 -514L333 -514Q333 -546 325 -564Q317 -582 304 -590Q290 -598 272 -598Q254 -598 241 -592Q229 -585 222 -572Q216 -560 216 -540Q216 -516 226 -500Q235 -485 260 -472Q285 -460 329 -445Q366 -431 400 -413Q435 -394 462 -368Q489 -342 505 -304Q522 -265 522 -210Q522 -140 492 -91Q463 -41 407 -16Q351 10 269 10Z'],
   U: [582, 'M290 9Q205 9 148 -22Q91 -53 63 -110Q34 -166 34 -241L34 -729L221 -729L221 -239Q221 -211 230 -194Q238 -176 254 -169Q270 -161 292 -161Q316 -161 332 -170Q347 -179 354 -197Q362 -214 362 -239L362 -729L548 -729L548 -241Q548 -158 516 -103Q483 -47 425 -19Q367 9 290 9Z'],
+  W: [866, 'M130 0L12 -729L209 -729L248 -320L260 -187L269 -187L282 -320L325 -729L544 -729L587 -328L602 -185L610 -185L621 -328L657 -729L855 -729L736 0L483 0L453 -332L439 -503L431 -503L416 -332L383 0Z'],
   Y: [602, 'M204 0L204 -271L9 -729L219 -729L272 -523L296 -433L303 -433L328 -523L385 -729L594 -729L398 -271L398 0Z'],
 };
 
@@ -66,13 +70,14 @@ const TEXT_MIDDLE = 404;
 
 // Everything white in the overlay, as one path (M, L, Q, C and Z, absolute)
 export function overlayPath(minutes) {
-  const words = parts(minutes);
-  const width = words.join('').split('').reduce((sum, letter) => sum + GLYPHS[letter][0], GAP);
-  const scale = Math.min(TEXT_HEIGHT / CAP, TEXT_WIDTH / width);
-  const baseline = TEXT_MIDDLE + (CAP * scale) / 2;
+  const now = minutes === NOW;
+  const text = overlayText(minutes);
+  const width = [...text].reduce((sum, letter) => sum + (letter === ' ' ? GAP : GLYPHS[letter][0]), 0);
+  const scale = now ? TEXT_WIDTH / width : Math.min(TEXT_HEIGHT / CAP, TEXT_WIDTH / width);
+  const baseline = (now ? SIDE / 2 : TEXT_MIDDLE) + (CAP * scale) / 2;
   let x = (SIDE - width * scale) / 2;
-  let path = HOURGLASS;
-  for (const letter of words.join(' ')) {
+  let path = now ? '' : HOURGLASS;
+  for (const letter of text) {
     if (letter === ' ') {
       x += GAP * scale;
       continue;
