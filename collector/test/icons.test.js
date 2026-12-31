@@ -236,7 +236,7 @@ test('the scheduler keeps the icon on Roblox as primary, switches at the right t
       roblox = asset;
     },
   };
-  const fetchJson = async (url) => (url.includes('games.roblox.com') ? { data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] } : { data: [{ imageUrl: 'https://tr.rbxcdn.com/p' }] });
+  const fetchJson = async (url) => (url.includes('games.roblox.com') ? { data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] } : { data: [{ state: 'Completed', imageUrl: 'https://tr.rbxcdn.com/p' }] });
   const icons = createIcons({ games: [{ id: 'g', name: 'G', universeId: 1 }], db, log: () => {}, client, fetchJson, now: () => clock });
   await icons._internal.tick();
   assert.deepEqual(set, [], 'nothing scheduled: left alone');

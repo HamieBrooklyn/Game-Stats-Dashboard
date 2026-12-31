@@ -89,7 +89,7 @@ test('your own icon for the same time wins over the overlay; the overlay goes on
 
 async function setup() {
   const kept = new Map();
-  const state = { clock: 50 * H, roblox: '1', uploads: [], set: [], verdict: 'Approved', fail: null, during: null, icon: await encodePng(2, 2, new Uint8Array(12).fill(90)) };
+  const state = { clock: 50 * H, roblox: '1', uploads: [], set: [], verdict: 'Approved', fail: null, during: null, picture: 'Completed', icon: await encodePng(2, 2, new Uint8Array(12).fill(90)) };
   const db = { promo: (game, key) => (kept.has(`${game}:${key}`) ? { value: structuredClone(kept.get(`${game}:${key}`)) } : null), putPromo: (game, key, value) => kept.set(`${game}:${key}`, structuredClone(value)) };
   let next = 700;
   const client = {
@@ -110,7 +110,7 @@ async function setup() {
       state.roblox = asset;
     },
   };
-  const fetchJson = async (url) => (url.includes('games.roblox.com') ? { data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] } : { data: [{ imageUrl: 'https://tr.rbxcdn.com/p' }] });
+  const fetchJson = async (url) => (url.includes('games.roblox.com') ? { data: [{ rootPlaceId: 42, creator: { type: 'Group', id: 5 } }] } : { data: [{ state: state.picture, imageUrl: 'https://tr.rbxcdn.com/p' }] });
   const icons = createIcons({ games: [{ id: 'g', name: 'G', universeId: 1 }], db, log: () => {}, client, fetchJson, fetchImage: async () => state.icon, now: () => state.clock });
   return { icons, state, who: { name: 'Tester' } };
 }
@@ -234,4 +234,19 @@ test('a primary icon of another creator, which Roblox won\'t put back: a copy of
     await icons._internal.switchIcons();
   }
   assert.deepEqual([state.roblox, icons.view('g').primary.asset], ['703', '703']);
+});
+
+test("Roblox's placeholder for a picture it isn't done with is never drawn on; the real one is, a minute later", async () => {
+  const { icons, state, who } = await setup();
+  state.picture = 'Pending';
+  await icons.setOverlay('g', { on: true, minutes: [60] }, who);
+  await icons._internal.makeOverlays();
+  assert.deepEqual(state.uploads, []);
+  assert.match(icons.view('g').overlay.error, /no picture/);
+  assert.equal(icons.view('g').primary.preview, null);
+  state.picture = 'Completed';
+  state.clock += 60;
+  await icons._internal.makeOverlays();
+  assert.equal(state.uploads.length, 2);
+  assert.equal(icons.view('g').overlay.error, null);
 });

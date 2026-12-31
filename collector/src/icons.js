@@ -40,6 +40,7 @@ const EVENTS_EVERY = 600;
 const MODERATION_EVERY = 300;
 const RETRY_AFTER = 300; // after a failed switch
 const DRAW_RETRY = 600; // after an overlay that couldn't be made
+const PICTURE_RETRY = 60; // after Roblox had no picture of the primary icon yet: that's soon there
 const KEEP_MADE = 60; // overlays of earlier primary icons or times, used again if those come back
 const HISTORY = 30;
 const MAX_ICONS = 30;
@@ -346,9 +347,11 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, fetch
   }
 
   // A Roblox image's picture (rbxcdn), for a primary icon that came from Roblox
+  // Null until Roblox has it: for a new image it first gives a grey placeholder (state "Pending"), even once approved.
   async function pictureOf(asset, side = 150) {
     try {
-      const url = (await fetchJson(`https://thumbnails.roblox.com/v1/assets?assetIds=${asset}&size=${side}x${side}&format=Png&isCircular=false`))?.data?.[0]?.imageUrl;
+      const picture = (await fetchJson(`https://thumbnails.roblox.com/v1/assets?assetIds=${asset}&size=${side}x${side}&format=Png&isCircular=false`))?.data?.[0];
+      const url = picture?.state === 'Completed' ? picture.imageUrl : null;
       return typeof url === 'string' && /^https:\/\/[a-z0-9.-]+\.rbxcdn\.com\//i.test(url) ? url : null;
     } catch {
       return null;
@@ -406,11 +409,14 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, fetch
         const minutes = picturesOf(overlay).find((time) => !madeFor({ ...rest, primary, overlay }, time));
         if (minutes === undefined) break;
         const base = primary.asset;
-        let made = null, problem = null;
+        let made = null, problem = null, wait = DRAW_RETRY;
         try {
           if (icon?.base !== base) {
             const url = await pictureOf(base, 512);
-            if (!url) throw new Error("Roblox has no picture of the primary icon yet.");
+            if (!url) {
+              wait = PICTURE_RETRY;
+              throw new Error('Roblox has no picture of the primary icon yet.');
+            }
             icon = { base, ...await decodePng(await fetchImage(url)) };
           }
           const buffer = await drawOverlay(icon, minutes);
@@ -420,7 +426,7 @@ export function createIcons({ games, db, log, onChange, client, fetchJson, fetch
           log(`${game.id}: uploaded the ${overlayName(minutes)} overlay (asset ${uploaded.asset}, ${uploaded.moderation})`);
         } catch (error) {
           problem = error.message;
-          drawFailedAt.set(game.id, now());
+          drawFailedAt.set(game.id, now() - DRAW_RETRY + wait);
           log(`${game.id}: making the ${overlayName(minutes)} overlay failed: ${problem}`);
         }
         const plan = planOf(game.id); // read again: the upload took a while
