@@ -22,7 +22,7 @@ enum Look {
     static let error = Tone(day: 0xbd2a34, night: 0xff8585)
     private static let games = [
         Tone(day: 0x2e5d9d, night: 0x4781dc), Tone(day: 0xab551f, night: 0xed4f31), Tone(day: 0x028367, night: 0x19a986), Tone(day: 0x9e6b02, night: 0xa6760c), Tone(day: 0xba0f55, night: 0xec4299),
-        Tone(day: 0x2b5f1b, night: 0x409322), Tone(day: 0x81219d, night: 0xcd5ef6), Tone(day: 0x097aa2, night: 0x168ab6), Tone(day: 0x894518, night: 0xd07c4c), Tone(day: 0x4a4fb0, night: 0x8a90f2),
+        Tone(day: 0x2b5f1b, night: 0x409322), Tone(day: 0x81219d, night: 0xcd5ef6), Tone(day: 0x097aa2, night: 0x168ab6), Tone(day: 0x894518, night: 0xd07c4c), Tone(day: 0x4a4fb0, night: 0x8a90f2), Tone(day: 0x66650f, night: 0xb5b13c),
     ]
     /// A game's colour; ink for all of them together
     static func game(_ slot: Int) -> Tone { slot < 1 ? ink : games[(slot - 1) % games.count] }
