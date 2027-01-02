@@ -5,7 +5,7 @@
 import { h, timeAgo } from './format.js';
 import { gameMark, shortName } from './games.js';
 
-const COLORS = ['#4781dc', '#ed4f31', '#19a986', '#e8a81c', '#ec4299', '#409322', '#cd5ef6', '#168ab6', '#f4cf3a', '#8a90f2', '#b5b13c'];
+const COLORS = ['#4781dc', '#ed4f31', '#19a986', '#e8a81c', '#ec4299', '#409322', '#cd5ef6', '#168ab6', '#f4cf3a', '#8a90f2', '#b5b13c', '#8fa7bd'];
 const ICONS = { sales: '🛒', ccu: '🔥', engaged: '⭐', players: '🎮', robux: '💰' };
 const GRAVITY = 900; // px/s²
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

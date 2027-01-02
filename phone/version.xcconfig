@@ -1,2 +1,2 @@
 // Both phone apps' version. A new one here becomes a release (.github/workflows/phone.yml).
-MARKETING_VERSION = 1.3.2
+MARKETING_VERSION = 1.3.3

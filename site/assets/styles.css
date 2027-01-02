@@ -36,6 +36,7 @@
   --game-9: light-dark(#894518, #d07c4c);
   --game-10: light-dark(#4a4fb0, #8a90f2);
   --game-11: light-dark(#66650f, #b5b13c);
+  --game-12: light-dark(#4b6074, #8fa7bd);
   /* The same two everywhere, whatever game is up: back again, and here for the first time */
   --returning: light-dark(#2e5d9d, #6ea0ee);
   --new: light-dark(#b8760a, #e0a13a);
@@ -67,6 +68,7 @@
 [data-slot="9"] { --primary: var(--game-9); --mast: #894518; }
 [data-slot="10"] { --primary: var(--game-10); --mast: #4a4fb0; }
 [data-slot="11"] { --primary: var(--game-11); --mast: #66650f; }
+[data-slot="12"] { --primary: var(--game-12); --mast: #4b6074; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

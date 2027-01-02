@@ -267,5 +267,30 @@
       "Community": "The group's join prompt: shown, joined.",
       "Event": "The prompt for the next event: shown, going. There's no event yet."
     }
+  },
+  {
+    "id": "size-it-up",
+    "name": "Size It Up",
+    "universeId": 10799241519,
+    "placeId": 121780858709541,
+    "playerSave": {
+      "store": "PlayerSave_v1",
+      "key": "Player_{id}"
+    },
+    "store": "SpotlightAdminStats_v1",
+    "liveMap": "SpotlightAdminStatsLive_v1",
+    "shards": 1,
+    "journeyFunnel": "Journey",
+    "slot": 12,
+    "cached": true,
+    "funnelNotes": {
+      "Journey": "From joining to the fifth match: joined, seated (loaded and dealt in), first guess, third round, first match (reached the podium), second match, fifth match.",
+      "Skill": "Getting good: first guess, first good eye (within 25 %), first dead on (within 3 %), first win.",
+      "Session": "How long players stay in one session: 1, 2, 3, 5, 10, 20 and 30 minutes.",
+      "Favorite": "Roblox's favorite prompt: shown, said yes.",
+      "Remind": "Our notification prompt: shown, said yes. Can't happen yet.",
+      "Community": "The group's join prompt: shown, joined.",
+      "Event": "The prompt for the next event: shown, going."
+    }
   }
 ]
